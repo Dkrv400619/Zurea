@@ -228,6 +228,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const lastEmittedHtmlRef = useRef<string>(content);
 
   const editor = useEditor({
     extensions: [
@@ -266,7 +267,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       },
     },
     onUpdate: ({ editor: ed }) => {
-      onChangeRef.current(ed.getHTML());
+      const html = ed.getHTML();
+      lastEmittedHtmlRef.current = html;
+      onChangeRef.current(html);
 
       const { selection } = ed.state;
       const { $from } = selection;
@@ -316,6 +319,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
   useEffect(() => {
     if (!editor) return;
+    lastEmittedHtmlRef.current = content;
     if (editor.getHTML() !== content) {
       editor.commands.setContent(content || '<p></p>', false);
     }
@@ -323,6 +327,18 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     setWikiState((prev) => ({ ...prev, open: false }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey, editor]);
+
+  // Apply external/remote content updates (multi-device sync, version restore, undo/redo)
+  // without resetting cursor position during local typing
+  useEffect(() => {
+    if (!editor) return;
+    if (content === lastEmittedHtmlRef.current) return;
+    const currentHtml = editor.getHTML();
+    if (currentHtml !== content) {
+      lastEmittedHtmlRef.current = content;
+      editor.commands.setContent(content || '<p></p>', false);
+    }
+  }, [content, editor]);
 
   interface WikiCandidateItem {
     id: string;

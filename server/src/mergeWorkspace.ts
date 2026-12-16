@@ -40,11 +40,15 @@ export interface AnyWorkspaceState {
 }
 
 function itemTimestamp(item: TimestampedItem): number {
-  const candidates = [item.deletedAt, item.updatedAt, item.createdAt].filter(Boolean) as string[];
+  const candidates = [item.deletedAt, item.updatedAt, item.createdAt];
   let max = 0;
-  for (const iso of candidates) {
-    const t = Date.parse(iso);
-    if (!Number.isNaN(t) && t > max) max = t;
+  for (const raw of candidates) {
+    if (typeof raw === 'number' && Number.isFinite(raw) && raw > max) {
+      max = raw;
+    } else if (typeof raw === 'string' && raw.trim()) {
+      const t = Date.parse(raw);
+      if (!Number.isNaN(t) && t > max) max = t;
+    }
   }
   return max;
 }

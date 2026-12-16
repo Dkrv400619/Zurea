@@ -47,6 +47,8 @@ let saveTimer: number | null = null;
 let syncTimer: number | null = null;
 let lastPersistedState: WorkspaceState | null = null;
 let syncInFlight = false;
+let syncQueuedWhileInFlight = false;
+let localMutationSeq = 0;
 let hasPendingLocalChanges = false;
 let pastStack: WorkspaceState[] = [];
 let futureStack: WorkspaceState[] = [];
@@ -86,25 +88,25 @@ export function assembleWorkspaceSnapshot(): WorkspaceState | null {
 
 function hydrateAllStores(ws: WorkspaceState): void {
   useKnowledgeStore.getState().hydrateKnowledge({
-    spaces: ws.spaces ?? [],
-    documents: ws.documents ?? [],
-    whiteboards: ws.whiteboards ?? [],
-    comments: ws.comments ?? {},
-    customTemplates: ws.customTemplates ?? [],
-    favorites: ws.favorites ?? [],
-    inbox: ws.inbox ?? [],
+    spaces: [...(ws.spaces ?? [])],
+    documents: [...(ws.documents ?? [])],
+    whiteboards: [...(ws.whiteboards ?? [])],
+    comments: { ...(ws.comments ?? {}) },
+    customTemplates: [...(ws.customTemplates ?? [])],
+    favorites: [...(ws.favorites ?? [])],
+    inbox: [...(ws.inbox ?? [])],
   });
   useDatabaseStore.getState().hydrateDatabase({
-    databases: ws.databases ?? [],
-    entities: ws.entities ?? [],
-    views: ws.views ?? [],
-    investigations: ws.investigations ?? [],
+    databases: [...(ws.databases ?? [])],
+    entities: [...(ws.entities ?? [])],
+    views: [...(ws.views ?? [])],
+    investigations: [...(ws.investigations ?? [])],
   });
   useWorkspaceSyncStore.setState({
     initialized: true,
     workspaceName: ws.workspaceName,
     theme: ws.theme,
-    settings: ws.settings,
+    settings: ws.settings ? { ...ws.settings } : undefined,
   });
 }
 
@@ -121,6 +123,7 @@ async function persistWorkspaceSnapshot(
 }
 
 function schedulePersistAndSync(): void {
+  localMutationSeq += 1;
   hasPendingLocalChanges = true;
   if (saveTimer) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
@@ -188,6 +191,12 @@ export interface WorkspaceSyncStoreState {
 
   // Sync & Server Backups
   setOfflineStatus: () => void;
+  applyRemoteWorkspace: (
+    remoteState: WorkspaceState,
+    version: number,
+    updatedAt: string | null,
+    options?: { forceFullRewrite?: boolean }
+  ) => void;
   pullIfNewer: () => Promise<void>;
   syncNow: () => Promise<void>;
   pullAndSyncOnLogin: () => Promise<void>;
@@ -784,6 +793,17 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     set({ syncStatus: 'offline', syncError: null });
   },
 
+  applyRemoteWorkspace: (remoteState, version, updatedAt, options) => {
+    set({
+      syncVersion: version,
+      lastSyncedAt: updatedAt,
+      syncStatus: 'synced',
+      syncError: null,
+    });
+    hydrateAllStores(remoteState);
+    persistWorkspaceSnapshot(remoteState, options).catch(() => {});
+  },
+
   pullIfNewer: async () => {
     if (!authCtx.userId || !authCtx.accessToken || syncInFlight) return;
     try {
@@ -815,13 +835,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
             onUnauthorized: authCtx.refreshSession,
           });
           if (remote.state && remote.version > get().syncVersion) {
-            set({
-              syncVersion: remote.version,
-              lastSyncedAt: remote.updatedAt,
-              syncStatus: 'synced',
-            });
-            hydrateAllStores(remote.state);
-            persistWorkspaceSnapshot(remote.state).catch(() => {});
+            get().applyRemoteWorkspace(remote.state, remote.version, remote.updatedAt);
           } else {
             set({ syncStatus: 'synced' });
           }
@@ -836,7 +850,12 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
 
   syncNow: async () => {
     const snap = assembleWorkspaceSnapshot();
-    if (!authCtx.userId || !authCtx.accessToken || !snap || syncInFlight) return;
+    if (!authCtx.userId || !authCtx.accessToken || !snap) return;
+    if (syncInFlight) {
+      syncQueuedWhileInFlight = true;
+      return;
+    }
+    const sentSeq = localMutationSeq;
     syncInFlight = true;
     set({ syncStatus: 'syncing', syncError: null });
     try {
@@ -855,22 +874,31 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
         onUnauthorized: authCtx.refreshSession,
       });
 
-      hasPendingLocalChanges = false;
-      set({
-        syncVersion: res.version,
-        lastSyncedAt: res.updatedAt,
-        syncStatus: 'synced',
-      });
+      if (localMutationSeq === sentSeq) {
+        hasPendingLocalChanges = false;
+      }
 
-      if (res.merged && res.state) {
-        hydrateAllStores(res.state);
-        persistWorkspaceSnapshot(res.state).catch(() => {});
+      if (res.merged && res.state && localMutationSeq === sentSeq) {
+        get().applyRemoteWorkspace(res.state, res.version, res.updatedAt);
+      } else {
+        set({
+          syncVersion: res.version,
+          lastSyncedAt: res.updatedAt,
+          syncStatus: 'synced',
+        });
       }
     } catch (err) {
       const f = toAppFailure(err);
       set({ syncStatus: 'error', syncError: f.userMessage });
     } finally {
       syncInFlight = false;
+      if (syncQueuedWhileInFlight || localMutationSeq > sentSeq) {
+        syncQueuedWhileInFlight = false;
+        if (syncTimer) window.clearTimeout(syncTimer);
+        syncTimer = window.setTimeout(() => {
+          useWorkspaceSyncStore.getState().syncNow();
+        }, 250);
+      }
     }
   },
 
@@ -891,6 +919,12 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
 
       if (remote.version === 0 || !remote.state) {
         await get().syncNow();
+      } else if (!hasPendingLocalChanges && get().syncVersion === 0) {
+        // Fresh session with no unsynced local edits: adopt authoritative server state directly
+        // so fresh local seed timestamps never overwrite newer server edits.
+        get().applyRemoteWorkspace(remote.state, remote.version, remote.updatedAt, {
+          forceFullRewrite: true,
+        });
       } else {
         const res = await httpRequest<{
           version: number;
@@ -906,14 +940,14 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
           accessToken: authCtx.accessToken,
           onUnauthorized: authCtx.refreshSession,
         });
-        set({
-          syncVersion: res.version,
-          lastSyncedAt: res.updatedAt,
-          syncStatus: 'synced',
-        });
         if (res.state) {
-          hydrateAllStores(res.state);
-          persistWorkspaceSnapshot(res.state).catch(() => {});
+          get().applyRemoteWorkspace(res.state, res.version, res.updatedAt);
+        } else {
+          set({
+            syncVersion: res.version,
+            lastSyncedAt: res.updatedAt,
+            syncStatus: 'synced',
+          });
         }
       }
     } catch (err) {

@@ -86,6 +86,7 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
       >
     >
   ) => void;
+  updateDocumentContent: (id: string, content: string) => void;
   saveDocumentVersion: (docId: string, label?: string) => void;
   restoreDocumentVersion: (docId: string, versionId: string) => void;
   deleteDocument: (id: string) => void;
@@ -128,7 +129,16 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
   favorites: [],
   inbox: [],
 
-  hydrateKnowledge: (data) => set(data),
+  hydrateKnowledge: (data) =>
+    set({
+      spaces: [...data.spaces],
+      documents: [...data.documents],
+      whiteboards: [...data.whiteboards],
+      comments: { ...data.comments },
+      customTemplates: [...data.customTemplates],
+      favorites: [...data.favorites],
+      inbox: [...data.inbox],
+    }),
 
   createSpace: (name, icon = '📁', color = '#C86D20', parentSpaceId = null) => {
     const space: Space = {
@@ -505,6 +515,10 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
       },
       { recordHistory: !isContinuousTextOnly }
     );
+  },
+
+  updateDocumentContent: (id, content) => {
+    get().updateDocument(id, { content });
   },
 
   saveDocumentVersion: (docId, label) => {
