@@ -9,6 +9,7 @@ import { config } from './config.js';
 import './db.js';
 import { authRouter } from './routes/auth.js';
 import { workspaceRouter } from './routes/workspace.js';
+import { attachmentsRouter } from './routes/attachments.js';
 
 const app = express();
 
@@ -68,7 +69,6 @@ app.use(
 );
 
 app.use(cookieParser());
-app.use(express.json({ limit: '25mb' }));
 
 // General API rate limit
 app.use(
@@ -80,6 +80,11 @@ app.use(
     legacyHeaders: false,
   })
 );
+
+// Binary attachment routes mounted before express.json() so raw streams (including .json files) are preserved
+app.use('/api/attachments', attachmentsRouter);
+
+app.use(express.json({ limit: '25mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ ok: true, service: 'zurea-api', time: new Date().toISOString() });

@@ -33,7 +33,8 @@
     "mermaid": "^11.17.2",
     "minisearch": "^7.2.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",

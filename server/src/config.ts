@@ -30,6 +30,9 @@ export const config = {
   accessTokenTtl: process.env.JWT_ACCESS_TTL || '15m',
   refreshTokenDays: Number(process.env.JWT_REFRESH_DAYS || 14),
   dbPath: process.env.DB_PATH || path.resolve(process.cwd(), 'data', 'zurea.db'),
+  attachmentsDir:
+    process.env.ATTACHMENTS_DIR || path.resolve(process.cwd(), 'data', 'attachments'),
+  maxAttachmentBytes: Number(process.env.MAX_ATTACHMENT_BYTES || 25 * 1024 * 1024),
   enforceHttps: process.env.ENFORCE_HTTPS === 'true',
   maxFailedLoginAttempts: Number(process.env.MAX_FAILED_LOGINS || 5),
   lockoutMinutes: Number(process.env.LOCKOUT_MINUTES || 15),

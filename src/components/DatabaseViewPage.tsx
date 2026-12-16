@@ -29,7 +29,10 @@ import {
   Image as ImageIcon,
   X,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
 import { translate } from '../utils/i18n';
 import {
@@ -58,23 +61,33 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   viewId,
   isSecondary,
 }) => {
-  const {
-    state,
-    setRoute,
-    openInSplit,
-    createView,
-    updateView,
-    duplicateView,
-    deleteView,
-    createEntity,
-    updateEntity,
-    setEntityFieldValue,
-    deleteEntity,
-    importCsvIntoDatabase,
-    updateSettings,
-    isFavorite,
-    toggleFavorite,
-  } = useWorkspace();
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const openInSplit = useNavigationStore((s) => s.openInSplit);
+
+  const view = useDatabaseStore((s) => s.views.find((v) => v.id === viewId) ?? null);
+  const views = useDatabaseStore((s) => s.views);
+  const databases = useDatabaseStore((s) => s.databases);
+  const allEntities = useDatabaseStore((s) => s.entities);
+  const createView = useDatabaseStore((s) => s.createView);
+  const updateView = useDatabaseStore((s) => s.updateView);
+  const duplicateView = useDatabaseStore((s) => s.duplicateView);
+  const deleteView = useDatabaseStore((s) => s.deleteView);
+  const createEntity = useDatabaseStore((s) => s.createEntity);
+  const updateEntity = useDatabaseStore((s) => s.updateEntity);
+  const setEntityFieldValue = useDatabaseStore((s) => s.setEntityFieldValue);
+  const deleteEntity = useDatabaseStore((s) => s.deleteEntity);
+  const importCsvIntoDatabase = useDatabaseStore((s) => s.importCsvIntoDatabase);
+
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const customTemplates = useKnowledgeStore((s) => s.customTemplates);
+  const fav = useKnowledgeStore((s) =>
+    s.favorites.some((f) => f.kind === 'view' && f.id === viewId)
+  );
+  const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
+
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const settings = useWorkspaceSyncStore((s) => s.settings);
+  const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const { showAlert, showConfirm, showPrompt } = useDialog();
 
   const csvInputRef = React.useRef<HTMLInputElement | null>(null);
@@ -111,12 +124,11 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const [formValues, setFormValues] = useState<Record<string, FieldValue>>({});
   const [formSubmitted, setFormSubmitted] = useState(false);
 
-  const view = state?.views.find((v) => v.id === viewId) ?? null;
-  const db = view && state ? state.databases.find((d) => d.id === view.databaseId) ?? null : null;
+  const db = view ? databases.find((d) => d.id === view.databaseId) ?? null : null;
 
   const entities = useMemo(() => {
-    if (!state || !db || !view) return [];
-    let list = state.entities.filter((e) => e.databaseId === db.id && !e.deletedAt);
+    if (!initialized || !db || !view) return [];
+    let list = allEntities.filter((e) => e.databaseId === db.id && !e.deletedAt);
 
     // Search text filter
     if (filterText.trim()) {
@@ -172,7 +184,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
       list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }
     return list;
-  }, [state, db, filterText, view]);
+  }, [initialized, allEntities, db, filterText, view]);
 
   // Calendar grid helper (always before early returns)
   const calendarDays = useMemo(() => {
@@ -207,7 +219,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     });
   }, [timelineOffsetDays]);
 
-  if (!state) return null;
+  if (!initialized) return null;
   if (!view) {
     return (
       <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
@@ -223,18 +235,17 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     );
   }
 
-  const space = state.spaces.find((s) => s.id === view.spaceId);
-  const lang = state.settings?.language ?? 'pt';
+  const space = spaces.find((s) => s.id === view.spaceId);
+  const lang = settings?.language ?? 'pt';
   const t = (k: Parameters<typeof translate>[1]) => translate(lang, k);
-  const fav = isFavorite({ kind: 'view', id: view.id });
-  const highlightPalette = state.settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
-  const textColorPalette = state.settings?.textColors ?? DEFAULT_TEXT_COLORS;
-  const fontSizePalette = state.settings?.fontSizes ?? DEFAULT_FONT_SIZES;
-  const tableFontSize = state.settings?.tableFontSize ?? '14px';
+  const highlightPalette = settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
+  const textColorPalette = settings?.textColors ?? DEFAULT_TEXT_COLORS;
+  const fontSizePalette = settings?.fontSizes ?? DEFAULT_FONT_SIZES;
+  const tableFontSize = settings?.tableFontSize ?? '14px';
 
   const hiddenFieldIds = view.hiddenFieldIds ?? [];
   const visibleFields = db.fields.filter((f) => !hiddenFieldIds.includes(f.id));
-  const siblingViews = state.views.filter((v) => v.databaseId === db.id);
+  const siblingViews = views.filter((v) => v.databaseId === db.id);
   const openPagesIn = view.openPagesIn ?? 'side-peek';
   const showPageIcon = view.showPageIcon ?? true;
   const cardPreview = view.cardPreview ?? 'cover';
@@ -934,7 +945,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       <Plus size={13} />
                       Nova página vazia
                     </button>
-                    {(state.customTemplates ?? []).slice(0, 4).map((tpl) => (
+                    {(customTemplates ?? []).slice(0, 4).map((tpl) => (
                       <button
                         key={tpl.id}
                         type="button"
@@ -1122,7 +1133,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                           {f.type === 'relation' && (
                             <div className="flex flex-wrap gap-1">
                               {(Array.isArray(val) ? (val as string[]) : []).map((tid) => {
-                                const rel = state.entities.find((x) => x.id === tid && !x.deletedAt);
+                                const rel = allEntities.find((x) => x.id === tid && !x.deletedAt);
                                 if (!rel) return null;
                                 return (
                                   <button
@@ -1389,7 +1400,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                                   }
                                   if (f.type === 'relation' && Array.isArray(v)) {
                                     return v.map((tid) => {
-                                      const rel = state.entities.find(
+                                      const rel = allEntities.find(
                                         (x) => x.id === tid && !x.deletedAt
                                       );
                                       if (!rel) return null;

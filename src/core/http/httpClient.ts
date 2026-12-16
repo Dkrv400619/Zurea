@@ -24,6 +24,80 @@ export function getApiBaseUrl(): string {
   return API_BASE;
 }
 
+export interface HttpBinaryRequestOptions {
+  method?: 'GET' | 'HEAD' | 'POST';
+  body?: BodyInit | null;
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+  accessToken?: string | null;
+  onUnauthorized?: () => Promise<string | null>;
+}
+
+export async function httpBinaryRequest(
+  path: string,
+  options: HttpBinaryRequestOptions = {}
+): Promise<Response> {
+  const {
+    method = 'GET',
+    body,
+    headers = {},
+    timeoutMs = 30000,
+    signal,
+    accessToken,
+    onUnauthorized,
+  } = options;
+
+  const url = path.startsWith('http')
+    ? path
+    : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
+
+  let currentToken = accessToken ?? null;
+  let refreshedOnce = false;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const onAbort = () => controller.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    try {
+      const reqHeaders: Record<string, string> = { ...headers };
+      if (currentToken) {
+        reqHeaders.Authorization = `Bearer ${currentToken}`;
+      }
+
+      const res = await fetch(url, {
+        method,
+        headers: reqHeaders,
+        body: body ?? undefined,
+        credentials: 'include',
+        signal: controller.signal,
+      });
+
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+
+      if (res.status === 401 && onUnauthorized && !refreshedOnce) {
+        refreshedOnce = true;
+        const newToken = await onUnauthorized();
+        if (newToken) {
+          currentToken = newToken;
+          continue;
+        }
+      }
+
+      return res;
+    } catch (err) {
+      window.clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      throw err;
+    }
+  }
+
+  throw new NetworkFailure(`Binary request failed on ${method} ${path}`, 'Falha ao transferir anexo.');
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

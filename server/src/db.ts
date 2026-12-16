@@ -7,6 +7,9 @@ const dir = path.dirname(config.dbPath);
 if (!fs.existsSync(dir)) {
   fs.mkdirSync(dir, { recursive: true });
 }
+if (!fs.existsSync(config.attachmentsDir)) {
+  fs.mkdirSync(config.attachmentsDir, { recursive: true });
+}
 
 export const db = new DatabaseSync(config.dbPath);
 
@@ -69,4 +72,18 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_backups_user_created ON backups(user_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS attachments (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    original_name TEXT NOT NULL,
+    storage_path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_attachments_user_sha ON attachments(user_id, sha256);
 `);

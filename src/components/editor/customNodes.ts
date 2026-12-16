@@ -3,9 +3,9 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent, NodeViewProps } from '@tiptap/react';
 import React from 'react';
-import { ChevronDown, ChevronRight, Download, Eye, FileText, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Eye, FileText, Loader2, Trash2, X } from 'lucide-react';
 import { isSafeEmbedUrl } from '../../core/security/sanitize';
-import { deleteAttachmentBlob, getAttachmentBlob } from '../../store/attachmentsDb';
+import { deleteAttachmentBlob, getOrFetchAttachmentBlob } from '../../store/attachmentsDb';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -486,6 +486,7 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
   const sha256 = String(node.attrs.sha256 || '');
 
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
+  const [isLoading, setIsLoading] = React.useState<boolean>(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -495,6 +496,7 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
   }, [previewUrl]);
 
   const isPdf = mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf');
+  const isImage = mimeType.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif)$/i.test(fileName);
   const isAudio = mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(fileName);
   const isVideo = mimeType.startsWith('video/') || /\.(mp4|webm|mov)$/i.test(fileName);
 
@@ -505,26 +507,37 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
       setPreviewUrl(null);
       return;
     }
-    const stored = await getAttachmentBlob(attachId);
-    if (!stored) {
-      setErrorMsg('Arquivo original salvo apenas no dispositivo onde foi anexado.');
-      return;
+    setIsLoading(true);
+    try {
+      const stored = await getOrFetchAttachmentBlob(attachId, { name: fileName, mimeType });
+      if (!stored) {
+        setErrorMsg('Arquivo indisponível localmente ou no servidor. Verifique sua conexão.');
+        return;
+      }
+      setPreviewUrl(URL.createObjectURL(stored.blob));
+    } finally {
+      setIsLoading(false);
     }
-    setPreviewUrl(URL.createObjectURL(stored.blob));
   };
 
   const downloadFile = async () => {
-    const stored = await getAttachmentBlob(attachId);
-    if (!stored) {
-      setErrorMsg('Arquivo original indisponível neste dispositivo.');
-      return;
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      const stored = await getOrFetchAttachmentBlob(attachId, { name: fileName, mimeType });
+      if (!stored) {
+        setErrorMsg('Arquivo indisponível localmente ou no servidor.');
+        return;
+      }
+      const url = URL.createObjectURL(stored.blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } finally {
+      setIsLoading(false);
     }
-    const url = URL.createObjectURL(stored.blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const kb = Math.max(1, Math.round(sizeBytes / 1024));
@@ -568,24 +581,30 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
       React.createElement(
         'div',
         { className: 'flex items-center gap-1.5 shrink-0' },
-        (isPdf || isAudio || isVideo) &&
+        (isPdf || isImage || isAudio || isVideo) &&
           React.createElement(
             'button',
             {
               type: 'button',
               onClick: openPreview,
-              className: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold text-white cursor-pointer',
+              disabled: isLoading,
+              className: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold text-white cursor-pointer disabled:opacity-60',
               style: { background: 'var(--accent)' },
             },
-            previewUrl ? React.createElement(X, { size: 12 }) : React.createElement(Eye, { size: 12 }),
-            previewUrl ? 'Fechar' : 'Visualizar'
+            isLoading
+              ? React.createElement(Loader2, { size: 12, className: 'animate-spin' })
+              : previewUrl
+                ? React.createElement(X, { size: 12 })
+                : React.createElement(Eye, { size: 12 }),
+            isLoading ? 'Carregando…' : previewUrl ? 'Fechar' : 'Visualizar'
           ),
         React.createElement(
           'button',
           {
             type: 'button',
             onClick: downloadFile,
-            className: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer',
+            disabled: isLoading,
+            className: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60',
             style: { borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' },
           },
           React.createElement(Download, { size: 12 }),
@@ -623,7 +642,13 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
               className: 'w-full h-[460px] rounded-lg border bg-white',
               style: { borderColor: 'var(--border-subtle)' },
             })
-          : isAudio
+          : isImage
+            ? React.createElement('img', {
+                src: previewUrl,
+                alt: fileName,
+                className: 'max-w-full max-h-[460px] rounded-lg mx-auto object-contain',
+              })
+            : isAudio
             ? React.createElement('audio', { controls: true, src: previewUrl, className: 'w-full' })
             : isVideo
               ? React.createElement('video', { controls: true, src: previewUrl, className: 'w-full max-h-[420px] rounded-lg' })

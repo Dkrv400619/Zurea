@@ -52,7 +52,10 @@ import {
   FolderLock,
   FolderPlus,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
@@ -134,47 +137,75 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onNavigateMobile,
 }) => {
   const { user, openAuthModal } = useAuth();
-  const {
-    state,
-    route,
-    setRoute,
-    openInSplit,
-    setSearchOpen,
-    toggleTheme,
-    canUndo,
-    canRedo,
-    undo,
-    redo,
-    syncStatus,
-    syncVersion,
-    syncNow,
-    openOrCreateDailyNote,
-    createSpace,
-    renameSpace,
-    reorderSpaces,
-    deleteSpace,
-    createDocument,
-    updateDocument,
-    moveDocument,
-    duplicateDocument,
-    copyDocumentToPrivate,
-    deleteDocument,
-    createDatabase,
-    updateDatabase,
-    deleteDatabase,
-    createView,
-    updateView,
-    moveViewToSpace,
-    duplicateView,
-    deleteView,
-    createWhiteboard,
-    updateWhiteboard,
-    moveWhiteboardToSpace,
-    duplicateWhiteboard,
-    deleteWhiteboard,
-    isFavorite,
-    toggleFavorite,
-  } = useWorkspace();
+  const route = useNavigationStore((s) => s.route);
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const openInSplit = useNavigationStore((s) => s.openInSplit);
+  const setSearchOpen = useNavigationStore((s) => s.setSearchOpen);
+
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const documents = useKnowledgeStore((s) => s.documents);
+  const whiteboards = useKnowledgeStore((s) => s.whiteboards);
+  const favorites = useKnowledgeStore((s) => s.favorites);
+  const inbox = useKnowledgeStore((s) => s.inbox);
+  const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
+  const createSpace = useKnowledgeStore((s) => s.createSpace);
+  const renameSpace = useKnowledgeStore((s) => s.renameSpace);
+  const reorderSpaces = useKnowledgeStore((s) => s.reorderSpaces);
+  const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const updateDocument = useKnowledgeStore((s) => s.updateDocument);
+  const moveDocument = useKnowledgeStore((s) => s.moveDocument);
+  const duplicateDocument = useKnowledgeStore((s) => s.duplicateDocument);
+  const copyDocumentToPrivate = useKnowledgeStore((s) => s.copyDocumentToPrivate);
+  const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
+  const createWhiteboard = useKnowledgeStore((s) => s.createWhiteboard);
+  const updateWhiteboard = useKnowledgeStore((s) => s.updateWhiteboard);
+  const moveWhiteboardToSpace = useKnowledgeStore((s) => s.moveWhiteboardToSpace);
+  const duplicateWhiteboard = useKnowledgeStore((s) => s.duplicateWhiteboard);
+  const deleteWhiteboard = useKnowledgeStore((s) => s.deleteWhiteboard);
+  const isFavorite = useKnowledgeStore((s) => s.isFavorite);
+  const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
+
+  const databases = useDatabaseStore((s) => s.databases);
+  const views = useDatabaseStore((s) => s.views);
+  const entities = useDatabaseStore((s) => s.entities);
+  const createDatabase = useDatabaseStore((s) => s.createDatabase);
+  const updateDatabase = useDatabaseStore((s) => s.updateDatabase);
+  const deleteDatabase = useDatabaseStore((s) => s.deleteDatabase);
+  const createView = useDatabaseStore((s) => s.createView);
+  const updateView = useDatabaseStore((s) => s.updateView);
+  const moveViewToSpace = useDatabaseStore((s) => s.moveViewToSpace);
+  const duplicateView = useDatabaseStore((s) => s.duplicateView);
+  const deleteView = useDatabaseStore((s) => s.deleteView);
+
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const workspaceName = useWorkspaceSyncStore((s) => s.workspaceName);
+  const theme = useWorkspaceSyncStore((s) => s.theme);
+  const settings = useWorkspaceSyncStore((s) => s.settings);
+  const toggleTheme = useWorkspaceSyncStore((s) => s.toggleTheme);
+  const canUndo = useWorkspaceSyncStore((s) => s.canUndo);
+  const canRedo = useWorkspaceSyncStore((s) => s.canRedo);
+  const undo = useWorkspaceSyncStore((s) => s.undo);
+  const redo = useWorkspaceSyncStore((s) => s.redo);
+  const syncStatus = useWorkspaceSyncStore((s) => s.syncStatus);
+  const syncVersion = useWorkspaceSyncStore((s) => s.syncVersion);
+  const syncNow = useWorkspaceSyncStore((s) => s.syncNow);
+  const deleteSpace = useWorkspaceSyncStore((s) => s.deleteSpace);
+
+  const state = initialized
+    ? {
+        workspaceName,
+        theme,
+        settings,
+        spaces,
+        documents,
+        whiteboards,
+        favorites,
+        inbox,
+        databases,
+        views,
+        entities,
+      }
+    : null;
   const { showConfirm, showPrompt } = useDialog();
 
   const [tab, setTab] = useState<'workspace' | 'personal'>('workspace');

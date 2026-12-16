@@ -21,7 +21,13 @@ import {
   BookOpen,
   Settings,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import {
+  assembleWorkspaceSnapshot,
+  useWorkspaceSyncStore,
+} from '../store/stores/useWorkspaceSyncStore';
 import { searchWorkspace, syncWorkspaceSearchIndex } from '../utils/searchIndex';
 
 interface SearchResult {
@@ -34,31 +40,42 @@ interface SearchResult {
 }
 
 export const SearchModal: React.FC = () => {
-  const {
-    state,
-    searchOpen,
-    setSearchOpen,
-    setRoute,
-    createDocument,
-    openOrCreateDailyNote,
-    exportObsidianVault,
-    toggleTheme,
-  } = useWorkspace();
+  const searchOpen = useNavigationStore((s) => s.searchOpen);
+  const setSearchOpen = useNavigationStore((s) => s.setSearchOpen);
+  if (!searchOpen) return null;
+  return <SearchModalInner setSearchOpen={setSearchOpen} />;
+};
+
+const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = ({
+  setSearchOpen,
+}) => {
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const documents = useKnowledgeStore((s) => s.documents);
+  const whiteboards = useKnowledgeStore((s) => s.whiteboards);
+  const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
+  const databases = useDatabaseStore((s) => s.databases);
+  const entities = useDatabaseStore((s) => s.entities);
+  const views = useDatabaseStore((s) => s.views);
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const theme = useWorkspaceSyncStore((s) => s.theme);
+  const exportObsidianVault = useWorkspaceSyncStore((s) => s.exportObsidianVault);
+  const toggleTheme = useWorkspaceSyncStore((s) => s.toggleTheme);
+
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
-    if (searchOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      if (state) {
-        syncWorkspaceSearchIndex(state);
-      }
+    setQuery('');
+    setSelectedIndex(0);
+    const snap = assembleWorkspaceSnapshot();
+    if (snap) {
+      syncWorkspaceSearchIndex(snap);
     }
-  }, [searchOpen, state]);
+  }, []);
 
   const results: SearchResult[] = useMemo(() => {
-    if (!state) return [];
+    if (!initialized) return [];
     const q = query.trim();
     const qLower = q.toLowerCase();
     const list: SearchResult[] = [];
@@ -122,9 +139,9 @@ export const SearchModal: React.FC = () => {
       },
       {
         id: 'cmd-theme',
-        label: state.theme === 'dark' ? 'Mudar para tema Claro' : 'Mudar para tema Escuro',
+        label: theme === 'dark' ? 'Mudar para tema Claro' : 'Mudar para tema Escuro',
         subtitle: 'Aparência',
-        icon: state.theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />,
+        icon: theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />,
         action: () => toggleTheme(),
       },
       {
@@ -151,7 +168,7 @@ export const SearchModal: React.FC = () => {
     ];
 
     if (!q) {
-      for (const doc of state.documents) {
+      for (const doc of documents) {
         if (doc.deletedAt) continue;
         list.push({
           id: `doc-${doc.id}`,
@@ -162,7 +179,7 @@ export const SearchModal: React.FC = () => {
         });
       }
 
-      for (const wb of state.whiteboards) {
+      for (const wb of whiteboards) {
         list.push({
           id: `wb-${wb.id}`,
           label: wb.name,
@@ -172,7 +189,7 @@ export const SearchModal: React.FC = () => {
         });
       }
 
-      for (const view of state.views) {
+      for (const view of views) {
         const Icon = view.type === 'board' ? Kanban : view.type === 'list' ? List : Table2;
         list.push({
           id: `view-${view.id}`,
@@ -183,7 +200,7 @@ export const SearchModal: React.FC = () => {
         });
       }
 
-      for (const db of state.databases) {
+      for (const db of databases) {
         list.push({
           id: `db-${db.id}`,
           label: db.name,
@@ -193,9 +210,9 @@ export const SearchModal: React.FC = () => {
         });
       }
 
-      for (const ent of state.entities) {
+      for (const ent of entities) {
         if (ent.deletedAt) continue;
-        const db = state.databases.find((d) => d.id === ent.databaseId);
+        const db = databases.find((d) => d.id === ent.databaseId);
         list.push({
           id: `ent-${ent.id}`,
           label: ent.name,
@@ -209,13 +226,16 @@ export const SearchModal: React.FC = () => {
       return list.slice(0, 15);
     }
 
+    const snap = assembleWorkspaceSnapshot();
+    if (!snap) return [];
+
     // Full-text ranked search via MiniSearch (title boost + body snippets)
-    const hits = searchWorkspace(state, q, 15);
-    const docsById = new Map(state.documents.map((d) => [d.id, d]));
-    const wbsById = new Map(state.whiteboards.map((w) => [w.id, w]));
-    const viewsById = new Map(state.views.map((v) => [v.id, v]));
-    const dbsById = new Map(state.databases.map((d) => [d.id, d]));
-    const entsById = new Map(state.entities.map((e) => [e.id, e]));
+    const hits = searchWorkspace(snap, q, 15);
+    const docsById = new Map(documents.map((d) => [d.id, d]));
+    const wbsById = new Map(whiteboards.map((w) => [w.id, w]));
+    const viewsById = new Map(views.map((v) => [v.id, v]));
+    const dbsById = new Map(databases.map((d) => [d.id, d]));
+    const entsById = new Map(entities.map((e) => [e.id, e]));
 
     for (const hit of hits) {
       if (hit.kind === 'document') {
@@ -286,10 +306,23 @@ export const SearchModal: React.FC = () => {
     }
 
     return list.slice(0, 15);
-  }, [state, query, setRoute, createDocument, openOrCreateDailyNote, exportObsidianVault, toggleTheme]);
+  }, [
+    initialized,
+    documents,
+    whiteboards,
+    views,
+    databases,
+    entities,
+    theme,
+    query,
+    setRoute,
+    createDocument,
+    openOrCreateDailyNote,
+    exportObsidianVault,
+    toggleTheme,
+  ]);
 
   useEffect(() => {
-    if (!searchOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -308,9 +341,9 @@ export const SearchModal: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [searchOpen, results, selectedIndex, setSearchOpen]);
+  }, [results, selectedIndex, setSearchOpen]);
 
-  if (!searchOpen || !state) return null;
+  if (!initialized) return null;
 
   return (
     <div

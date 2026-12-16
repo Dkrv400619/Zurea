@@ -1,0 +1,859 @@
+import { create } from 'zustand';
+import {
+  DocProperty,
+  DocumentItem,
+  DocumentVersion,
+  FavoriteRef,
+  InboxItem,
+  InlineCommentThread,
+  Space,
+  UserTemplate,
+  Whiteboard,
+} from '../../types/workspace';
+import { uid } from '../../utils/id';
+import { markdownToHtml } from '../../utils/backlinks';
+import { commitWorkspaceMutation } from './syncBridge';
+import { useNavigationStore } from './useNavigationStore';
+
+export interface KnowledgeSliceData {
+  spaces: Space[];
+  documents: DocumentItem[];
+  whiteboards: Whiteboard[];
+  comments: Record<string, InlineCommentThread[]>;
+  customTemplates: UserTemplate[];
+  favorites: FavoriteRef[];
+  inbox: InboxItem[];
+}
+
+export interface KnowledgeStoreState extends KnowledgeSliceData {
+  hydrateKnowledge: (data: KnowledgeSliceData) => void;
+
+  // Spaces & Templates
+  createSpace: (name: string, icon?: string, color?: string, parentSpaceId?: string | null) => Space;
+  renameSpace: (spaceId: string, name: string) => void;
+  updateSpace: (
+    spaceId: string,
+    patch: Partial<
+      Pick<
+        Space,
+        | 'name'
+        | 'icon'
+        | 'color'
+        | 'parentSpaceId'
+        | 'coverUrl'
+        | 'defaultProperties'
+        | 'defaultViewMode'
+        | 'defaultViewId'
+        | 'cardPreview'
+        | 'cardSize'
+        | 'showPageIcon'
+      >
+    >
+  ) => void;
+  reorderSpaces: (sourceSpaceId: string, targetSpaceId: string) => void;
+  createUserTemplate: (tpl: Omit<UserTemplate, 'id' | 'createdAt' | 'updatedAt'>) => UserTemplate;
+  updateUserTemplate: (id: string, patch: Partial<Omit<UserTemplate, 'id' | 'createdAt'>>) => void;
+  deleteUserTemplate: (id: string) => void;
+  applyUserTemplate: (templateId: string, spaceId: string | null) => DocumentItem | null;
+
+  // Documents
+  createDocument: (
+    spaceId: string | null,
+    title?: string,
+    icon?: string,
+    parentId?: string | null
+  ) => DocumentItem;
+  moveDocument: (docId: string, targetSpaceId: string | null, targetParentId: string | null) => void;
+  duplicateDocument: (docId: string) => DocumentItem | null;
+  copyDocumentToPrivate: (docId: string) => DocumentItem | null;
+  importMarkdownDocument: (spaceId: string | null, filename: string, mdContent: string) => DocumentItem;
+  openOrCreateDailyNote: () => void;
+  updateDocument: (
+    id: string,
+    patch: Partial<
+      Pick<
+        DocumentItem,
+        | 'title'
+        | 'icon'
+        | 'coverUrl'
+        | 'properties'
+        | 'childViewMode'
+        | 'cardPreview'
+        | 'cardSize'
+        | 'content'
+        | 'mermaidCode'
+      >
+    >
+  ) => void;
+  saveDocumentVersion: (docId: string, label?: string) => void;
+  restoreDocumentVersion: (docId: string, versionId: string) => void;
+  deleteDocument: (id: string) => void;
+  restoreDocument: (id: string) => void;
+  purgeDocument: (id: string) => void;
+
+  // Whiteboards
+  createWhiteboard: (spaceId: string, name?: string) => Whiteboard;
+  updateWhiteboard: (id: string, patch: Partial<Whiteboard>) => void;
+  moveWhiteboardToSpace: (wbId: string, targetSpaceId: string) => void;
+  duplicateWhiteboard: (wbId: string) => Whiteboard | null;
+  deleteWhiteboard: (id: string) => void;
+
+  // Favorites & Inbox
+  isFavorite: (ref: FavoriteRef) => boolean;
+  toggleFavorite: (ref: FavoriteRef) => void;
+  markInboxRead: (id: string) => void;
+  markAllInboxRead: () => void;
+  deleteInboxItem: (id: string) => void;
+
+  // Inline Comments
+  addCommentThread: (docKey: string, quote: string, firstText: string, authorName?: string) => InlineCommentThread;
+  addCommentReply: (docKey: string, threadId: string, text: string, authorName?: string) => void;
+  toggleResolveCommentThread: (docKey: string, threadId: string) => void;
+  deleteCommentThread: (docKey: string, threadId: string) => void;
+
+  // Internal cross-store helpers (used by DatabaseStore / WorkspaceSyncStore without double-committing)
+  _pushInboxRaw: (items: InboxItem[]) => void;
+  _removeFavoritesRaw: (predicate: (f: FavoriteRef) => boolean) => void;
+  _cleanupWhiteboardsForEntitiesRaw: (removedEntityIds: Set<string>) => void;
+  _purgeDeletedDocumentsRaw: () => void;
+}
+
+export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
+  spaces: [],
+  documents: [],
+  whiteboards: [],
+  comments: {},
+  customTemplates: [],
+  favorites: [],
+  inbox: [],
+
+  hydrateKnowledge: (data) => set(data),
+
+  createSpace: (name, icon = '📁', color = '#C86D20', parentSpaceId = null) => {
+    const space: Space = {
+      id: uid('space'),
+      parentSpaceId: parentSpaceId ?? null,
+      name: name.trim() || 'New Space',
+      icon,
+      color,
+      createdAt: new Date().toISOString(),
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ spaces: [...s.spaces, space] }));
+    });
+    return space;
+  },
+
+  renameSpace: (spaceId, name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        spaces: s.spaces.map((sp) => (sp.id === spaceId ? { ...sp, name: clean } : sp)),
+      }));
+    });
+  },
+
+  updateSpace: (spaceId, patch) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        spaces: s.spaces.map((sp) => (sp.id === spaceId ? { ...sp, ...patch } : sp)),
+      }));
+    });
+  },
+
+  reorderSpaces: (sourceSpaceId, targetSpaceId) => {
+    if (sourceSpaceId === targetSpaceId) return;
+    commitWorkspaceMutation(() => {
+      const list = [...get().spaces];
+      const fromIdx = list.findIndex((s) => s.id === sourceSpaceId);
+      const toIdx = list.findIndex((s) => s.id === targetSpaceId);
+      if (fromIdx < 0 || toIdx < 0) return false;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      set({ spaces: list });
+    });
+  },
+
+  createUserTemplate: (tpl) => {
+    const now = new Date().toISOString();
+    const created: UserTemplate = {
+      ...tpl,
+      id: uid('utpl'),
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ customTemplates: [...s.customTemplates, created] }));
+    });
+    return created;
+  },
+
+  updateUserTemplate: (id, patch) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        customTemplates: s.customTemplates.map((t) =>
+          t.id === id ? { ...t, ...patch, updatedAt: now } : t
+        ),
+      }));
+    });
+  },
+
+  deleteUserTemplate: (id) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        customTemplates: s.customTemplates.filter((t) => t.id !== id),
+      }));
+    });
+  },
+
+  applyUserTemplate: (templateId, spaceId) => {
+    const tpl = get().customTemplates.find((t) => t.id === templateId);
+    if (!tpl) return null;
+    const now = new Date().toISOString();
+    const doc: DocumentItem = {
+      id: uid('doc'),
+      spaceId,
+      title: tpl.name,
+      icon: tpl.icon || '📄',
+      content: tpl.content || '<p></p>',
+      isPrivate: spaceId === null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ documents: [...s.documents, doc] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'document', id: doc.id });
+    return doc;
+  },
+
+  createDocument: (spaceId, title = 'New document', icon = '📄', parentId = null) => {
+    const now = new Date().toISOString();
+    const docId = uid('doc');
+
+    const buildInheritedProps = (docs: DocumentItem[], spaces: Space[]): DocProperty[] => {
+      const result: DocProperty[] = [];
+      const seenNames = new Set<string>();
+      const pushFrom = (props: DocProperty[] | undefined, sourceLabel: string) => {
+        if (!props || props.length === 0) return;
+        for (const p of props) {
+          const key = p.name.trim().toLowerCase();
+          if (!key || seenNames.has(key)) continue;
+          seenNames.add(key);
+          result.push({
+            id: uid('dprop'),
+            name: p.name,
+            type: p.type,
+            value: p.type === 'multi-select' ? [] : p.type === 'checkbox' ? false : null,
+            options: p.options ? p.options.map((o) => ({ ...o })) : undefined,
+            inheritedFrom: p.inheritedFrom ?? sourceLabel,
+          });
+        }
+      };
+
+      if (parentId) {
+        const parentDoc = docs.find((d) => d.id === parentId && !d.deletedAt);
+        if (parentDoc) {
+          pushFrom(parentDoc.properties, parentDoc.title || 'Página pai');
+        }
+      }
+
+      if (spaceId) {
+        let cur = spaces.find((s) => s.id === spaceId);
+        const guard = new Set<string>();
+        while (cur && !guard.has(cur.id)) {
+          guard.add(cur.id);
+          pushFrom(cur.defaultProperties, cur.name);
+          cur = cur.parentSpaceId
+            ? spaces.find((s) => s.id === cur!.parentSpaceId)
+            : undefined;
+        }
+      }
+
+      return result;
+    };
+
+    const baseDoc: DocumentItem = {
+      id: docId,
+      spaceId,
+      parentId,
+      title,
+      icon,
+      content: '<p></p>',
+      isPrivate: spaceId === null,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const inherited = buildInheritedProps(s.documents, s.spaces);
+        const finalDoc: DocumentItem =
+          inherited.length > 0 ? { ...baseDoc, properties: inherited } : baseDoc;
+        return {
+          documents: [...s.documents, finalDoc],
+          inbox: [
+            {
+              id: uid('inbox'),
+              title: `Documento criado: ${title}`,
+              description: spaceId
+                ? 'Adicionado ao Space do workspace.'
+                : 'Adicionado aos seus documentos privados.',
+              targetRoute: { page: 'document' as const, id: finalDoc.id },
+              read: true,
+              createdAt: now,
+            },
+            ...s.inbox,
+          ].slice(0, 50),
+        };
+      });
+    });
+
+    useNavigationStore.getState().setRoute({ page: 'document', id: baseDoc.id });
+    return baseDoc;
+  },
+
+  moveDocument: (docId, targetSpaceId, targetParentId) => {
+    if (docId === targetParentId) return;
+    commitWorkspaceMutation(() => {
+      const docs = get().documents;
+      let cursor = targetParentId;
+      while (cursor) {
+        if (cursor === docId) return false;
+        cursor = docs.find((d) => d.id === cursor)?.parentId ?? null;
+      }
+      const now = new Date().toISOString();
+      set({
+        documents: docs.map((d) =>
+          d.id === docId
+            ? {
+                ...d,
+                spaceId: targetSpaceId,
+                parentId: targetParentId,
+                isPrivate: targetSpaceId === null,
+                updatedAt: now,
+              }
+            : d
+        ),
+      });
+    });
+  },
+
+  duplicateDocument: (docId) => {
+    const orig = get().documents.find((d) => d.id === docId);
+    if (!orig) return null;
+    const now = new Date().toISOString();
+    const copy: DocumentItem = {
+      ...orig,
+      id: uid('doc'),
+      title: `${orig.title} (copy)`,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: undefined,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ documents: [...s.documents, copy] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'document', id: copy.id });
+    return copy;
+  },
+
+  copyDocumentToPrivate: (docId) => {
+    const orig = get().documents.find((d) => d.id === docId);
+    if (!orig) return null;
+    const now = new Date().toISOString();
+    const copy: DocumentItem = {
+      ...orig,
+      id: uid('doc'),
+      spaceId: null,
+      parentId: null,
+      isPrivate: true,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: undefined,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ documents: [...s.documents, copy] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'document', id: copy.id });
+    return copy;
+  },
+
+  importMarkdownDocument: (spaceId, filename, mdContent) => {
+    const now = new Date().toISOString();
+    const title = filename.replace(/\.md$/i, '') || 'Imported Note';
+    const doc: DocumentItem = {
+      id: uid('doc'),
+      spaceId,
+      title,
+      icon: '📝',
+      content: markdownToHtml(mdContent),
+      isPrivate: spaceId === null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ documents: [...s.documents, doc] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'document', id: doc.id });
+    return doc;
+  },
+
+  openOrCreateDailyNote: () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const existing = get().documents.find(
+      (d) => !d.deletedAt && d.isDailyNote && d.dailyDate === today
+    );
+    if (existing) {
+      useNavigationStore.getState().setRoute({ page: 'document', id: existing.id });
+      return;
+    }
+    const now = new Date().toISOString();
+    const formatted = new Date().toLocaleDateString('pt-BR', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const doc: DocumentItem = {
+      id: uid('doc'),
+      spaceId: null,
+      title: `Daily — ${today}`,
+      icon: '📅',
+      isPrivate: true,
+      isDailyNote: true,
+      dailyDate: today,
+      createdAt: now,
+      updatedAt: now,
+      content: `<h2>📅 ${formatted}</h2><h3>🎯 Prioridades de Hoje</h3><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Definir foco principal do dia</p></div></li></ul><h3>📝 Notas & Reflexões</h3><p>Use <code>[[</code> para conectar tarefas ou documentos de hoje.</p>`,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ documents: [...s.documents, doc] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'document', id: doc.id });
+  },
+
+  updateDocument: (id, patch) => {
+    const now = new Date().toISOString();
+    const today = now.slice(0, 10);
+    const isContentEdit =
+      patch.title !== undefined ||
+      patch.content !== undefined ||
+      patch.properties !== undefined;
+
+    // Continuous rich-text content edits rely on TipTap's internal history, not global Undo stack
+    const patchKeys = Object.keys(patch);
+    const isContinuousTextOnly =
+      patchKeys.length > 0 &&
+      patchKeys.every((k) => k === 'content' || k === 'mermaidCode');
+
+    commitWorkspaceMutation(
+      () => {
+        set((s) => ({
+          documents: s.documents.map((d) => {
+            if (d.id !== id) return d;
+            const nextDoc: DocumentItem = { ...d, ...patch, updatedAt: now };
+            if (!isContentEdit) return nextDoc;
+
+            let versions: DocumentVersion[] = [...(d.versions ?? [])];
+
+            const prevDate = (d.updatedAt || d.createdAt || now).slice(0, 10);
+            if (prevDate !== today && !versions.some((v) => v.date === prevDate && !v.manual)) {
+              versions.unshift({
+                id: uid('ver'),
+                date: prevDate,
+                savedAt: d.updatedAt || now,
+                title: d.title,
+                content: d.content,
+                properties: d.properties ? d.properties.map((p) => ({ ...p })) : undefined,
+              });
+            }
+
+            const todayIdx = versions.findIndex((v) => v.date === today && !v.manual);
+            const todaySnap: DocumentVersion = {
+              id: todayIdx >= 0 ? versions[todayIdx].id : uid('ver'),
+              date: today,
+              savedAt: now,
+              title: nextDoc.title,
+              content: nextDoc.content,
+              properties: nextDoc.properties ? nextDoc.properties.map((p) => ({ ...p })) : undefined,
+            };
+            if (todayIdx >= 0) {
+              versions[todayIdx] = todaySnap;
+            } else {
+              versions.unshift(todaySnap);
+            }
+
+            versions = versions
+              .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
+              .slice(0, 15);
+
+            return { ...nextDoc, versions };
+          }),
+        }));
+      },
+      { recordHistory: !isContinuousTextOnly }
+    );
+  },
+
+  saveDocumentVersion: (docId, label) => {
+    const now = new Date().toISOString();
+    const today = now.slice(0, 10);
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.map((d) => {
+          if (d.id !== docId) return d;
+          const snap: DocumentVersion = {
+            id: uid('ver'),
+            date: today,
+            savedAt: now,
+            title: d.title,
+            content: d.content,
+            properties: d.properties ? d.properties.map((p) => ({ ...p })) : undefined,
+            manual: true,
+            label: label?.trim() || 'Ponto de restauração',
+          };
+          const versions = [snap, ...(d.versions ?? [])].slice(0, 15);
+          return { ...d, versions };
+        }),
+      }));
+    });
+  },
+
+  restoreDocumentVersion: (docId, versionId) => {
+    const now = new Date().toISOString();
+    const today = now.slice(0, 10);
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.map((d) => {
+          if (d.id !== docId) return d;
+          const target = (d.versions ?? []).find((v) => v.id === versionId);
+          if (!target) return d;
+          const backupSnap: DocumentVersion = {
+            id: uid('ver'),
+            date: today,
+            savedAt: now,
+            title: d.title,
+            content: d.content,
+            properties: d.properties ? d.properties.map((p) => ({ ...p })) : undefined,
+            manual: true,
+            label: 'Backup antes de restaurar',
+          };
+          const versions = [backupSnap, ...(d.versions ?? [])].slice(0, 15);
+          return {
+            ...d,
+            title: target.title,
+            content: target.content,
+            properties: target.properties
+              ? target.properties.map((p) => ({ ...p }))
+              : d.properties,
+            updatedAt: now,
+            versions,
+          };
+        }),
+      }));
+    });
+  },
+
+  deleteDocument: (id) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.map((d) => (d.id === id ? { ...d, deletedAt: now } : d)),
+        favorites: s.favorites.filter((f) => !(f.kind === 'document' && f.id === id)),
+      }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'home' });
+  },
+
+  restoreDocument: (id) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.map((d) => (d.id === id ? { ...d, deletedAt: undefined } : d)),
+      }));
+    });
+  },
+
+  purgeDocument: (id) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.filter((d) => d.id !== id),
+      }));
+    });
+  },
+
+  createWhiteboard: (spaceId, name = 'New Whiteboard') => {
+    const now = new Date().toISOString();
+    const wb: Whiteboard = {
+      id: uid('wb'),
+      spaceId,
+      name,
+      icon: '🎨',
+      nodes: [
+        {
+          id: uid('wn'),
+          type: 'sticky',
+          x: 120,
+          y: 120,
+          width: 210,
+          height: 120,
+          text: '💡 Arraste este bloco ou adicione novos cartões acima!',
+          color: '#FEF3C7',
+        },
+      ],
+      edges: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ whiteboards: [...s.whiteboards, wb] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'whiteboard', id: wb.id });
+    return wb;
+  },
+
+  updateWhiteboard: (id, patch) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        whiteboards: s.whiteboards.map((w) =>
+          w.id === id ? { ...w, ...patch, updatedAt: now } : w
+        ),
+      }));
+    });
+  },
+
+  moveWhiteboardToSpace: (wbId, targetSpaceId) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        whiteboards: s.whiteboards.map((w) =>
+          w.id === wbId ? { ...w, spaceId: targetSpaceId } : w
+        ),
+      }));
+    });
+  },
+
+  duplicateWhiteboard: (wbId) => {
+    const orig = get().whiteboards.find((w) => w.id === wbId);
+    if (!orig) return null;
+    const now = new Date().toISOString();
+    const copy: Whiteboard = {
+      ...orig,
+      id: uid('wb'),
+      name: `${orig.name} (copy)`,
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({ whiteboards: [...s.whiteboards, copy] }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'whiteboard', id: copy.id });
+    return copy;
+  },
+
+  deleteWhiteboard: (id) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        whiteboards: s.whiteboards.filter((w) => w.id !== id),
+        favorites: s.favorites.filter((f) => !(f.kind === 'whiteboard' && f.id === id)),
+      }));
+    });
+    useNavigationStore.getState().setRoute({ page: 'home' });
+  },
+
+  isFavorite: (ref) =>
+    get().favorites.some((f) => f.kind === ref.kind && f.id === ref.id),
+
+  toggleFavorite: (ref) => {
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const exists = s.favorites.some((f) => f.kind === ref.kind && f.id === ref.id);
+        return {
+          favorites: exists
+            ? s.favorites.filter((f) => !(f.kind === ref.kind && f.id === ref.id))
+            : [...s.favorites, ref],
+        };
+      });
+    });
+  },
+
+  markInboxRead: (id) => {
+    commitWorkspaceMutation(
+      () => {
+        set((s) => ({
+          inbox: s.inbox.map((item) => (item.id === id ? { ...item, read: true } : item)),
+        }));
+      },
+      { recordHistory: false }
+    );
+  },
+
+  markAllInboxRead: () => {
+    commitWorkspaceMutation(
+      () => {
+        set((s) => ({
+          inbox: s.inbox.map((item) => ({ ...item, read: true })),
+        }));
+      },
+      { recordHistory: false }
+    );
+  },
+
+  deleteInboxItem: (id) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        inbox: s.inbox.filter((item) => item.id !== id),
+      }));
+    });
+  },
+
+  addCommentThread: (docKey, quote, firstText, authorName = 'Você') => {
+    const now = new Date().toISOString();
+    const author = authorName || 'Você';
+    const initials =
+      author
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() || '')
+        .join('') || 'VC';
+    const thread: InlineCommentThread = {
+      id: uid('cmt'),
+      docKey,
+      quote: quote.trim().slice(0, 260) || 'Bloco comentado',
+      resolved: false,
+      replies: [
+        {
+          id: uid('rep'),
+          author,
+          initials,
+          text: firstText.trim(),
+          createdAt: now,
+        },
+      ],
+      createdAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const existing = s.comments[docKey] ?? [];
+        return {
+          comments: {
+            ...s.comments,
+            [docKey]: [thread, ...existing],
+          },
+        };
+      });
+    });
+    return thread;
+  },
+
+  addCommentReply: (docKey, threadId, text, authorName = 'Você') => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const now = new Date().toISOString();
+    const author = authorName || 'Você';
+    const initials =
+      author
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() || '')
+        .join('') || 'VC';
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const list = s.comments[docKey] ?? [];
+        return {
+          comments: {
+            ...s.comments,
+            [docKey]: list.map((t) =>
+              t.id === threadId
+                ? {
+                    ...t,
+                    replies: [
+                      ...t.replies,
+                      { id: uid('rep'), author, initials, text: trimmed, createdAt: now },
+                    ],
+                  }
+                : t
+            ),
+          },
+        };
+      });
+    });
+  },
+
+  toggleResolveCommentThread: (docKey, threadId) => {
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const list = s.comments[docKey] ?? [];
+        return {
+          comments: {
+            ...s.comments,
+            [docKey]: list.map((t) =>
+              t.id === threadId ? { ...t, resolved: !t.resolved } : t
+            ),
+          },
+        };
+      });
+    });
+  },
+
+  deleteCommentThread: (docKey, threadId) => {
+    commitWorkspaceMutation(() => {
+      set((s) => {
+        const list = s.comments[docKey] ?? [];
+        return {
+          comments: {
+            ...s.comments,
+            [docKey]: list.filter((t) => t.id !== threadId),
+          },
+        };
+      });
+    });
+  },
+
+  _pushInboxRaw: (items) => {
+    if (items.length === 0) return;
+    set((s) => ({ inbox: [...items, ...s.inbox].slice(0, 50) }));
+  },
+
+  _removeFavoritesRaw: (predicate) => {
+    set((s) => {
+      const next = s.favorites.filter((f) => !predicate(f));
+      return next.length === s.favorites.length ? s : { favorites: next };
+    });
+  },
+
+  _cleanupWhiteboardsForEntitiesRaw: (removedEntityIds) => {
+    if (removedEntityIds.size === 0) return;
+    set((s) => {
+      let anyChanged = false;
+      const nextWhiteboards = s.whiteboards.map((wb) => {
+        const removedNodeIds = new Set(
+          wb.nodes
+            .filter((n) => n.entityId && removedEntityIds.has(n.entityId))
+            .map((n) => n.id)
+        );
+        if (removedNodeIds.size === 0) return wb;
+        anyChanged = true;
+        return {
+          ...wb,
+          nodes: wb.nodes.filter((n) => !removedNodeIds.has(n.id)),
+          edges: wb.edges.filter(
+            (edge) =>
+              !removedNodeIds.has(edge.fromNodeId) && !removedNodeIds.has(edge.toNodeId)
+          ),
+        };
+      });
+      return anyChanged ? { whiteboards: nextWhiteboards } : s;
+    });
+  },
+
+  _purgeDeletedDocumentsRaw: () => {
+    set((s) => ({
+      documents: s.documents.filter((d) => !d.deletedAt),
+    }));
+  },
+}));

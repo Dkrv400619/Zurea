@@ -67,7 +67,9 @@ import {
   MessageSquare,
   SquarePen,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
 import {
   CustomHeadingStyle,
@@ -146,15 +148,25 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   onOpenMermaid,
   onCreateSubDocument,
 }) => {
-  const {
-    state,
-    createDocument,
-    createEntity,
-    addCommentThread,
-    addCommentReply,
-    toggleResolveCommentThread,
-    deleteCommentThread,
-  } = useWorkspace();
+  const docCommentsRaw = useKnowledgeStore((s) => s.comments[docKey]);
+  const settings = useWorkspaceSyncStore((s) => s.settings);
+  const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const createEntity = useDatabaseStore((s) => s.createEntity);
+  const addCommentThreadRaw = useKnowledgeStore((s) => s.addCommentThread);
+  const addCommentReplyRaw = useKnowledgeStore((s) => s.addCommentReply);
+  const toggleResolveCommentThread = useKnowledgeStore((s) => s.toggleResolveCommentThread);
+  const deleteCommentThread = useKnowledgeStore((s) => s.deleteCommentThread);
+
+  const addCommentThread = useCallback(
+    (key: string, quote: string, firstText: string) =>
+      addCommentThreadRaw(key, quote, firstText, useWorkspaceSyncStore.getState().workspaceName || 'Você'),
+    [addCommentThreadRaw]
+  );
+  const addCommentReply = useCallback(
+    (key: string, threadId: string, text: string) =>
+      addCommentReplyRaw(key, threadId, text, useWorkspaceSyncStore.getState().workspaceName || 'Você'),
+    [addCommentReplyRaw]
+  );
   const { showPrompt, showSelect, showAlert } = useDialog();
 
   const [slashState, setSlashState] = useState<{
@@ -197,13 +209,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const [pendingComment, setPendingComment] = useState<{ quote: string; from: number; to: number } | null>(null);
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
-  const docComments = useMemo(() => state?.comments?.[docKey] ?? [], [state?.comments, docKey]);
+  const docComments = useMemo(() => docCommentsRaw ?? [], [docCommentsRaw]);
   const openCommentsCount = useMemo(() => docComments.filter((c) => !c.resolved).length, [docComments]);
 
-  const highlightPalette = state?.settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
-  const textColorPalette = state?.settings?.textColors ?? DEFAULT_TEXT_COLORS;
-  const fontSizePalette = state?.settings?.fontSizes ?? DEFAULT_FONT_SIZES;
-  const customHeadings = state?.settings?.customHeadingStyles ?? DEFAULT_CUSTOM_HEADINGS;
+  const highlightPalette = settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
+  const textColorPalette = settings?.textColors ?? DEFAULT_TEXT_COLORS;
+  const fontSizePalette = settings?.fontSizes ?? DEFAULT_FONT_SIZES;
+  const customHeadings = settings?.customHeadingStyles ?? DEFAULT_CUSTOM_HEADINGS;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const slashListRef = useRef<HTMLDivElement | null>(null);
@@ -307,24 +319,26 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   }, [docKey, editor]);
 
   const wikiCandidates = useMemo(() => {
-    if (!state) return [];
+    if (!wikiState.open) return [];
+    const { documents } = useKnowledgeStore.getState();
+    const { entities, databases } = useDatabaseStore.getState();
     const q = wikiState.query.trim().toLowerCase();
     const list: { id: string; title: string; kind: string; icon: string }[] = [];
-    for (const d of state.documents) {
+    for (const d of documents) {
       if (d.deletedAt) continue;
       if (!q || d.title.toLowerCase().includes(q)) {
         list.push({ id: d.id, title: d.title, kind: 'Document', icon: d.icon || '📄' });
       }
     }
-    for (const e of state.entities) {
+    for (const e of entities) {
       if (e.deletedAt) continue;
       if (!q || e.name.toLowerCase().includes(q)) {
-        const db = state.databases.find((x) => x.id === e.databaseId);
+        const db = databases.find((x) => x.id === e.databaseId);
         list.push({ id: e.id, title: e.name, kind: db?.name ?? 'Entity', icon: '🔷' });
       }
     }
     return list.slice(0, 10);
-  }, [state, wikiState.query]);
+  }, [wikiState.open, wikiState.query]);
 
   const insertWikiLink = useCallback(
     (title: string) => {
@@ -784,7 +798,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               confirmLabel: 'Criar',
             });
             if (title?.trim()) {
-              createDocument(state?.spaces[0]?.id ?? null, title.trim());
+              createDocument(useKnowledgeStore.getState().spaces[0]?.id ?? null, title.trim());
             }
           }
         },
@@ -871,7 +885,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         keywords: 'view database tabela board',
         icon: <Table2 size={15} />,
         command: async () => {
-          const views = state?.views ?? [];
+          const views = useDatabaseStore.getState().views;
           if (views.length === 0) return;
           const chosenId = await showSelect({
             title: 'Embutir View no Documento',
@@ -1050,7 +1064,6 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     onOpenMermaid,
     onCreateSubDocument,
     createDocument,
-    state,
     showPrompt,
     showSelect,
     customHeadings,
@@ -1368,7 +1381,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
   const createEntityFromText = useCallback(
     async (rawText: string) => {
-      if (!state || state.databases.length === 0) {
+      const databases = useDatabaseStore.getState().databases;
+      if (databases.length === 0) {
         await showAlert({
           title: 'Nenhum Banco de Dados',
           message: 'Crie um Banco de Dados em algum Espaço primeiro para transformar blocos em entidades.',
@@ -1379,20 +1393,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       const dbId = await showSelect({
         title: 'Criar Entidade a partir do texto',
         message: `Escolha em qual Banco de Dados criar "${cleanTitle}":`,
-        options: state.databases.map((db) => ({
+        options: databases.map((db) => ({
           value: db.id,
           label: `${db.icon || '🗄️'} ${db.name}`,
         })),
       });
       if (!dbId) return;
       const created = createEntity(dbId, cleanTitle);
-      const db = state.databases.find((d) => d.id === dbId);
+      const db = databases.find((d) => d.id === dbId);
       await showAlert({
         title: 'Entidade criada!',
         message: `"${created.name}" foi adicionada ao banco "${db?.name ?? 'Database'}". Você pode mencioná-la com [[${created.name}]].`,
       });
     },
-    [state, showSelect, showAlert, createEntity]
+    [showSelect, showAlert, createEntity]
   );
 
   const openCommentForRange = useCallback(

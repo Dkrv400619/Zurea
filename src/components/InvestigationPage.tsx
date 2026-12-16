@@ -55,7 +55,7 @@ import {
 } from '../types/workspace';
 import {
   deleteAttachmentBlob,
-  getAttachmentBlob,
+  getOrFetchAttachmentBlob,
   saveAttachmentBlob,
 } from '../store/attachmentsDb';
 import { uid } from '../utils/id';
@@ -547,12 +547,15 @@ export const InvestigationPage: React.FC = () => {
   };
 
   const handleOpenPreview = async (ev: InvestigationEvidence) => {
-    const stored = await getAttachmentBlob(ev.id);
+    const stored = await getOrFetchAttachmentBlob(ev.id, {
+      name: ev.fileName,
+      mimeType: ev.mimeType,
+    });
     if (!stored) {
       await showAlert({
         title: 'Arquivo não encontrado neste dispositivo',
         message:
-          'Os metadados e hash SHA-256 estão sincronizados, mas o binário original está armazenado localmente no dispositivo onde foi anexado.',
+          'Os metadados e hash SHA-256 estão sincronizados, mas o binário original não pôde ser baixado do servidor. Verifique sua conexão e sessão.',
       });
       return;
     }
@@ -562,11 +565,14 @@ export const InvestigationPage: React.FC = () => {
   };
 
   const handleDownloadEvidence = async (ev: InvestigationEvidence) => {
-    const stored = await getAttachmentBlob(ev.id);
+    const stored = await getOrFetchAttachmentBlob(ev.id, {
+      name: ev.fileName,
+      mimeType: ev.mimeType,
+    });
     if (!stored) {
       await showAlert({
         title: 'Indisponível localmente',
-        message: 'O arquivo original não está salvo no IndexedDB deste navegador.',
+        message: 'O arquivo original não está salvo localmente nem disponível no servidor.',
       });
       return;
     }

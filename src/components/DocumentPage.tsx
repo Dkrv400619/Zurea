@@ -24,7 +24,10 @@ import {
   BookmarkPlus,
   X,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
 import { RichTextEditor } from './RichTextEditor';
 import { MermaidPanel } from './MermaidPanel';
@@ -33,7 +36,7 @@ import { getBacklinksForTitle, htmlToMarkdown, stripHtml } from '../utils/backli
 import { sanitizeHtml } from '../core/security/sanitize';
 import { CoverBanner, CoverPickerPopover } from './NotionMediaPickers';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
-import { Space } from '../types/workspace';
+import { Space, WorkspaceState } from '../types/workspace';
 
 const EMOJI_CHOICES = ['🚀', '📄', '📝', '📖', '💡', '🎯', '📌', '⚡', '🧠', '📋', '🔥', '✅'];
 
@@ -41,23 +44,30 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   documentId,
   isSecondary,
 }) => {
-  const {
-    state,
-    setRoute,
-    openInSplit,
-    createDocument,
-    importMarkdownDocument,
-    updateDocument,
-    deleteDocument,
-    saveDocumentVersion,
-    restoreDocumentVersion,
-    updateSpace,
-    isFavorite,
-    toggleFavorite,
-  } = useWorkspace();
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const openInSplit = useNavigationStore((s) => s.openInSplit);
+  const doc = useKnowledgeStore(
+    (s) => s.documents.find((d) => d.id === documentId && !d.deletedAt) ?? null
+  );
+  const documents = useKnowledgeStore((s) => s.documents);
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const fav = useKnowledgeStore((s) =>
+    s.favorites.some((f) => f.kind === 'document' && f.id === documentId)
+  );
+  const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const importMarkdownDocument = useKnowledgeStore((s) => s.importMarkdownDocument);
+  const updateDocument = useKnowledgeStore((s) => s.updateDocument);
+  const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
+  const saveDocumentVersion = useKnowledgeStore((s) => s.saveDocumentVersion);
+  const restoreDocumentVersion = useKnowledgeStore((s) => s.restoreDocumentVersion);
+  const updateSpace = useKnowledgeStore((s) => s.updateSpace);
+  const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
+  const entities = useDatabaseStore((s) => s.entities);
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const defaultWideDocs = useWorkspaceSyncStore((s) => Boolean(s.settings?.defaultWideDocs));
   const { showConfirm } = useDialog();
 
-  const [wide, setWide] = useState(() => Boolean(state?.settings?.defaultWideDocs));
+  const [wide, setWide] = useState(() => defaultWideDocs);
   const [showToc, setShowToc] = useState(false);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
@@ -65,8 +75,6 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
-
-  const doc = state?.documents.find((d) => d.id === documentId && !d.deletedAt) ?? null;
 
   // Extract headings for Table of Contents (always called before any early return)
   const headings = useMemo(() => {
@@ -79,7 +87,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     }));
   }, [doc?.content]);
 
-  if (!state) return null;
+  if (!initialized) return null;
   if (!doc) {
     return (
       <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
@@ -88,7 +96,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     );
   }
 
-  const space = doc.spaceId ? state.spaces.find((s) => s.id === doc.spaceId) : null;
+  const space = doc.spaceId ? spaces.find((s) => s.id === doc.spaceId) : null;
   const spaceChain: Space[] = [];
   if (space) {
     let cur: Space | undefined = space;
@@ -97,16 +105,18 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       seen.add(cur.id);
       spaceChain.unshift(cur);
       cur = cur.parentSpaceId
-        ? state.spaces.find((s) => s.id === cur!.parentSpaceId)
+        ? spaces.find((s) => s.id === cur!.parentSpaceId)
         : undefined;
     }
   }
   const parentDoc = doc.parentId
-    ? state.documents.find((d) => d.id === doc.parentId && !d.deletedAt)
+    ? documents.find((d) => d.id === doc.parentId && !d.deletedAt)
     : null;
-  const childDocs = state.documents.filter((d) => d.parentId === doc.id && !d.deletedAt);
-  const fav = isFavorite({ kind: 'document', id: doc.id });
-  const backlinks = getBacklinksForTitle(doc.title, doc.id, state);
+  const childDocs = documents.filter((d) => d.parentId === doc.id && !d.deletedAt);
+  const backlinks = getBacklinksForTitle(doc.title, doc.id, {
+    documents,
+    entities,
+  } as WorkspaceState);
 
   // Collect inheritable property sources: parent document first, then closest Space -> root Space
   const inheritableSources: InheritablePropertySource[] = [];
@@ -437,7 +447,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                     <button
                       key={child.id}
                       onClick={() => {
-                        const hasGrandChildren = state.documents.some(
+                        const hasGrandChildren = documents.some(
                           (d) => d.parentId === child.id && !d.deletedAt
                         );
                         if (hasGrandChildren && space) {

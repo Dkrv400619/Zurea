@@ -17,7 +17,10 @@ import {
   Check,
   MoreHorizontal,
 } from 'lucide-react';
-import { useWorkspace } from '../store/WorkspaceContext';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { RichTextEditor } from './RichTextEditor';
 import { evaluateFormula } from '../utils/formulas';
@@ -67,24 +70,43 @@ export const EntityDetailPage: React.FC<{
   onClosePeek?: () => void;
   onExpandFull?: () => void;
 }> = ({ entityId, isSecondary, isPeek, onClosePeek, onExpandFull }) => {
-  const {
-    state,
-    setRoute,
-    openInSplit,
-    updateEntity,
-    setEntityFieldValue,
-    toggleRelationLink,
-    runActionButton,
-    deleteEntity,
-    addField,
-    updateField,
-    deleteField,
-    addCommentThread,
-    toggleResolveCommentThread,
-    deleteCommentThread,
-    isFavorite,
-    toggleFavorite,
-  } = useWorkspace();
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const openInSplit = useNavigationStore((s) => s.openInSplit);
+  const entity = useDatabaseStore(
+    (s) => s.entities.find((e) => e.id === entityId && !e.deletedAt) ?? null
+  );
+  const entities = useDatabaseStore((s) => s.entities);
+  const databases = useDatabaseStore((s) => s.databases);
+  const updateEntity = useDatabaseStore((s) => s.updateEntity);
+  const setEntityFieldValue = useDatabaseStore((s) => s.setEntityFieldValue);
+  const toggleRelationLink = useDatabaseStore((s) => s.toggleRelationLink);
+  const runActionButton = useDatabaseStore((s) => s.runActionButton);
+  const deleteEntity = useDatabaseStore((s) => s.deleteEntity);
+  const addField = useDatabaseStore((s) => s.addField);
+  const updateField = useDatabaseStore((s) => s.updateField);
+  const deleteField = useDatabaseStore((s) => s.deleteField);
+
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const documents = useKnowledgeStore((s) => s.documents);
+  const threads = useKnowledgeStore((s) => s.comments[entityId]) ?? [];
+  const customTemplates = useKnowledgeStore((s) => s.customTemplates);
+  const fav = useKnowledgeStore((s) =>
+    s.favorites.some((f) => f.kind === 'entity' && f.id === entityId)
+  );
+  const addCommentThreadRaw = useKnowledgeStore((s) => s.addCommentThread);
+  const toggleResolveCommentThread = useKnowledgeStore((s) => s.toggleResolveCommentThread);
+  const deleteCommentThread = useKnowledgeStore((s) => s.deleteCommentThread);
+  const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
+
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const lang = useWorkspaceSyncStore((s) => s.settings?.language ?? 'pt');
+  const addCommentThread = (docKey: string, quote: string, firstText: string) =>
+    addCommentThreadRaw(
+      docKey,
+      quote,
+      firstText,
+      useWorkspaceSyncStore.getState().workspaceName || 'Você'
+    );
   const { user } = useAuth();
 
   const [openPickerFieldId, setOpenPickerFieldId] = useState<string | null>(null);
@@ -113,8 +135,7 @@ export const EntityDetailPage: React.FC<{
     return () => document.removeEventListener('mousedown', onDown);
   }, [openPickerFieldId]);
 
-  if (!state) return null;
-  const entity = state.entities.find((e) => e.id === entityId && !e.deletedAt);
+  if (!initialized) return null;
   if (!entity) {
     return (
       <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
@@ -123,13 +144,12 @@ export const EntityDetailPage: React.FC<{
     );
   }
 
-  const db = state.databases.find((d) => d.id === entity.databaseId);
-  const space = db ? state.spaces.find((s) => s.id === db.spaceId) : null;
-  const lang = state.settings?.language ?? 'pt';
-  const fav = isFavorite({ kind: 'entity', id: entity.id });
-  const backlinks = getBacklinksForTitle(entity.name, entity.id, state);
-  const threads = state.comments?.[entity.id] ?? [];
-  const customTemplates = state.customTemplates ?? [];
+  const db = databases.find((d) => d.id === entity.databaseId);
+  const space = db ? spaces.find((s) => s.id === db.spaceId) : null;
+  const backlinks = getBacklinksForTitle(entity.name, entity.id, {
+    documents,
+    entities,
+  } as import('../types/workspace').WorkspaceState);
 
   const isEmptyContent =
     !entity.content ||
@@ -730,13 +750,13 @@ export const EntityDetailPage: React.FC<{
                       {/* RELATION */}
                       {field.type === 'relation' && (() => {
                         const linkedIds = Array.isArray(val) ? (val as string[]) : [];
-                        const targetEntities = state.entities.filter(
+                        const targetEntities = entities.filter(
                           (e) => e.databaseId === field.targetDatabaseId && !e.deletedAt
                         );
                         return (
                           <div className="px-2 py-1 rounded-md hover:bg-[var(--bg-hover)]/60 flex flex-wrap items-center gap-1.5">
                             {linkedIds.map((tid) => {
-                              const linked = state.entities.find((e) => e.id === tid && !e.deletedAt);
+                              const linked = entities.find((e) => e.id === tid && !e.deletedAt);
                               if (!linked) return null;
                               return (
                                 <span
