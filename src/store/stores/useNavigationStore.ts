@@ -75,18 +75,22 @@ export interface NavigationStoreState {
   route: AppRoute;
   secondaryRoute: AppRoute | null;
   searchOpen: boolean;
+  quickCaptureOpen: boolean;
   setRoute: (next: AppRoute) => void;
   syncRouteFromHash: () => void;
   setSecondaryRoute: (next: AppRoute | null) => void;
   openInSplit: (target: AppRoute) => void;
   setSearchOpen: (open: boolean) => void;
   toggleSearchOpen: () => void;
+  setQuickCaptureOpen: (open: boolean) => void;
+  toggleQuickCapture: () => void;
 }
 
 export const useNavigationStore = create<NavigationStoreState>((set) => ({
   route: getInitialRoute(),
   secondaryRoute: null,
   searchOpen: false,
+  quickCaptureOpen: false,
 
   setRoute: (next) => {
     set({ route: next });
@@ -111,4 +115,8 @@ export const useNavigationStore = create<NavigationStoreState>((set) => ({
   setSearchOpen: (open) => set({ searchOpen: open }),
 
   toggleSearchOpen: () => set((s) => ({ searchOpen: !s.searchOpen })),
+
+  setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
+
+  toggleQuickCapture: () => set((s) => ({ quickCaptureOpen: !s.quickCaptureOpen })),
 }));

@@ -22,10 +22,17 @@ import {
   History,
   RotateCcw,
   BookmarkPlus,
+  CalendarCheck,
+  ChevronLeft,
+  ChevronRight,
   X,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
-import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
+import {
+  getLocalDateStr,
+  shiftDateStr,
+  useKnowledgeStore,
+} from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
@@ -55,6 +62,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     s.favorites.some((f) => f.kind === 'document' && f.id === documentId)
   );
   const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
   const importMarkdownDocument = useKnowledgeStore((s) => s.importMarkdownDocument);
   const updateDocument = useKnowledgeStore((s) => s.updateDocument);
   const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
@@ -65,6 +73,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const entities = useDatabaseStore((s) => s.entities);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const defaultWideDocs = useWorkspaceSyncStore((s) => Boolean(s.settings?.defaultWideDocs));
+  const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
   const { showConfirm } = useDialog();
 
   const [wide, setWide] = useState(() => defaultWideDocs);
@@ -217,6 +226,53 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
         </div>
 
         <div className="flex items-center gap-0.5">
+          {doc.isDailyNote && doc.dailyDate && (
+            <div
+              className="inline-flex items-center rounded-lg border overflow-hidden mr-1"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  openOrCreateDailyNote(shiftDateStr(doc.dailyDate!, -1), {
+                    preferredSpaceId: dailyNotesSpaceId,
+                  })
+                }
+                title="Dia Anterior"
+                className="px-2 py-1 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <ChevronLeft size={13} />
+                <span className="hidden sm:inline">Anterior</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openOrCreateDailyNote(getLocalDateStr(), {
+                    preferredSpaceId: dailyNotesSpaceId,
+                  })
+                }
+                title="Ir para Hoje"
+                className="px-2 py-1 text-[11.5px] font-medium border-x text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1 cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <CalendarCheck size={12} style={{ color: 'var(--accent)' }} />
+                Hoje
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openOrCreateDailyNote(shiftDateStr(doc.dailyDate!, 1), {
+                    preferredSpaceId: dailyNotesSpaceId,
+                  })
+                }
+                title="Próximo Dia"
+                className="px-2 py-1 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer"
+              >
+                <span className="hidden sm:inline">Próximo</span>
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          )}
           <span className="hidden xl:inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] mr-1">
             <Clock size={12} />
             {formatRelativeDate(doc.updatedAt)}

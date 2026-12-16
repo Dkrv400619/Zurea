@@ -110,7 +110,7 @@ interface WorkspaceContextValue {
   duplicateDocument: (docId: string) => DocumentItem | null;
   copyDocumentToPrivate: (docId: string) => DocumentItem | null;
   importMarkdownDocument: (spaceId: string | null, filename: string, mdContent: string) => DocumentItem;
-  openOrCreateDailyNote: () => void;
+  openOrCreateDailyNote: (dateStr?: string) => void;
   updateDocument: (
     id: string,
     patch: Partial<
@@ -392,12 +392,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     settings?.editorFontSize,
   ]);
 
-  // 5. Global Ctrl+K (Search) and Ctrl+Z / Ctrl+Y (Structural Undo/Redo outside text inputs)
+  // 5. Global Ctrl+K (Search), Alt+D (Daily Note), Alt+Shift+N (Quick Capture), and Ctrl+Z/Y
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         useNavigationStore.getState().toggleSearchOpen();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        const preferredSpaceId = useWorkspaceSyncStore.getState().settings?.dailyNotesSpaceId;
+        useKnowledgeStore.getState().openOrCreateDailyNote(undefined, { preferredSpaceId });
+        return;
+      }
+
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        useNavigationStore.getState().toggleQuickCapture();
         return;
       }
 
@@ -530,7 +543,11 @@ export function useWorkspace(): WorkspaceContextValue {
     duplicateDocument: knowledge.duplicateDocument,
     copyDocumentToPrivate: knowledge.copyDocumentToPrivate,
     importMarkdownDocument: knowledge.importMarkdownDocument,
-    openOrCreateDailyNote: knowledge.openOrCreateDailyNote,
+    openOrCreateDailyNote: (dateStr?: string) => {
+      knowledge.openOrCreateDailyNote(dateStr, {
+        preferredSpaceId: sync.settings?.dailyNotesSpaceId,
+      });
+    },
     updateDocument: knowledge.updateDocument,
     deleteDocument: knowledge.deleteDocument,
     saveDocumentVersion: knowledge.saveDocumentVersion,

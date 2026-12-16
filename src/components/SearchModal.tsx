@@ -50,6 +50,7 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
   setSearchOpen,
 }) => {
   const setRoute = useNavigationStore((s) => s.setRoute);
+  const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
   const documents = useKnowledgeStore((s) => s.documents);
   const whiteboards = useKnowledgeStore((s) => s.whiteboards);
   const createDocument = useKnowledgeStore((s) => s.createDocument);
@@ -83,10 +84,20 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
     const actions: SearchResult[] = [
       {
         id: 'cmd-daily',
-        label: 'Abrir Nota Diária de Hoje',
-        subtitle: 'Obsidian Daily Note',
+        label: 'Nota de Hoje (Alt+D)',
+        subtitle: 'Abrir ou criar nota diária de hoje',
         icon: <CalendarCheck size={15} />,
-        action: () => openOrCreateDailyNote(),
+        action: () =>
+          openOrCreateDailyNote(undefined, {
+            preferredSpaceId: useWorkspaceSyncStore.getState().settings?.dailyNotesSpaceId,
+          }),
+      },
+      {
+        id: 'cmd-quick-capture',
+        label: 'Captura Rápida (Alt+Shift+N)',
+        subtitle: 'Anotar para Nota de Hoje ou Inbox',
+        icon: <Plus size={15} />,
+        action: () => setQuickCaptureOpen(true),
       },
       {
         id: 'cmd-graph',

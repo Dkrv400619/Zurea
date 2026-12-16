@@ -98,6 +98,7 @@ import {
 } from './editor/wikiLinkNode';
 import { BlockActionMenu } from './editor/BlockActionMenu';
 import { InlineCommentsPopover } from './editor/InlineCommentsPopover';
+import { MobileEditorToolbar } from './editor/MobileEditorToolbar';
 import { saveAttachmentBlob } from '../store/attachmentsDb';
 import { uid } from '../utils/id';
 
@@ -2623,6 +2624,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mobile formatting toolbar positioned above virtual keyboard via visualViewport */}
+      <MobileEditorToolbar
+        editor={editor}
+        onTriggerWikiLink={() => {
+          editor?.chain().focus().insertContent('[[').run();
+        }}
+        onTriggerImage={() => {
+          imageUploadInputRef.current?.click();
+        }}
+        onTriggerAttachment={() => {
+          fileUploadInputRef.current?.click();
+        }}
+      />
     </div>
   );
 };

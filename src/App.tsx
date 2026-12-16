@@ -1,9 +1,11 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Network, RefreshCw, Search, Settings, X } from 'lucide-react';
+import { CalendarCheck, Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
 import { usePwa } from './hooks/usePwa';
+import { useNavigationStore } from './store/stores/useNavigationStore';
+import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
 import { SearchModal } from './components/SearchModal';
@@ -96,9 +98,11 @@ const WorkspaceShell: React.FC = () => {
     secondaryRoute,
     setSecondaryRoute,
     setSearchOpen,
+    openOrCreateDailyNote,
     syncStatus,
     syncNow,
   } = useWorkspace();
+  const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
   const { user, authLoading, openAuthModal } = useAuth();
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -274,18 +278,18 @@ const WorkspaceShell: React.FC = () => {
               onClick: () => setMobileMenuOpen(true),
             },
             {
+              id: 'today',
+              label: 'Hoje',
+              icon: <CalendarCheck size={19} />,
+              active: false,
+              onClick: () => openOrCreateDailyNote(),
+            },
+            {
               id: 'search',
               label: 'Buscar',
               icon: <Search size={19} />,
               active: false,
               onClick: () => setSearchOpen(true),
-            },
-            {
-              id: 'graph',
-              label: 'Grafo',
-              icon: <Network size={19} />,
-              active: route.page === 'graph',
-              onClick: () => setRoute({ page: 'graph' }),
             },
             {
               id: 'settings',
@@ -311,7 +315,20 @@ const WorkspaceShell: React.FC = () => {
         ))}
       </nav>
 
+      {/* Mobile Quick Capture FAB (positioned above bottom navigation bar) */}
+      <button
+        type="button"
+        onClick={() => setQuickCaptureOpen(true)}
+        aria-label="Captura rápida"
+        title="Captura rápida (Alt+Shift+N)"
+        className="md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+        style={{ background: 'var(--accent)' }}
+      >
+        <Plus size={22} />
+      </button>
+
       <SearchModal />
+      <QuickCaptureModal />
       <AuthModal />
       <GlobalErrorToast />
 

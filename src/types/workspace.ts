@@ -438,6 +438,7 @@ export interface WorkspaceSettings {
   badgeNotificationIcon?: boolean;
   checkSpelling?: boolean;
   // Workspace General & Sharing
+  dailyNotesSpaceId?: string | null;
   workspaceLogoDataUrl?: string;
   disableDocuments?: boolean;
   publicSharingEnabled?: boolean;

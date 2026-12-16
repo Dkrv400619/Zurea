@@ -486,7 +486,7 @@ export const TutorialPage: React.FC = () => {
                       </button>
                     )}
                     <button
-                      onClick={openOrCreateDailyNote}
+                      onClick={() => openOrCreateDailyNote()}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-[13px] hover:bg-[var(--bg-hover)] cursor-pointer"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >

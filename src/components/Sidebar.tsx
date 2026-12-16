@@ -542,6 +542,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Home size={17} />
         </button>
         <button
+          onClick={() => {
+            openOrCreateDailyNote(undefined, {
+              preferredSpaceId: settings?.dailyNotesSpaceId,
+            });
+            onNavigateMobile?.();
+          }}
+          title="Nota de Hoje (Alt+D)"
+          className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <CalendarCheck size={17} style={{ color: 'var(--accent)' }} />
+        </button>
+        <button
           onClick={() => setSearchOpen(true)}
           title="Buscar (Ctrl+K)"
           className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
@@ -560,7 +572,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <Network size={17} />
         </button>
         <button
-          onClick={openOrCreateDailyNote}
+          onClick={() =>
+            openOrCreateDailyNote(undefined, { preferredSpaceId: settings?.dailyNotesSpaceId })
+          }
           title="Nota Diária"
           className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
         >
@@ -667,6 +681,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <button
+          onClick={() => {
+            openOrCreateDailyNote(undefined, {
+              preferredSpaceId: settings?.dailyNotesSpaceId,
+            });
+            onNavigateMobile?.();
+          }}
+          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5">
+            <CalendarCheck size={15} style={{ color: 'var(--accent)' }} />
+            <span>Nota de Hoje</span>
+          </span>
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
+            Alt D
+          </kbd>
+        </button>
+
+        <button
           onClick={() => setSearchOpen(true)}
           className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
@@ -733,7 +765,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         <div className="grid grid-cols-4 gap-1 pt-1">
           <button
-            onClick={openOrCreateDailyNote}
+            onClick={() =>
+              openOrCreateDailyNote(undefined, { preferredSpaceId: settings?.dailyNotesSpaceId })
+            }
             title="Nota Diária de Hoje (Obsidian)"
             className="flex flex-col items-center gap-0.5 py-1.5 rounded-md text-[10.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >

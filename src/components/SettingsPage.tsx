@@ -87,6 +87,8 @@ const ACCENT_PRESETS = [
 
 const SHORTCUTS = [
   { keys: 'Ctrl + K', desc: 'Abrir busca global e paleta de comandos' },
+  { keys: 'Alt + D', desc: 'Abrir ou criar Nota de Hoje (Daily Note)' },
+  { keys: 'Alt + Shift + N', desc: 'Abrir Captura Rápida (Nota de Hoje ou Inbox)' },
   { keys: '/', desc: 'Inserir blocos no editor (títulos, tabelas, colunas, toggle, mermaid)' },
   { keys: '[[', desc: 'Criar link bidirecional / backlink para Documento ou Entidade' },
   { keys: 'Ctrl + Alt + M', desc: 'Adicionar comentário inline no texto selecionado' },
@@ -1899,6 +1901,29 @@ export const SettingsPage: React.FC = () => {
                     className="w-full px-3 py-2 rounded-xl border text-[14px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
                     style={{ borderColor: 'var(--border-strong)' }}
                   />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[13.5px] font-medium text-[var(--text-primary)]">
+                    Espaço padrão das Notas Diárias (Alt+D)
+                  </label>
+                  <select
+                    value={settings?.dailyNotesSpaceId ?? ''}
+                    onChange={(e) =>
+                      updateSettings({
+                        dailyNotesSpaceId: e.target.value || null,
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border text-[13.5px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <option value="">Automático (Espaço &ldquo;Diário&rdquo;)</option>
+                    {state.spaces.map((sp) => (
+                      <option key={sp.id} value={sp.id}>
+                        {sp.icon} {sp.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="space-y-2">

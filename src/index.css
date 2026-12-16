@@ -536,3 +536,19 @@ input {
   text-decoration: line-through;
   color: var(--text-muted);
 }
+
+/* Mobile PWA ergonomics: prevent unwanted horizontal scroll & hide scrollbar on touch toolbars */
+html,
+body,
+#root {
+  max-width: 100vw;
+  overflow-x: hidden;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

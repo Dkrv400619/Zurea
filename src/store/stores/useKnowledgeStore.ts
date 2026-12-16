@@ -15,6 +15,36 @@ import { markdownToHtml } from '../../utils/backlinks';
 import { commitWorkspaceMutation } from './syncBridge';
 import { useNavigationStore } from './useNavigationStore';
 
+export function getLocalDateStr(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function shiftDateStr(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  dt.setDate(dt.getDate() + deltaDays);
+  return getLocalDateStr(dt);
+}
+
+export function formatDailyNoteTitlePtBr(dateStr: string): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const weekdayRaw = dt.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const weekday = weekdayRaw.charAt(0).toUpperCase() + weekdayRaw.slice(1);
+  return `${dateStr} — ${weekday}`;
+}
+
+function normalizeSpaceName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+}
+
 export interface KnowledgeSliceData {
   spaces: Space[];
   documents: DocumentItem[];
@@ -68,7 +98,16 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
   duplicateDocument: (docId: string) => DocumentItem | null;
   copyDocumentToPrivate: (docId: string) => DocumentItem | null;
   importMarkdownDocument: (spaceId: string | null, filename: string, mdContent: string) => DocumentItem;
-  openOrCreateDailyNote: () => void;
+  openOrCreateDailyNote: (
+    dateStr?: string,
+    options?: { navigate?: boolean; preferredSpaceId?: string | null }
+  ) => DocumentItem;
+  appendToDailyNote: (
+    htmlBlock: string,
+    dateStr?: string,
+    preferredSpaceId?: string | null
+  ) => DocumentItem;
+  captureToInboxSpace: (title: string, htmlContent: string) => DocumentItem;
   updateDocument: (
     id: string,
     patch: Partial<
@@ -420,38 +459,137 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
     return doc;
   },
 
-  openOrCreateDailyNote: () => {
-    const today = new Date().toISOString().slice(0, 10);
+  openOrCreateDailyNote: (dateStr, options) => {
+    const targetDate = dateStr || getLocalDateStr();
     const existing = get().documents.find(
-      (d) => !d.deletedAt && d.isDailyNote && d.dailyDate === today
+      (d) => !d.deletedAt && d.isDailyNote && d.dailyDate === targetDate
     );
     if (existing) {
-      useNavigationStore.getState().setRoute({ page: 'document', id: existing.id });
-      return;
+      if (options?.navigate !== false) {
+        useNavigationStore.getState().setRoute({ page: 'document', id: existing.id });
+      }
+      return existing;
     }
+
     const now = new Date().toISOString();
-    const formatted = new Date().toLocaleDateString('pt-BR', {
-      weekday: 'short',
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-    const doc: DocumentItem = {
-      id: uid('doc'),
-      spaceId: null,
-      title: `Daily — ${today}`,
-      icon: '📅',
-      isPrivate: true,
-      isDailyNote: true,
-      dailyDate: today,
-      createdAt: now,
-      updatedAt: now,
-      content: `<h2>📅 ${formatted}</h2><h3>🎯 Prioridades de Hoje</h3><ul data-type="taskList"><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Definir foco principal do dia</p></div></li></ul><h3>📝 Notas & Reflexões</h3><p>Use <code>[[</code> para conectar tarefas ou documentos de hoje.</p>`,
-    };
+    const title = formatDailyNoteTitlePtBr(targetDate);
+    let createdDoc!: DocumentItem;
+
     commitWorkspaceMutation(() => {
-      set((s) => ({ documents: [...s.documents, doc] }));
+      const s = get();
+      let targetSpaceId: string | null = null;
+      let nextSpaces = s.spaces;
+
+      if (options?.preferredSpaceId && s.spaces.some((sp) => sp.id === options.preferredSpaceId)) {
+        targetSpaceId = options.preferredSpaceId;
+      } else {
+        const diarySpace = s.spaces.find((sp) => normalizeSpaceName(sp.name) === 'diario');
+        if (diarySpace) {
+          targetSpaceId = diarySpace.id;
+        } else {
+          const newDiary: Space = {
+            id: uid('space'),
+            parentSpaceId: null,
+            name: 'Diário',
+            icon: '📅',
+            color: '#D97706',
+            createdAt: now,
+          };
+          nextSpaces = [...s.spaces, newDiary];
+          targetSpaceId = newDiary.id;
+        }
+      }
+
+      createdDoc = {
+        id: uid('doc'),
+        spaceId: targetSpaceId,
+        title,
+        icon: '📅',
+        isPrivate: targetSpaceId === null,
+        isDailyNote: true,
+        dailyDate: targetDate,
+        createdAt: now,
+        updatedAt: now,
+        content: [
+          `<h2>🎯 Prioridades do Dia</h2>`,
+          `<ul data-type="taskList"><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p></p></div></li></ul>`,
+          `<h2>⚡ Registro Rápido</h2>`,
+          `<p></p>`,
+          `<h2>🔍 Revisão</h2>`,
+          `<p></p>`,
+        ].join(''),
+      };
+
+      set({
+        spaces: nextSpaces,
+        documents: [...s.documents, createdDoc],
+      });
     });
-    useNavigationStore.getState().setRoute({ page: 'document', id: doc.id });
+
+    if (options?.navigate !== false) {
+      useNavigationStore.getState().setRoute({ page: 'document', id: createdDoc.id });
+    }
+    return createdDoc;
+  },
+
+  appendToDailyNote: (htmlBlock, dateStr, preferredSpaceId) => {
+    const doc = get().openOrCreateDailyNote(dateStr, {
+      navigate: false,
+      preferredSpaceId,
+    });
+    const now = new Date().toISOString();
+    let updatedDoc: DocumentItem = doc;
+    commitWorkspaceMutation(
+      () => {
+        set((s) => ({
+          documents: s.documents.map((d) => {
+            if (d.id !== doc.id) return d;
+            const current = d.content || '';
+            const nextContent = `${current}${htmlBlock}`;
+            updatedDoc = { ...d, content: nextContent, updatedAt: now };
+            return updatedDoc;
+          }),
+        }));
+      },
+      { recordHistory: false }
+    );
+    return updatedDoc;
+  },
+
+  captureToInboxSpace: (title, htmlContent) => {
+    const now = new Date().toISOString();
+    let createdDoc!: DocumentItem;
+    commitWorkspaceMutation(() => {
+      const s = get();
+      let inboxSpace = s.spaces.find((sp) => normalizeSpaceName(sp.name) === 'inbox');
+      let nextSpaces = s.spaces;
+      if (!inboxSpace) {
+        inboxSpace = {
+          id: uid('space'),
+          parentSpaceId: null,
+          name: 'Inbox',
+          icon: '📥',
+          color: '#3B82F6',
+          createdAt: now,
+        };
+        nextSpaces = [...s.spaces, inboxSpace];
+      }
+      createdDoc = {
+        id: uid('doc'),
+        spaceId: inboxSpace.id,
+        title: title.trim() || `Captura — ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`,
+        icon: '⚡',
+        isPrivate: false,
+        content: htmlContent || '<p></p>',
+        createdAt: now,
+        updatedAt: now,
+      };
+      set({
+        spaces: nextSpaces,
+        documents: [...s.documents, createdDoc],
+      });
+    });
+    return createdDoc;
   },
 
   updateDocument: (id, patch) => {
