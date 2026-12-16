@@ -20,6 +20,7 @@ export function sanitizeHtml(dirtyHtml: string): string {
       'data-target-id',
       'data-target-type',
       'data-label',
+      'data-fallback-label',
       'data-alias',
       'data-type',
       'data-checked',

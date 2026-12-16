@@ -61,6 +61,7 @@ export function extractStructuredWikiLinks(html: string): ExtractedWikiLink[] {
     const targetType: 'document' | 'entity' = rawType === 'entity' ? 'entity' : 'document';
     const alias = getAttrFromTag(rawAttrs, 'data-alias') || null;
     const rawLabel =
+      getAttrFromTag(rawAttrs, 'data-fallback-label') ||
       getAttrFromTag(rawAttrs, 'data-label') ||
       stripHtml(innerHtml).replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0].trim();
 

@@ -156,10 +156,12 @@ export const WikiLinkNode = Node.create({
       label: {
         default: '',
         parseHTML: (el) =>
+          el.getAttribute('data-fallback-label') ||
           el.getAttribute('data-label') ||
           (el.textContent || '').replace(/^\[\[|\]\]$/g, '').split('|')[0].trim(),
         renderHTML: (attrs) => ({
           'data-label': String(attrs.label || ''),
+          'data-fallback-label': String(attrs.label || ''),
         }),
       },
       alias: {

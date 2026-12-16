@@ -37,9 +37,12 @@ app.use(
             scriptSrc: ["'self'"],
             styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
             fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
-            imgSrc: ["'self'", 'data:', 'https:'],
+            imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+            mediaSrc: ["'self'", 'blob:', 'https:'],
+            workerSrc: ["'self'", 'blob:'],
             frameSrc: [
               "'self'",
+              'blob:',
               'https://www.youtube.com',
               'https://www.loom.com',
               'https://www.figma.com',

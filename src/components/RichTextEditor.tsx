@@ -2565,7 +2565,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 <span className="flex items-center gap-2 min-w-0">
                   <span className="shrink-0">{item.icon}</span>
                   <span className="text-[13px] font-medium truncate">
-                    {item.isCreate ? `+ Criar página "${item.title}"` : item.title}
+                    {item.isCreate ? `+ Criar nova nota "${item.title}"` : item.title}
                   </span>
                 </span>
                 <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0 max-w-[96px] truncate">
