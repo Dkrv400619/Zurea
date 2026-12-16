@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Network, Search, Settings, X } from 'lucide-react';
+import { Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Network, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
+import { usePwa } from './hooks/usePwa';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
 import { SearchModal } from './components/SearchModal';
@@ -99,6 +100,7 @@ const WorkspaceShell: React.FC = () => {
     syncNow,
   } = useWorkspace();
   const { user, authLoading, openAuthModal } = useAuth();
+  const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -312,6 +314,44 @@ const WorkspaceShell: React.FC = () => {
       <SearchModal />
       <AuthModal />
       <GlobalErrorToast />
+
+      {needRefresh && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-16 md:bottom-5 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 shadow-xl flex items-center gap-3"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          <RefreshCw size={16} className="shrink-0" style={{ color: 'var(--accent)' }} />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+              Nova versão disponível
+            </div>
+            <div className="text-[11.5px] text-[var(--text-muted)]">
+              Atualize quando terminar sua edição.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => updateServiceWorker(true)}
+            className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0 cursor-pointer"
+            style={{ background: 'var(--accent)' }}
+          >
+            Atualizar agora
+          </button>
+          <button
+            type="button"
+            onClick={dismissRefresh}
+            aria-label="Dispensar aviso de atualização"
+            className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

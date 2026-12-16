@@ -62,8 +62,50 @@ interface WorkspaceMetaRecord {
 }
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
+let persistenceRequested = false;
+
+export type PersistentStorageStatus = 'granted' | 'denied' | 'unsupported';
+
+export async function ensurePersistentStorage(): Promise<boolean> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.storage ||
+    typeof navigator.storage.persist !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    if (typeof navigator.storage.persisted === 'function') {
+      const already = await navigator.storage.persisted();
+      if (already) return true;
+    }
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
+export async function getPersistentStorageStatus(): Promise<PersistentStorageStatus> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.storage ||
+    typeof navigator.storage.persisted !== 'function'
+  ) {
+    return 'unsupported';
+  }
+  try {
+    const persisted = await navigator.storage.persisted();
+    return persisted ? 'granted' : 'denied';
+  } catch {
+    return 'unsupported';
+  }
+}
 
 function getDb(): Promise<IDBPDatabase> {
+  if (!persistenceRequested) {
+    persistenceRequested = true;
+    ensurePersistentStorage().catch(() => {});
+  }
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
       upgrade(db) {

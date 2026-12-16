@@ -43,6 +43,13 @@ import {
 import { ServerBackupItem, useWorkspace } from '../store/WorkspaceContext';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
+import { usePwa } from '../hooks/usePwa';
+import {
+  ensurePersistentStorage,
+  getPersistentStorageStatus,
+  PersistentStorageStatus,
+} from '../store/db';
+import { INSECURE_CONTEXT_CRYPTO_MESSAGE, isWebCryptoAvailable } from '../core/security/crypto';
 import { ZureaLogo } from './ZureaLogo';
 import { toAppFailure } from '../core/errors/AppFailure';
 import {
@@ -230,6 +237,13 @@ export const SettingsPage: React.FC = () => {
   } = useWorkspace();
   const { user, encryptionActive, openAuthModal, logout } = useAuth();
   const { showAlert, showConfirm } = useDialog();
+  const { canInstall, isInstalled, promptInstall, needRefresh, updateServiceWorker } = usePwa();
+  const [storageStatus, setStorageStatus] = useState<PersistentStorageStatus>('unsupported');
+  const [installingPwa, setInstallingPwa] = useState(false);
+
+  useEffect(() => {
+    getPersistentStorageStatus().then(setStorageStatus).catch(() => {});
+  }, []);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [settingsSearch, setSettingsSearch] = useState('');
@@ -1747,6 +1761,117 @@ export const SettingsPage: React.FC = () => {
                   Identidade do workspace, funcionalidades, importação do Obsidian e zona de perigo.
                 </p>
               </div>
+
+              {/* Aplicativo & Offline (PWA) */}
+              <section
+                className="p-5 rounded-2xl border space-y-4"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Aplicativo &amp; Offline (PWA)
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium ${
+                      isInstalled
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Monitor size={12} />
+                    {isInstalled ? 'Instalado (Standalone)' : 'Executando no navegador'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div
+                    className="p-3.5 rounded-xl border space-y-1"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
+                      <HardDrive size={14} style={{ color: 'var(--accent)' }} />
+                      Armazenamento Persistente
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      {storageStatus === 'granted'
+                        ? 'Ativo — o navegador protege o IndexedDB contra limpeza automática.'
+                        : storageStatus === 'denied'
+                          ? 'Padrão — dados locais podem ser limpos se o dispositivo ficar sem espaço.'
+                          : 'Não suportado ou indisponível neste navegador.'}
+                    </div>
+                    {storageStatus === 'denied' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await ensurePersistentStorage();
+                          setStorageStatus(ok ? 'granted' : 'denied');
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <ShieldCheck size={12} /> Solicitar persistência
+                      </button>
+                    )}
+                  </div>
+
+                  <div
+                    className="p-3.5 rounded-xl border space-y-1"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-primary)]">
+                      <Download size={14} style={{ color: 'var(--accent)' }} />
+                      Instalação no Dispositivo
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      {isInstalled
+                        ? 'O Zurea já está instalado como aplicativo independente neste dispositivo.'
+                        : canInstall
+                          ? 'Instale o Zurea na tela inicial para acesso rápido e uso offline.'
+                          : 'Disponível via menu do navegador ("Instalar aplicativo" / "Adicionar à tela inicial").'}
+                    </div>
+                  </div>
+                </div>
+
+                {!isWebCryptoAvailable() && (
+                  <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-[12px] text-amber-700 dark:text-amber-300">
+                    {INSECURE_CONTEXT_CRYPTO_MESSAGE}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {canInstall && (
+                    <button
+                      type="button"
+                      disabled={installingPwa}
+                      onClick={async () => {
+                        setInstallingPwa(true);
+                        try {
+                          await promptInstall();
+                        } finally {
+                          setInstallingPwa(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold text-white cursor-pointer disabled:opacity-60"
+                      style={{ background: 'var(--accent)' }}
+                    >
+                      <Download size={14} />
+                      {installingPwa ? 'Abrindo instalação...' : 'Instalar Zurea neste dispositivo'}
+                    </button>
+                  )}
+
+                  {needRefresh && (
+                    <button
+                      type="button"
+                      onClick={() => updateServiceWorker(true)}
+                      className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[13px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      <RefreshCw size={14} style={{ color: 'var(--accent)' }} />
+                      Atualizar aplicativo agora
+                    </button>
+                  )}
+                </div>
+              </section>
 
               {/* Workspace Name & Logo */}
               <section

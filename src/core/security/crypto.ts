@@ -1,4 +1,26 @@
 import { CryptoFailure } from '../errors/AppFailure';
+import { reportFailure } from '../errors/globalErrorHandler';
+
+export const INSECURE_CONTEXT_CRYPTO_MESSAGE =
+  'A criptografia local (Web Crypto API) exige contexto seguro (HTTPS ou localhost). Acesse via HTTPS para ativar a proteção de dados locais.';
+
+export function isWebCryptoAvailable(): boolean {
+  if (typeof window !== 'undefined' && !window.isSecureContext) {
+    return false;
+  }
+  return typeof crypto !== 'undefined' && Boolean(crypto.subtle);
+}
+
+function assertSecureWebCrypto(context: string): void {
+  if (isWebCryptoAvailable()) return;
+  const isInsecure = typeof window !== 'undefined' && !window.isSecureContext;
+  const techMsg = isInsecure
+    ? `Web Crypto blocked: insecure context (${window.location.origin})`
+    : 'Web Crypto API unavailable in this browser context.';
+  const failure = new CryptoFailure(techMsg, INSECURE_CONTEXT_CRYPTO_MESSAGE);
+  reportFailure(failure, context, true);
+  throw failure;
+}
 
 const PBKDF2_ITERATIONS = 210_000;
 const SALT_BYTES = 16;
@@ -59,9 +81,7 @@ export async function deriveAndActivateSessionKey(
   passphrase: string,
   saltBase64: string
 ): Promise<void> {
-  if (typeof crypto === 'undefined' || !crypto.subtle) {
-    throw new CryptoFailure('Web Crypto API unavailable in this context.');
-  }
+  assertSecureWebCrypto('crypto.deriveAndActivateSessionKey');
   try {
     const enc = new TextEncoder();
     const baseKey = await crypto.subtle.importKey(
@@ -91,6 +111,7 @@ export async function deriveAndActivateSessionKey(
 }
 
 export async function encryptJson(data: unknown): Promise<EncryptedEnvelope> {
+  assertSecureWebCrypto('crypto.encryptJson');
   if (!sessionCryptoKey) {
     throw new CryptoFailure('No active session encryption key');
   }
@@ -115,6 +136,7 @@ export async function encryptJson(data: unknown): Promise<EncryptedEnvelope> {
 }
 
 export async function decryptJson<T>(envelope: EncryptedEnvelope): Promise<T> {
+  assertSecureWebCrypto('crypto.decryptJson');
   if (!sessionCryptoKey) {
     throw new CryptoFailure('No active session encryption key for decryption');
   }
