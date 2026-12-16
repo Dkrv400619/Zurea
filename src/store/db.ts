@@ -54,7 +54,7 @@ interface WorkspaceMetaRecord {
   settings: WorkspaceState['settings'];
   customTemplates: WorkspaceState['customTemplates'];
   comments: WorkspaceState['comments'];
-  investigations: WorkspaceState['investigations'];
+  investigations?: WorkspaceState['investigations'];
   favorites: WorkspaceState['favorites'];
   inbox: WorkspaceState['inbox'];
   syncVersion?: number;

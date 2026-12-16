@@ -1,4 +1,4 @@
-import { AppRoute, WorkspaceState } from '../types/workspace';
+import { AppRoute, DocumentItem, Entity, WorkspaceState } from '../types/workspace';
 
 export interface BacklinkRef {
   sourceKind: 'document' | 'entity';
@@ -37,9 +37,79 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
+// Memoized inverted index: documentsRef -> entitiesRef -> Map<normalizedTargetTitle, BacklinkRef[]>
+const backlinksCache = new WeakMap<
+  DocumentItem[],
+  WeakMap<Entity[], Map<string, BacklinkRef[]>>
+>();
+
+function getInvertedBacklinksMap(
+  documents: DocumentItem[],
+  entities: Entity[]
+): Map<string, BacklinkRef[]> {
+  let entityLevel = backlinksCache.get(documents);
+  if (entityLevel) {
+    const cached = entityLevel.get(entities);
+    if (cached) return cached;
+  } else {
+    entityLevel = new WeakMap();
+    backlinksCache.set(documents, entityLevel);
+  }
+
+  const inverted = new Map<string, BacklinkRef[]>();
+  const addRef = (targetNorm: string, ref: BacklinkRef) => {
+    const list = inverted.get(targetNorm);
+    if (list) {
+      list.push(ref);
+    } else {
+      inverted.set(targetNorm, [ref]);
+    }
+  };
+
+  for (const doc of documents) {
+    if (doc.deletedAt || !doc.content) continue;
+    const links = extractWikiLinks(doc.content);
+    if (links.length === 0) continue;
+    const plain = stripHtml(doc.content);
+    const ref: BacklinkRef = {
+      sourceKind: 'document',
+      sourceId: doc.id,
+      sourceTitle: doc.title || 'Untitled',
+      sourceIcon: doc.icon || '📄',
+      snippet: plain.slice(0, 140),
+      route: { page: 'document', id: doc.id },
+    };
+    for (const targetNorm of links) {
+      addRef(targetNorm, ref);
+    }
+  }
+
+  for (const ent of entities) {
+    if (ent.deletedAt || !ent.content) continue;
+    const links = extractWikiLinks(ent.content);
+    if (links.length === 0) continue;
+    const plain = stripHtml(ent.content);
+    const ref: BacklinkRef = {
+      sourceKind: 'entity',
+      sourceId: ent.id,
+      sourceTitle: ent.name,
+      sourceIcon: '🔷',
+      snippet: plain.slice(0, 140),
+      route: { page: 'entity', id: ent.id },
+    };
+    for (const targetNorm of links) {
+      addRef(targetNorm, ref);
+    }
+  }
+
+  entityLevel.set(entities, inverted);
+  return inverted;
+}
+
 /**
  * Computes all bi-directional backlinks pointing to a given title (Document or Entity),
  * combining Obsidian [[wiki-links]] and Fibery's "Referenced X times".
+ * Uses a WeakMap-memoized inverted index keyed by (state.documents, state.entities) references.
  */
 export function getBacklinksForTitle(
   targetTitle: string,
@@ -49,41 +119,10 @@ export function getBacklinksForTitle(
   const normalized = targetTitle.trim().toLowerCase();
   if (!normalized) return [];
 
-  const refs: BacklinkRef[] = [];
-
-  for (const doc of state.documents) {
-    if (doc.deletedAt || doc.id === excludeId) continue;
-    const links = extractWikiLinks(doc.content);
-    if (links.includes(normalized)) {
-      const plain = stripHtml(doc.content);
-      refs.push({
-        sourceKind: 'document',
-        sourceId: doc.id,
-        sourceTitle: doc.title || 'Untitled',
-        sourceIcon: doc.icon || '📄',
-        snippet: plain.slice(0, 140),
-        route: { page: 'document', id: doc.id },
-      });
-    }
-  }
-
-  for (const ent of state.entities) {
-    if (ent.deletedAt || ent.id === excludeId) continue;
-    const links = extractWikiLinks(ent.content);
-    if (links.includes(normalized)) {
-      const plain = stripHtml(ent.content);
-      refs.push({
-        sourceKind: 'entity',
-        sourceId: ent.id,
-        sourceTitle: ent.name,
-        sourceIcon: '🔷',
-        snippet: plain.slice(0, 140),
-        route: { page: 'entity', id: ent.id },
-      });
-    }
-  }
-
-  return refs;
+  const inverted = getInvertedBacklinksMap(state.documents, state.entities);
+  const matches = inverted.get(normalized);
+  if (!matches || matches.length === 0) return [];
+  return matches.filter((ref) => ref.sourceId !== excludeId);
 }
 
 /**
