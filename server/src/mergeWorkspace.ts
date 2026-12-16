@@ -125,6 +125,59 @@ function mergeComments(
   return result;
 }
 
+function mergeDatabases(
+  serverList: TimestampedItem[] | undefined,
+  clientList: TimestampedItem[] | undefined
+): TimestampedItem[] {
+  const map = new Map<string, TimestampedItem>();
+
+  for (const sDb of serverList ?? []) {
+    if (sDb && typeof sDb.id === 'string') {
+      map.set(sDb.id, sDb);
+    }
+  }
+
+  for (const cDb of clientList ?? []) {
+    if (!cDb || typeof cDb.id !== 'string') continue;
+    const existing = map.get(cDb.id);
+    if (!existing) {
+      map.set(cDb.id, cDb);
+      continue;
+    }
+
+    const sTs = itemTimestamp(existing);
+    const cTs = itemTimestamp(cDb);
+    const winner = cTs >= sTs ? cDb : existing;
+    const other = cTs >= sTs ? existing : cDb;
+
+    // Preserve per-database templates by LWW item merge so concurrent template edits never drop
+    const mergedTemplates = mergeCollection(
+      Array.isArray(other.templates) ? (other.templates as TimestampedItem[]) : [],
+      Array.isArray(winner.templates) ? (winner.templates as TimestampedItem[]) : []
+    );
+
+    // Preserve fields (including rollupConfig & formulaExpression) preferring winner's field definitions
+    const winnerFields = Array.isArray(winner.fields) ? (winner.fields as TimestampedItem[]) : [];
+    const otherFields = Array.isArray(other.fields) ? (other.fields as TimestampedItem[]) : [];
+    const fieldMap = new Map<string, TimestampedItem>();
+    for (const f of otherFields) {
+      if (f && typeof f.id === 'string') fieldMap.set(f.id, f);
+    }
+    for (const f of winnerFields) {
+      if (f && typeof f.id === 'string') fieldMap.set(f.id, f);
+    }
+
+    map.set(cDb.id, {
+      ...other,
+      ...winner,
+      fields: Array.from(fieldMap.values()),
+      templates: mergedTemplates,
+    });
+  }
+
+  return Array.from(map.values());
+}
+
 export function mergeWorkspaceStates(
   serverState: AnyWorkspaceState,
   clientState: AnyWorkspaceState
@@ -142,7 +195,7 @@ export function mergeWorkspaceStates(
       ...(clientState.settings ?? {}),
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces),
-    databases: mergeCollection(serverState.databases, clientState.databases),
+    databases: mergeDatabases(serverState.databases, clientState.databases),
     entities: mergeCollection(serverState.entities, clientState.entities),
     views: mergeCollection(serverState.views, clientState.views),
     documents: mergeCollection(serverState.documents, clientState.documents),

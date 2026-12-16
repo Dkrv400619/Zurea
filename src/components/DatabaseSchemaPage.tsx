@@ -18,11 +18,18 @@ import {
   Zap,
   MousePointerClick,
   ListChecks,
+  Layers,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useDialog } from '../store/DialogContext';
 import { translate } from '../utils/i18n';
-import { FieldDefinition, FieldType, SelectOption } from '../types/workspace';
+import {
+  FieldDefinition,
+  FieldType,
+  RollupAggregation,
+  SelectOption,
+} from '../types/workspace';
+import { ROLLUP_AGGREGATION_LABELS } from '../core/database/rollupEngine';
 import { uid } from '../utils/id';
 
 const FIELD_TYPES: { type: FieldType; label: string; icon: React.ReactNode }[] = [
@@ -33,6 +40,7 @@ const FIELD_TYPES: { type: FieldType; label: string; icon: React.ReactNode }[] =
   { type: 'date', label: 'Date', icon: <Calendar size={14} /> },
   { type: 'checkbox', label: 'Checkbox', icon: <CheckSquare size={14} /> },
   { type: 'url', label: 'URL', icon: <Link2 size={14} /> },
+  { type: 'rollup', label: 'Rollup', icon: <Layers size={14} /> },
   { type: 'formula', label: 'Formula', icon: <Sigma size={14} /> },
 ];
 
@@ -56,6 +64,8 @@ function fieldIcon(type: FieldType) {
       return <Link2 size={14} />;
     case 'relation':
       return <GitBranch size={14} className="text-purple-500" />;
+    case 'rollup':
+      return <Layers size={14} className="text-teal-500" />;
     case 'formula':
       return <Sigma size={14} className="text-amber-500" />;
   }
@@ -89,6 +99,9 @@ export const DatabaseSchemaPage: React.FC<{
   const [newFieldName, setNewFieldName] = useState('');
   const [newFieldType, setNewFieldType] = useState<FieldType>('text');
   const [newFieldFormula, setNewFieldFormula] = useState('count(Notes)');
+  const [newRollupRelationId, setNewRollupRelationId] = useState('');
+  const [newRollupTargetPropId, setNewRollupTargetPropId] = useState('');
+  const [newRollupAggregation, setNewRollupAggregation] = useState<RollupAggregation>('count');
   const [newOptionLabel, setNewOptionLabel] = useState('');
 
   // Relation creator state
@@ -134,11 +147,14 @@ export const DatabaseSchemaPage: React.FC<{
   );
 
   const relationFields = db.fields.filter((f) => f.type === 'relation');
-  const editableFields = db.fields.filter((f) => f.type !== 'formula' && f.type !== 'relation');
+  const editableFields = db.fields.filter(
+    (f) => f.type !== 'formula' && f.type !== 'relation' && f.type !== 'rollup'
+  );
 
   const handleCreateField = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newFieldName.trim()) return;
+    const chosenRelId = newRollupRelationId || relationFields[0]?.id || '';
     const created = addField(db.id, {
       name: newFieldName.trim(),
       type: newFieldType,
@@ -149,10 +165,21 @@ export const DatabaseSchemaPage: React.FC<{
               { id: uid('opt'), label: 'Opção 2', color: '#10B981' },
             ]
           : undefined,
+      rollupConfig:
+        newFieldType === 'rollup'
+          ? {
+              relationPropertyId: chosenRelId,
+              targetPropertyId: newRollupTargetPropId || undefined,
+              aggregation: newRollupAggregation,
+            }
+          : undefined,
       formulaExpression: newFieldType === 'formula' ? newFieldFormula.trim() || 'Name' : undefined,
     });
     setNewFieldName('');
     setNewFieldType('text');
+    setNewRollupRelationId('');
+    setNewRollupTargetPropId('');
+    setNewRollupAggregation('count');
     setCreatingField(false);
     setSelectedFieldId(created.id);
   };
@@ -430,6 +457,91 @@ export const DatabaseSchemaPage: React.FC<{
                   </div>
                 </div>
 
+                {newFieldType === 'rollup' && (() => {
+                  const chosenRelId = newRollupRelationId || relationFields[0]?.id || '';
+                  const chosenRel = relationFields.find((r) => r.id === chosenRelId);
+                  const targetDb = chosenRel?.targetDatabaseId
+                    ? state.databases.find((d) => d.id === chosenRel.targetDatabaseId)
+                    : undefined;
+                  return (
+                    <div
+                      className="space-y-3 p-3.5 rounded-xl border"
+                      style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      {relationFields.length === 0 ? (
+                        <p className="text-[12px] text-amber-600 dark:text-amber-400">
+                          Crie primeiro uma propriedade de Relação na aba &ldquo;Relações&rdquo; para usar Rollup.
+                        </p>
+                      ) : (
+                        <>
+                          <div>
+                            <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                              Relação
+                            </label>
+                            <select
+                              value={chosenRelId}
+                              onChange={(e) => {
+                                setNewRollupRelationId(e.target.value);
+                                setNewRollupTargetPropId('');
+                              }}
+                              className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              {relationFields.map((rf) => (
+                                <option key={rf.id} value={rf.id}>
+                                  {rf.name}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                              Propriedade na base relacionada ({targetDb?.name ?? '—'})
+                            </label>
+                            <select
+                              value={newRollupTargetPropId}
+                              onChange={(e) => setNewRollupTargetPropId(e.target.value)}
+                              className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <option value="">(Nenhuma — contagem / nome do item)</option>
+                              {(targetDb?.fields ?? []).map((tf) => (
+                                <option key={tf.id} value={tf.id}>
+                                  {tf.name} ({tf.type})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                              Agregação
+                            </label>
+                            <select
+                              value={newRollupAggregation}
+                              onChange={(e) =>
+                                setNewRollupAggregation(e.target.value as RollupAggregation)
+                              }
+                              className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              {(Object.entries(ROLLUP_AGGREGATION_LABELS) as [
+                                RollupAggregation,
+                                string,
+                              ][]).map(([key, label]) => (
+                                <option key={key} value={key}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {newFieldType === 'formula' && (
                   <div className="space-y-1.5">
                     <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
@@ -439,14 +551,15 @@ export const DatabaseSchemaPage: React.FC<{
                       type="text"
                       value={newFieldFormula}
                       onChange={(e) => setNewFieldFormula(e.target.value)}
-                      placeholder="Ex: daysUntil(Prazo) ou count(Notes) ou Impacto / Esforço"
+                      placeholder='Ex: if(prop("Progresso") >= 100, "Concluído", concat(prop("Progresso"), "%"))'
                       className="w-full px-3 py-2 text-[13px] font-mono rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     />
                     <p className="text-[11.5px] text-[var(--text-muted)]">
-                      Funções: <code>count(Campo)</code>, <code>daysUntil(Data)</code>,{' '}
-                      <code>if(Campo, "Sim", "Não")</code>, <code>concat(A, " - ", B)</code>,{' '}
-                      <code>upper(Campo)</code>, operações <code>+ - * /</code>.
+                      Funções: <code>prop("Nome")</code>, <code>if(cond, a, b)</code>,{' '}
+                      <code>round(n, dec)</code>, <code>abs(n)</code>, <code>min(...)</code>,{' '}
+                      <code>max(...)</code>, <code>concat(...)</code>, <code>empty(v)</code>,{' '}
+                      <code>daysBetween(d1, d2)</code>, <code>daysUntil(d)</code>, <code>count(v)</code>.
                     </p>
                   </div>
                 )}
@@ -517,6 +630,108 @@ export const DatabaseSchemaPage: React.FC<{
                   />
                 </div>
 
+                {selectedField.type === 'rollup' && (() => {
+                  const cfg = selectedField.rollupConfig ?? {
+                    relationPropertyId: relationFields[0]?.id ?? '',
+                    targetPropertyId: undefined,
+                    aggregation: 'count' as RollupAggregation,
+                  };
+                  const chosenRel = relationFields.find((r) => r.id === cfg.relationPropertyId);
+                  const targetDb = chosenRel?.targetDatabaseId
+                    ? state.databases.find((d) => d.id === chosenRel.targetDatabaseId)
+                    : undefined;
+                  return (
+                    <div
+                      className="space-y-3 p-4 rounded-xl border"
+                      style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Configuração do Rollup
+                      </div>
+                      <div>
+                        <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                          Relação
+                        </label>
+                        <select
+                          value={cfg.relationPropertyId}
+                          onChange={(e) =>
+                            updateField(db.id, selectedField.id, {
+                              rollupConfig: {
+                                ...cfg,
+                                relationPropertyId: e.target.value,
+                                targetPropertyId: undefined,
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <option value="">Selecionar relação...</option>
+                          {relationFields.map((rf) => (
+                            <option key={rf.id} value={rf.id}>
+                              {rf.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                          Propriedade alvo ({targetDb?.name ?? '—'})
+                        </label>
+                        <select
+                          value={cfg.targetPropertyId ?? ''}
+                          onChange={(e) =>
+                            updateField(db.id, selectedField.id, {
+                              rollupConfig: {
+                                ...cfg,
+                                targetPropertyId: e.target.value || undefined,
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <option value="">(Nenhuma — contagem / nome do item)</option>
+                          {(targetDb?.fields ?? []).map((tf) => (
+                            <option key={tf.id} value={tf.id}>
+                              {tf.name} ({tf.type})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1">
+                          Agregação
+                        </label>
+                        <select
+                          value={cfg.aggregation}
+                          onChange={(e) =>
+                            updateField(db.id, selectedField.id, {
+                              rollupConfig: {
+                                ...cfg,
+                                aggregation: e.target.value as RollupAggregation,
+                              },
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          {(Object.entries(ROLLUP_AGGREGATION_LABELS) as [
+                            RollupAggregation,
+                            string,
+                          ][]).map(([key, label]) => (
+                            <option key={key} value={key}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {selectedField.type === 'formula' && (
                   <div className="space-y-2">
                     <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
@@ -532,8 +747,9 @@ export const DatabaseSchemaPage: React.FC<{
                       style={{ borderColor: 'var(--border-subtle)' }}
                     />
                     <p className="text-[11.5px] text-[var(--text-muted)]">
-                      Exemplos: <code>count(Tags)</code>, <code>daysUntil(Prazo)</code>,{' '}
-                      <code>if(Feito, "✅ Feito", "⏳ Aberto")</code>, <code>Impacto / Esforço</code>
+                      Suporta <code>prop("Nome")</code> (inclusive Rollups), <code>if(cond, a, b)</code>,{' '}
+                      <code>round(n, 2)</code>, <code>abs(n)</code>, <code>min/max</code>,{' '}
+                      <code>concat(...)</code>, <code>empty(v)</code>, <code>daysBetween(d1, d2)</code>.
                     </p>
                   </div>
                 )}

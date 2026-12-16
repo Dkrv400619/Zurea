@@ -43,7 +43,8 @@ import {
   FieldValue,
   ViewType,
 } from '../types/workspace';
-import { evaluateFormula } from '../utils/formulas';
+import { evaluateFormulaDetailed } from '../utils/formulas';
+import { evaluateRollup } from '../core/database/rollupEngine';
 import { sanitizeHtml } from '../core/security/sanitize';
 import { stripHtml } from '../utils/backlinks';
 import { formatRelativeDate } from '../utils/id';
@@ -56,6 +57,7 @@ import {
 } from './NotionMediaPickers';
 import { ViewCustomizePanel } from './ViewCustomizePanel';
 import { EntityDetailPage } from './EntityDetailPage';
+import { DatabaseTemplateModal } from './DatabaseTemplateModal';
 
 export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean }> = ({
   viewId,
@@ -73,6 +75,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const duplicateView = useDatabaseStore((s) => s.duplicateView);
   const deleteView = useDatabaseStore((s) => s.deleteView);
   const createEntity = useDatabaseStore((s) => s.createEntity);
+  const createEntityFromTemplate = useDatabaseStore((s) => s.createEntityFromTemplate);
   const updateEntity = useDatabaseStore((s) => s.updateEntity);
   const setEntityFieldValue = useDatabaseStore((s) => s.setEntityFieldValue);
   const deleteEntity = useDatabaseStore((s) => s.deleteEntity);
@@ -104,6 +107,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [templatesModalOpen, setTemplatesModalOpen] = useState(false);
   const [showViewIconPicker, setShowViewIconPicker] = useState(false);
   const [showViewCoverPicker, setShowViewCoverPicker] = useState(false);
   const [peekEntityId, setPeekEntityId] = useState<string | null>(null);
@@ -279,12 +283,15 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     setNewRowName('');
   };
 
-  const handleCreateAndOpen = () => {
+  const handleCreateAndOpen = (skipDefaultTemplate = false) => {
     const defaults: Record<string, string> = {};
-    if (selectFields[0]?.options?.[0]) {
+    const hasDefaultTpl = !skipDefaultTemplate && Boolean(db.templates?.some((t) => t.isDefault));
+    if (!hasDefaultTpl && selectFields[0]?.options?.[0]) {
       defaults[selectFields[0].id] = selectFields[0].options[0].id;
     }
-    const created = createEntity(db.id, 'Sem título', defaults);
+    const created = createEntity(db.id, hasDefaultTpl ? '' : 'Sem título', defaults, {
+      skipDefaultTemplate,
+    });
     openEntity(created.id);
   };
 
@@ -363,18 +370,68 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     if (ok) deleteView(view.id);
   };
 
-  const renderCompactFieldBadge = (ent: Entity, f: (typeof db.fields)[number]) => {
-    if (f.type === 'formula') {
-      const res = evaluateFormula(f.formulaExpression, ent, db);
-      if (!res || res === '—') return null;
+  const renderRollupBadge = (ent: Entity, f: (typeof db.fields)[number], compact = false) => {
+    const r = evaluateRollup(ent, f, db, databases, allEntities);
+    if (compact && r.kind === 'empty') return null;
+    if (r.kind === 'percent') {
+      const pct = Math.max(0, Math.min(100, r.percentValue ?? 0));
       return (
-        <span
-          key={f.id}
-          className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-        >
-          {res}
+        <span key={f.id} className="inline-flex items-center gap-1.5">
+          <span
+            className={`${compact ? 'w-12 h-1.5' : 'w-16 h-1.5'} rounded-full overflow-hidden inline-block`}
+            style={{ background: 'var(--bg-subtle)' }}
+          >
+            <span
+              className="block h-full rounded-full"
+              style={{ width: `${pct}%`, background: 'var(--accent)' }}
+            />
+          </span>
+          <span className="text-[11.5px] font-mono font-medium text-[var(--text-primary)]">
+            {r.formatted}
+          </span>
         </span>
       );
+    }
+    return (
+      <span
+        key={f.id}
+        className={`inline-flex px-2 py-0.5 rounded text-[11.5px] font-mono ${
+          r.kind === 'error'
+            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+            : 'bg-teal-500/12 text-teal-700 dark:text-teal-300'
+        }`}
+      >
+        {r.formatted}
+      </span>
+    );
+  };
+
+  const renderFormulaBadge = (ent: Entity, f: (typeof db.fields)[number], compact = false) => {
+    const res = evaluateFormulaDetailed(f.formulaExpression, ent, db, {
+      allDatabases: databases,
+      allEntities,
+    });
+    if (compact && (!res.value || res.value === '—')) return null;
+    return (
+      <span
+        key={f.id}
+        className={`inline-flex px-2 py-0.5 rounded text-[11.5px] font-mono ${
+          res.isError
+            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+            : 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+        }`}
+      >
+        {res.value}
+      </span>
+    );
+  };
+
+  const renderCompactFieldBadge = (ent: Entity, f: (typeof db.fields)[number]) => {
+    if (f.type === 'formula') {
+      return renderFormulaBadge(ent, f, true);
+    }
+    if (f.type === 'rollup') {
+      return renderRollupBadge(ent, f, true);
     }
     const v = ent.values[f.id];
     if (v === null || v === undefined || v === '') return null;
@@ -909,7 +966,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               <div className="relative inline-flex items-center ml-1">
                 <button
                   type="button"
-                  onClick={handleCreateAndOpen}
+                  onClick={() => handleCreateAndOpen(false)}
                   className="px-3 py-1 rounded-l-md text-[12.5px] font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
                   style={{ background: 'var(--accent)' }}
                 >
@@ -920,14 +977,14 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                   onClick={() => setNewMenuOpen((v) => !v)}
                   className="px-1.5 py-1 rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
                   style={{ background: 'var(--accent)' }}
-                  title="Mais opções de criação"
+                  title="Templates e opções de criação"
                 >
                   <ChevronDown size={14} />
                 </button>
 
                 {newMenuOpen && (
                   <div
-                    className="absolute right-0 top-9 z-30 w-56 p-1.5 rounded-xl border text-[12.5px] space-y-0.5"
+                    className="absolute right-0 top-9 z-30 w-64 p-1.5 rounded-xl border text-[12.5px] space-y-0.5"
                     style={{
                       background: 'var(--toolbar-bg)',
                       borderColor: 'var(--toolbar-border)',
@@ -938,39 +995,84 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       type="button"
                       onClick={() => {
                         setNewMenuOpen(false);
-                        handleCreateAndOpen();
+                        handleCreateAndOpen(true);
                       }}
                       className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center gap-2"
                     >
                       <Plus size={13} />
                       Nova página vazia
                     </button>
-                    {(customTemplates ?? []).slice(0, 4).map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          setNewMenuOpen(false);
-                          const ent = createEntity(db.id, tpl.name);
-                          updateEntity(ent.id, { content: tpl.content, icon: tpl.icon });
-                          openEntity(ent.id);
-                        }}
-                        className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center gap-2 truncate"
-                      >
-                        <span>{tpl.icon || '📄'}</span>
-                        <span className="truncate">{tpl.name}</span>
-                      </button>
-                    ))}
+
+                    {(db.templates ?? []).length > 0 && (
+                      <>
+                        <div className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Templates desta base
+                        </div>
+                        {(db.templates ?? []).map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => {
+                              setNewMenuOpen(false);
+                              const ent = createEntityFromTemplate(db.id, tpl.id);
+                              if (ent) openEntity(ent.id);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <span className="shrink-0">{tpl.icon || '📄'}</span>
+                              <span className="truncate">{tpl.name}</span>
+                            </span>
+                            {tpl.isDefault && (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0"
+                                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                              >
+                                Padrão
+                              </span>
+                            )}
+                          </button>
+                        ))}
+                      </>
+                    )}
+
+                    {(customTemplates ?? []).length > 0 && (
+                      <>
+                        <div className="px-2.5 pt-1.5 pb-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                          Templates globais
+                        </div>
+                        {(customTemplates ?? []).slice(0, 3).map((tpl) => (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            onClick={() => {
+                              setNewMenuOpen(false);
+                              const ent = createEntity(db.id, tpl.name, {}, {
+                                skipDefaultTemplate: true,
+                                content: tpl.content,
+                                icon: tpl.icon,
+                              });
+                              openEntity(ent.id);
+                            }}
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center gap-2 truncate"
+                          >
+                            <span>{tpl.icon || '📄'}</span>
+                            <span className="truncate">{tpl.name}</span>
+                          </button>
+                        ))}
+                      </>
+                    )}
+
                     <div className="h-px my-1" style={{ background: 'var(--border-subtle)' }} />
                     <button
                       type="button"
                       onClick={() => {
                         setNewMenuOpen(false);
-                        setRoute({ page: 'templates' });
+                        setTemplatesModalOpen(true);
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--accent)] font-medium cursor-pointer"
                     >
-                      Gerenciar templates
+                      Gerenciar templates desta base
                     </button>
                   </div>
                 )}
@@ -1043,11 +1145,8 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       const val = ent.values[f.id];
                       return (
                         <td key={f.id} className="py-2 px-3">
-                          {f.type === 'formula' && (
-                            <span className="inline-flex px-2 py-0.5 rounded text-[12px] font-mono bg-[var(--bg-subtle)] text-[var(--text-primary)]">
-                              {evaluateFormula(f.formulaExpression, ent, db)}
-                            </span>
-                          )}
+                          {f.type === 'formula' && renderFormulaBadge(ent, f, false)}
+                          {f.type === 'rollup' && renderRollupBadge(ent, f, false)}
                           {f.type === 'text' && (
                             <input
                               type="text"
@@ -1361,16 +1460,10 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                                 .filter((f) => f.id !== groupField.id)
                                 .map((f) => {
                                   if (f.type === 'formula') {
-                                    const res = evaluateFormula(f.formulaExpression, ent, db);
-                                    if (!res || res === '—') return null;
-                                    return (
-                                      <span
-                                        key={f.id}
-                                        className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                                      >
-                                        {res}
-                                      </span>
-                                    );
+                                    return renderFormulaBadge(ent, f, true);
+                                  }
+                                  if (f.type === 'rollup') {
+                                    return renderRollupBadge(ent, f, true);
                                   }
                                   const v = ent.values[f.id];
                                   if (!v) return null;
@@ -1501,18 +1594,14 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
 
                   <div className="flex items-center gap-2 shrink-0">
                     {visibleFields
-                      .filter((f) => f.type === 'select' || f.type === 'formula')
+                      .filter((f) => f.type === 'select' || f.type === 'formula' || f.type === 'rollup')
                       .slice(0, 3)
                       .map((f) => {
                         if (f.type === 'formula') {
-                          return (
-                            <span
-                              key={f.id}
-                              className="px-2 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-                            >
-                              {evaluateFormula(f.formulaExpression, ent, db)}
-                            </span>
-                          );
+                          return renderFormulaBadge(ent, f, true);
+                        }
+                        if (f.type === 'rollup') {
+                          return renderRollupBadge(ent, f, true);
                         }
                         const v = ent.values[f.id];
                         if (typeof v === 'string') {
@@ -1933,7 +2022,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               {/* + Nova página card (matching Notion screenshot 2) */}
               <button
                 type="button"
-                onClick={handleCreateAndOpen}
+                onClick={() => handleCreateAndOpen(false)}
                 className={`${
                   cardPreview === 'none'
                     ? 'min-h-[76px]'
@@ -2259,6 +2348,9 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
             />
           </div>
         </div>
+      )}
+      {templatesModalOpen && (
+        <DatabaseTemplateModal database={db} onClose={() => setTemplatesModalOpen(false)} />
       )}
     </div>
   );

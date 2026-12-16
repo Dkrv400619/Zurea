@@ -7,6 +7,7 @@ import {
   GitBranch,
   Hash,
   Image as ImageIcon,
+  Layers,
   Link2,
   ListChecks,
   Sigma,
@@ -252,6 +253,8 @@ export const PropertyTypeIcon: React.FC<{ type: FieldType; size?: number; classN
       return <Link2 size={size} className={className} />;
     case 'relation':
       return <GitBranch size={size} className={className} />;
+    case 'rollup':
+      return <Layers size={size} className={className} />;
     case 'formula':
       return <Sigma size={size} className={className} />;
     case 'text':

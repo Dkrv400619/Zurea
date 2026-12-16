@@ -9,7 +9,36 @@ export type FieldType =
   | 'checkbox'
   | 'url'
   | 'relation'
+  | 'rollup'
   | 'formula';
+
+export type RollupAggregation =
+  | 'count'
+  | 'count_values'
+  | 'sum'
+  | 'avg'
+  | 'min'
+  | 'max'
+  | 'percent_checked'
+  | 'percent_unchecked'
+  | 'show_original';
+
+export interface RollupConfig {
+  relationPropertyId: string;
+  targetPropertyId?: string;
+  aggregation: RollupAggregation;
+}
+
+export interface EntityTemplate {
+  id: string;
+  name: string;
+  icon?: string;
+  defaultProperties: Record<string, FieldValue>;
+  defaultContent: string;
+  isDefault?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
 
 export interface SelectOption {
   id: string;
@@ -24,6 +53,7 @@ export interface FieldDefinition {
   options?: SelectOption[];
   targetDatabaseId?: string;
   reverseFieldId?: string;
+  rollupConfig?: RollupConfig;
   formulaExpression?: string;
   required?: boolean;
   isSystem?: boolean;
@@ -80,6 +110,7 @@ export interface Database {
   icon: string;
   color: string;
   fields: FieldDefinition[];
+  templates?: EntityTemplate[];
   automations?: AutomationRule[];
   buttons?: ActionButton[];
   createdAt: string;

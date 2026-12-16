@@ -196,6 +196,7 @@ function migrateState(stored: WorkspaceState): WorkspaceState {
     whiteboards: Array.isArray(stored.whiteboards) ? stored.whiteboards : seed.whiteboards,
     databases: (stored.databases || []).map((db) => ({
       ...db,
+      templates: Array.isArray(db.templates) ? db.templates : [],
       automations: Array.isArray(db.automations) ? db.automations : [],
       buttons: Array.isArray(db.buttons) ? db.buttons : [],
     })),

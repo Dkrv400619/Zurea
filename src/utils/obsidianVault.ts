@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { DocumentItem, Space, Whiteboard, WorkspaceState } from '../types/workspace';
 import { htmlToMarkdown, markdownToHtml } from './backlinks';
 import { evaluateFormula } from './formulas';
+import { evaluateRollup } from '../core/database/rollupEngine';
 import { uid } from './id';
 
 function safeFileName(name: string): string {
@@ -112,7 +113,19 @@ export async function exportObsidianVaultZip(state: WorkspaceState): Promise<voi
       for (const f of db.fields) {
         const key = f.name.toLowerCase().replace(/[^a-z0-9_]/g, '_') || f.id;
         if (f.type === 'formula') {
-          fmLines.push(`${key}: ${yamlEscape(evaluateFormula(f.formulaExpression, ent, db))}`);
+          fmLines.push(
+            `${key}: ${yamlEscape(
+              evaluateFormula(f.formulaExpression, ent, db, {
+                allDatabases: state.databases,
+                allEntities: state.entities,
+              })
+            )}`
+          );
+          continue;
+        }
+        if (f.type === 'rollup') {
+          const r = evaluateRollup(ent, f, db, state.databases, state.entities);
+          fmLines.push(`${key}: ${yamlEscape(r.formatted)}`);
           continue;
         }
         const v = ent.values[f.id];

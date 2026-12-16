@@ -23,7 +23,8 @@ import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { RichTextEditor } from './RichTextEditor';
-import { evaluateFormula } from '../utils/formulas';
+import { evaluateFormulaDetailed } from '../utils/formulas';
+import { evaluateRollup } from '../core/database/rollupEngine';
 import { getBacklinksForTitle } from '../utils/backlinks';
 import { FieldDefinition, FieldType } from '../types/workspace';
 import { uid } from '../utils/id';
@@ -43,6 +44,7 @@ const FIELD_TYPE_OPTIONS: { type: FieldType; label: string }[] = [
   { type: 'date', label: 'Data' },
   { type: 'checkbox', label: 'Checkbox' },
   { type: 'url', label: 'URL' },
+  { type: 'rollup', label: 'Rollup' },
   { type: 'formula', label: 'Fórmula' },
 ];
 
@@ -454,11 +456,58 @@ export const EntityDetailPage: React.FC<{
                       ref={isPickerOpen ? pickerContainerRef : undefined}
                     >
                       {/* FORMULA */}
-                      {field.type === 'formula' && (
-                        <div className="px-2 py-1 rounded-md text-[13px] font-mono text-[var(--text-primary)]">
-                          {evaluateFormula(field.formulaExpression, entity, db)}
-                        </div>
-                      )}
+                      {field.type === 'formula' && (() => {
+                        const res = evaluateFormulaDetailed(field.formulaExpression, entity, db, {
+                          allDatabases: databases,
+                          allEntities: entities,
+                        });
+                        return (
+                          <div
+                            className={`px-2 py-1 rounded-md text-[13px] font-mono ${
+                              res.isError
+                                ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {res.value}
+                          </div>
+                        );
+                      })()}
+
+                      {/* ROLLUP */}
+                      {field.type === 'rollup' && (() => {
+                        const r = evaluateRollup(entity, field, db, databases, entities);
+                        if (r.kind === 'percent') {
+                          const pct = Math.max(0, Math.min(100, r.percentValue ?? 0));
+                          return (
+                            <div className="px-2 py-1 flex items-center gap-2.5">
+                              <div
+                                className="w-24 h-2 rounded-full overflow-hidden"
+                                style={{ background: 'var(--bg-subtle)' }}
+                              >
+                                <div
+                                  className="h-full rounded-full transition-all"
+                                  style={{ width: `${pct}%`, background: 'var(--accent)' }}
+                                />
+                              </div>
+                              <span className="text-[12.5px] font-mono font-medium text-[var(--text-primary)]">
+                                {r.formatted}
+                              </span>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div
+                            className={`px-2 py-1 rounded-md text-[13px] font-mono ${
+                              r.kind === 'error'
+                                ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {r.formatted}
+                          </div>
+                        );
+                      })()}
 
                       {/* TEXT */}
                       {field.type === 'text' && (

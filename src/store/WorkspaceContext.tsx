@@ -7,6 +7,7 @@ import {
   DatabaseView,
   DocumentItem,
   Entity,
+  EntityTemplate,
   FavoriteRef,
   FieldDefinition,
   FieldValue,
@@ -147,9 +148,30 @@ interface WorkspaceContextValue {
   addButton: (databaseId: string, button: Omit<ActionButton, 'id'>) => void;
   deleteButton: (databaseId: string, buttonId: string) => void;
   runActionButton: (entityId: string, button: ActionButton) => void;
+  addDatabaseTemplate: (
+    databaseId: string,
+    tpl: Omit<EntityTemplate, 'id' | 'createdAt' | 'updatedAt'>
+  ) => EntityTemplate;
+  updateDatabaseTemplate: (
+    databaseId: string,
+    templateId: string,
+    patch: Partial<Omit<EntityTemplate, 'id' | 'createdAt'>>
+  ) => void;
+  deleteDatabaseTemplate: (databaseId: string, templateId: string) => void;
+  setDefaultDatabaseTemplate: (databaseId: string, templateId: string | null) => void;
+  createEntityFromTemplate: (
+    databaseId: string,
+    templateId: string,
+    nameOverride?: string
+  ) => Entity | null;
 
   // Entities
-  createEntity: (databaseId: string, name: string, initialValues?: Record<string, FieldValue>) => Entity;
+  createEntity: (
+    databaseId: string,
+    name: string,
+    initialValues?: Record<string, FieldValue>,
+    options?: { skipDefaultTemplate?: boolean; content?: string; icon?: string }
+  ) => Entity;
   updateEntity: (id: string, patch: Partial<Pick<Entity, 'name' | 'content' | 'icon' | 'coverUrl'>>) => void;
   setEntityFieldValue: (entityId: string, fieldId: string, value: FieldValue) => void;
   toggleRelationLink: (entityId: string, fieldId: string, targetEntityId: string) => void;
@@ -529,6 +551,11 @@ export function useWorkspace(): WorkspaceContextValue {
     addButton: dbStore.addButton,
     deleteButton: dbStore.deleteButton,
     runActionButton: dbStore.runActionButton,
+    addDatabaseTemplate: dbStore.addDatabaseTemplate,
+    updateDatabaseTemplate: dbStore.updateDatabaseTemplate,
+    deleteDatabaseTemplate: dbStore.deleteDatabaseTemplate,
+    setDefaultDatabaseTemplate: dbStore.setDefaultDatabaseTemplate,
+    createEntityFromTemplate: dbStore.createEntityFromTemplate,
 
     createEntity: dbStore.createEntity,
     updateEntity: dbStore.updateEntity,

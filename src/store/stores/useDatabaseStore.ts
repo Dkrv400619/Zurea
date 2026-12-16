@@ -5,6 +5,7 @@ import {
   Database,
   DatabaseView,
   Entity,
+  EntityTemplate,
   FieldDefinition,
   FieldValue,
   InboxItem,
@@ -136,11 +137,30 @@ export interface DatabaseStoreState extends DatabaseSliceData {
   deleteButton: (databaseId: string, buttonId: string) => void;
   runActionButton: (entityId: string, button: ActionButton) => void;
 
+  // Per-Database Entity Templates
+  addDatabaseTemplate: (
+    databaseId: string,
+    tpl: Omit<EntityTemplate, 'id' | 'createdAt' | 'updatedAt'>
+  ) => EntityTemplate;
+  updateDatabaseTemplate: (
+    databaseId: string,
+    templateId: string,
+    patch: Partial<Omit<EntityTemplate, 'id' | 'createdAt'>>
+  ) => void;
+  deleteDatabaseTemplate: (databaseId: string, templateId: string) => void;
+  setDefaultDatabaseTemplate: (databaseId: string, templateId: string | null) => void;
+  createEntityFromTemplate: (
+    databaseId: string,
+    templateId: string,
+    nameOverride?: string
+  ) => Entity | null;
+
   // Entities
   createEntity: (
     databaseId: string,
     name: string,
-    initialValues?: Record<string, FieldValue>
+    initialValues?: Record<string, FieldValue>,
+    options?: { skipDefaultTemplate?: boolean; content?: string; icon?: string }
   ) => Entity;
   updateEntity: (
     id: string,
@@ -473,14 +493,129 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
     });
   },
 
-  createEntity: (databaseId, name, initialValues = {}) => {
+  addDatabaseTemplate: (databaseId, tpl) => {
     const now = new Date().toISOString();
+    const created: EntityTemplate = {
+      ...tpl,
+      id: uid('dtpl'),
+      name: tpl.name.trim() || 'Novo Template',
+      defaultProperties: { ...(tpl.defaultProperties ?? {}) },
+      defaultContent: tpl.defaultContent || '<p></p>',
+      createdAt: now,
+      updatedAt: now,
+    };
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        databases: s.databases.map((db) => {
+          if (db.id !== databaseId) return db;
+          const prevList = db.templates ?? [];
+          const normalized = created.isDefault
+            ? prevList.map((t) => ({ ...t, isDefault: false }))
+            : prevList;
+          return { ...db, templates: [...normalized, created] };
+        }),
+      }));
+    });
+    return created;
+  },
+
+  updateDatabaseTemplate: (databaseId, templateId, patch) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        databases: s.databases.map((db) => {
+          if (db.id !== databaseId) return db;
+          const prevList = db.templates ?? [];
+          return {
+            ...db,
+            templates: prevList.map((t) => {
+              if (t.id === templateId) {
+                return {
+                  ...t,
+                  ...patch,
+                  updatedAt: now,
+                };
+              }
+              if (patch.isDefault === true && t.isDefault) {
+                return { ...t, isDefault: false };
+              }
+              return t;
+            }),
+          };
+        }),
+      }));
+    });
+  },
+
+  deleteDatabaseTemplate: (databaseId, templateId) => {
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        databases: s.databases.map((db) =>
+          db.id === databaseId
+            ? { ...db, templates: (db.templates ?? []).filter((t) => t.id !== templateId) }
+            : db
+        ),
+      }));
+    });
+  },
+
+  setDefaultDatabaseTemplate: (databaseId, templateId) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        databases: s.databases.map((db) =>
+          db.id === databaseId
+            ? {
+                ...db,
+                templates: (db.templates ?? []).map((t) => ({
+                  ...t,
+                  isDefault: templateId !== null && t.id === templateId,
+                  updatedAt: t.id === templateId ? now : t.updatedAt,
+                })),
+              }
+            : db
+        ),
+      }));
+    });
+  },
+
+  createEntityFromTemplate: (databaseId, templateId, nameOverride) => {
+    const db = get().databases.find((d) => d.id === databaseId);
+    const tpl = db?.templates?.find((t) => t.id === templateId);
+    if (!db || !tpl) return null;
+    const clonedProps: Record<string, FieldValue> = {};
+    for (const [k, v] of Object.entries(tpl.defaultProperties ?? {})) {
+      clonedProps[k] = Array.isArray(v) ? [...v] : v;
+    }
+    return get().createEntity(databaseId, nameOverride?.trim() || tpl.name, clonedProps, {
+      skipDefaultTemplate: true,
+      content: tpl.defaultContent || '<p></p>',
+      icon: tpl.icon,
+    });
+  },
+
+  createEntity: (databaseId, name, initialValues = {}, options) => {
+    const now = new Date().toISOString();
+    const dbForTpl = get().databases.find((d) => d.id === databaseId);
+    const defaultTpl = options?.skipDefaultTemplate
+      ? undefined
+      : dbForTpl?.templates?.find((t) => t.isDefault);
+
+    const mergedValues: Record<string, FieldValue> = {};
+    if (defaultTpl?.defaultProperties) {
+      for (const [k, v] of Object.entries(defaultTpl.defaultProperties)) {
+        mergedValues[k] = Array.isArray(v) ? [...v] : v;
+      }
+    }
+    Object.assign(mergedValues, initialValues);
+
     const baseEntity: Entity = {
       id: uid('ent'),
       databaseId,
-      name: name.trim() || 'Untitled',
-      values: initialValues,
-      content: '<p></p>',
+      name: name.trim() || defaultTpl?.name || 'Untitled',
+      icon: options?.icon ?? defaultTpl?.icon,
+      values: mergedValues,
+      content: options?.content ?? defaultTpl?.defaultContent ?? '<p></p>',
       createdAt: now,
       updatedAt: now,
     };
