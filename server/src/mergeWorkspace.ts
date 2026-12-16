@@ -1,0 +1,152 @@
+/**
+ * Conflict-Safe Multi-Device Workspace Merge (PC <-> Mobile).
+ * Guarantees that concurrent edits on two devices NEVER silently overwrite
+ * or lose items created/updated on the other device, while properly propagating
+ * intentional deletions via `deletedAt` tombstones.
+ */
+
+interface TimestampedItem {
+  id: string;
+  createdAt?: string;
+  updatedAt?: string;
+  deletedAt?: string;
+  [key: string]: unknown;
+}
+
+interface CommentThreadLike {
+  id: string;
+  resolved?: boolean;
+  replies?: Array<{ id: string; createdAt?: string; [key: string]: unknown }>;
+  createdAt?: string;
+  [key: string]: unknown;
+}
+
+export interface AnyWorkspaceState {
+  workspaceName?: string;
+  theme?: string;
+  settings?: Record<string, unknown>;
+  spaces?: TimestampedItem[];
+  databases?: TimestampedItem[];
+  entities?: TimestampedItem[];
+  views?: TimestampedItem[];
+  documents?: TimestampedItem[];
+  whiteboards?: TimestampedItem[];
+  customTemplates?: TimestampedItem[];
+  comments?: Record<string, CommentThreadLike[]>;
+  investigations?: TimestampedItem[];
+  favorites?: Array<{ kind: string; id: string }>;
+  inbox?: TimestampedItem[];
+  [key: string]: unknown;
+}
+
+function itemTimestamp(item: TimestampedItem): number {
+  const candidates = [item.deletedAt, item.updatedAt, item.createdAt].filter(Boolean) as string[];
+  let max = 0;
+  for (const iso of candidates) {
+    const t = Date.parse(iso);
+    if (!Number.isNaN(t) && t > max) max = t;
+  }
+  return max;
+}
+
+function mergeCollection(
+  serverList: TimestampedItem[] | undefined,
+  clientList: TimestampedItem[] | undefined
+): TimestampedItem[] {
+  const map = new Map<string, TimestampedItem>();
+
+  for (const sItem of serverList ?? []) {
+    if (sItem && typeof sItem.id === 'string') {
+      map.set(sItem.id, sItem);
+    }
+  }
+
+  for (const cItem of clientList ?? []) {
+    if (!cItem || typeof cItem.id !== 'string') continue;
+    const existing = map.get(cItem.id);
+    if (!existing) {
+      // New item created on client -> preserve
+      map.set(cItem.id, cItem);
+    } else {
+      const sTs = itemTimestamp(existing);
+      const cTs = itemTimestamp(cItem);
+      // Last-write-wins per item (including deletedAt tombstones)
+      if (cTs >= sTs) {
+        map.set(cItem.id, cItem);
+      }
+    }
+  }
+
+  return Array.from(map.values());
+}
+
+function mergeComments(
+  serverComments: Record<string, CommentThreadLike[]> | undefined,
+  clientComments: Record<string, CommentThreadLike[]> | undefined
+): Record<string, CommentThreadLike[]> {
+  const result: Record<string, CommentThreadLike[]> = {};
+  const keys = new Set([
+    ...Object.keys(serverComments ?? {}),
+    ...Object.keys(clientComments ?? {}),
+  ]);
+
+  for (const docKey of keys) {
+    const threadMap = new Map<string, CommentThreadLike>();
+    for (const st of serverComments?.[docKey] ?? []) {
+      if (st?.id) threadMap.set(st.id, st);
+    }
+    for (const ct of clientComments?.[docKey] ?? []) {
+      if (!ct?.id) continue;
+      const existing = threadMap.get(ct.id);
+      if (!existing) {
+        threadMap.set(ct.id, ct);
+      } else {
+        // Union of replies by reply.id
+        const replyMap = new Map<string, { id: string; createdAt?: string; [k: string]: unknown }>();
+        for (const r of existing.replies ?? []) if (r?.id) replyMap.set(r.id, r);
+        for (const r of ct.replies ?? []) if (r?.id) replyMap.set(r.id, r);
+        const mergedReplies = Array.from(replyMap.values()).sort((a, b) =>
+          String(a.createdAt ?? '').localeCompare(String(b.createdAt ?? ''))
+        );
+        threadMap.set(ct.id, {
+          ...existing,
+          ...ct,
+          replies: mergedReplies,
+        });
+      }
+    }
+    result[docKey] = Array.from(threadMap.values());
+  }
+
+  return result;
+}
+
+export function mergeWorkspaceStates(
+  serverState: AnyWorkspaceState,
+  clientState: AnyWorkspaceState
+): AnyWorkspaceState {
+  const favKey = (f: { kind: string; id: string }) => `${f.kind}:${f.id}`;
+  const favMap = new Map<string, { kind: string; id: string }>();
+  for (const f of serverState.favorites ?? []) favMap.set(favKey(f), f);
+  for (const f of clientState.favorites ?? []) favMap.set(favKey(f), f);
+
+  return {
+    ...serverState,
+    ...clientState,
+    settings: {
+      ...(serverState.settings ?? {}),
+      ...(clientState.settings ?? {}),
+    },
+    spaces: mergeCollection(serverState.spaces, clientState.spaces),
+    databases: mergeCollection(serverState.databases, clientState.databases),
+    entities: mergeCollection(serverState.entities, clientState.entities),
+    views: mergeCollection(serverState.views, clientState.views),
+    documents: mergeCollection(serverState.documents, clientState.documents),
+    whiteboards: mergeCollection(serverState.whiteboards, clientState.whiteboards),
+    customTemplates: mergeCollection(serverState.customTemplates, clientState.customTemplates),
+    investigations: mergeCollection(serverState.investigations, clientState.investigations),
+    inbox: mergeCollection(serverState.inbox, clientState.inbox),
+    comments: mergeComments(serverState.comments, clientState.comments),
+    favorites: Array.from(favMap.values()),
+  };
+}

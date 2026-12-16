@@ -1,0 +1,2010 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Home,
+  Search,
+  Inbox,
+  ChevronRight,
+  ChevronDown,
+  Plus,
+  MoreHorizontal,
+  Database as DbIcon,
+  Table2,
+  Kanban,
+  List,
+  Calendar as CalendarIcon,
+  GanttChart,
+  BarChart3,
+  LayoutGrid,
+  Rss,
+  ClipboardList,
+  FileText,
+  Star,
+  Lock,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  GitBranch,
+  Zap,
+  MousePointerClick,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SquarePen,
+  Network,
+  CalendarCheck,
+  LayoutTemplate,
+  Trash2,
+  Palette,
+  BookOpen,
+  Settings,
+  Link2,
+  Copy,
+  Pencil,
+  Columns2,
+  FileCode2,
+  Globe,
+  UserPlus,
+  Undo2,
+  Redo2,
+  Cloud,
+  CloudOff,
+  Loader2,
+  LogIn,
+  FolderLock,
+  FolderPlus,
+} from 'lucide-react';
+import { useWorkspace } from '../store/WorkspaceContext';
+import { useAuth } from '../store/AuthContext';
+import { useDialog } from '../store/DialogContext';
+import { ZureaLogo } from './ZureaLogo';
+import { DocumentItem, Space, ViewType } from '../types/workspace';
+import { htmlToMarkdown } from '../utils/backlinks';
+import { translate } from '../utils/i18n';
+
+interface SidebarProps {
+  collapsed: boolean;
+  onToggleCollapse: () => void;
+  onNavigateMobile?: () => void;
+}
+
+type DragPayload =
+  | { kind: 'space'; id: string }
+  | { kind: 'document'; id: string }
+  | { kind: 'view'; id: string }
+  | { kind: 'whiteboard'; id: string };
+
+type ContextMenuState = {
+  kind: 'space' | 'database' | 'document' | 'view' | 'whiteboard';
+  id: string;
+  top: number;
+  left: number;
+} | null;
+
+type AddMenuState = {
+  spaceId: string | null;
+  parentDocId: string | null;
+  top: number;
+  left: number;
+} | null;
+
+function viewIcon(type: ViewType) {
+  switch (type) {
+    case 'board':
+      return <Kanban size={13} />;
+    case 'list':
+      return <List size={13} />;
+    case 'calendar':
+      return <CalendarIcon size={13} />;
+    case 'timeline':
+      return <GanttChart size={13} />;
+    case 'gallery':
+      return <LayoutGrid size={13} />;
+    case 'feed':
+      return <Rss size={13} />;
+    case 'form':
+      return <ClipboardList size={13} />;
+    default:
+      return <Table2 size={13} />;
+  }
+}
+
+function viewBadgeLabel(type: ViewType): string {
+  switch (type) {
+    case 'board':
+      return 'Board';
+    case 'list':
+      return 'List';
+    case 'calendar':
+      return 'Cal';
+    case 'timeline':
+      return 'Gantt';
+    case 'gallery':
+      return 'Gal';
+    case 'feed':
+      return 'Feed';
+    case 'form':
+      return 'Form';
+    default:
+      return 'Table';
+  }
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  collapsed,
+  onToggleCollapse,
+  onNavigateMobile,
+}) => {
+  const { user, openAuthModal } = useAuth();
+  const {
+    state,
+    route,
+    setRoute,
+    openInSplit,
+    setSearchOpen,
+    toggleTheme,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    syncStatus,
+    syncVersion,
+    syncNow,
+    openOrCreateDailyNote,
+    createSpace,
+    renameSpace,
+    reorderSpaces,
+    deleteSpace,
+    createDocument,
+    updateDocument,
+    moveDocument,
+    duplicateDocument,
+    copyDocumentToPrivate,
+    deleteDocument,
+    createDatabase,
+    updateDatabase,
+    deleteDatabase,
+    createView,
+    updateView,
+    moveViewToSpace,
+    duplicateView,
+    deleteView,
+    createWhiteboard,
+    updateWhiteboard,
+    moveWhiteboardToSpace,
+    duplicateWhiteboard,
+    deleteWhiteboard,
+    isFavorite,
+    toggleFavorite,
+  } = useWorkspace();
+  const { showConfirm, showPrompt } = useDialog();
+
+  const [tab, setTab] = useState<'workspace' | 'personal'>('workspace');
+  const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>({
+    'space-default': true,
+    'space-prf': true,
+    'space-inv': false,
+    'space-pol-fil': false,
+    'space-rotina': true,
+  });
+  const [expandedDbs, setExpandedDbs] = useState<Record<string, boolean>>({});
+  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
+  const [sidebarFilter, setSidebarFilter] = useState('');
+  const [showFilter, setShowFilter] = useState(false);
+
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [newSpaceName, setNewSpaceName] = useState('');
+  const [creatingDbForSpace, setCreatingDbForSpace] = useState<string | null>(null);
+  const [newDbName, setNewDbName] = useState('');
+
+  // Floating Fibery menus (fixed position so they never clip)
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
+  const [addMenu, setAddMenu] = useState<AddMenuState>(null);
+  const [viewSubmenuOpen, setViewSubmenuOpen] = useState(false);
+
+  // Inline rename
+  const [renaming, setRenaming] = useState<{
+    kind: 'space' | 'database' | 'document' | 'view' | 'whiteboard';
+    id: string;
+    value: string;
+  } | null>(null);
+
+  // Drag & Drop state
+  const [dragPayload, setDragPayload] = useState<DragPayload | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Close popovers on outside click or Escape
+  useEffect(() => {
+    if (!contextMenu && !addMenu) return;
+    const onClose = () => {
+      setContextMenu(null);
+      setAddMenu(null);
+      setViewSubmenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('click', onClose);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', onClose);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu, addMenu]);
+
+  if (!state) return null;
+
+  const lang = state.settings?.language ?? 'pt';
+  const t = (k: Parameters<typeof translate>[1]) => translate(lang, k);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 2000);
+  };
+
+  const unreadCount = state.inbox.filter((i) => !i.read).length;
+  const trashCount =
+    state.documents.filter((d) => Boolean(d.deletedAt)).length +
+    state.entities.filter((e) => Boolean(e.deletedAt)).length;
+  const query = sidebarFilter.trim().toLowerCase();
+
+  const toggleSpace = (id: string) =>
+    setExpandedSpaces((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const toggleDb = (id: string) =>
+    setExpandedDbs((prev) => ({ ...prev, [id]: !prev[id] }));
+
+  const handleCreateSpace = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSpaceName.trim()) return;
+    const sp = createSpace(newSpaceName.trim());
+    setExpandedSpaces((prev) => ({ ...prev, [sp.id]: true }));
+    setNewSpaceName('');
+    setCreatingSpace(false);
+  };
+
+  const handleCreateDb = (e: React.FormEvent, spaceId: string) => {
+    e.preventDefault();
+    if (!newDbName.trim()) return;
+    const db = createDatabase(spaceId, newDbName.trim());
+    setExpandedDbs((prev) => ({ ...prev, [db.id]: true }));
+    setNewDbName('');
+    setCreatingDbForSpace(null);
+  };
+
+  const handleCreateView = (spaceId: string, type: ViewType) => {
+    const spaceDbs = state.databases.filter((d) => d.spaceId === spaceId);
+    const targetDb = spaceDbs[0] ?? state.databases[0];
+    if (!targetDb) {
+      const db = createDatabase(spaceId, 'Items');
+      createView(spaceId, db.id, `${type} View`, type);
+    } else {
+      const selectField = targetDb.fields.find((f) => f.type === 'select');
+      const label = `${targetDb.name} ${type.charAt(0).toUpperCase() + type.slice(1)}`;
+      createView(spaceId, targetDb.id, label, type, type === 'board' ? selectField?.id : undefined);
+    }
+    setAddMenu(null);
+    setViewSubmenuOpen(false);
+  };
+
+  const openContext = (
+    e: React.MouseEvent,
+    kind: 'space' | 'database' | 'document' | 'view' | 'whiteboard',
+    id: string,
+    atCursor = false
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setAddMenu(null);
+    const rawTop = atCursor ? e.clientY : rect.top;
+    const rawLeft = atCursor ? e.clientX : rect.right + 6;
+    setContextMenu({
+      kind,
+      id,
+      top: Math.min(rawTop, window.innerHeight - 330),
+      left: Math.min(rawLeft, window.innerWidth - 235),
+    });
+  };
+
+  const openAddPopover = (
+    e: React.MouseEvent,
+    spaceId: string | null,
+    parentDocId: string | null = null
+  ) => {
+    e.stopPropagation();
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    setContextMenu(null);
+    setViewSubmenuOpen(false);
+    setAddMenu({
+      spaceId,
+      parentDocId,
+      top: Math.min(rect.top, window.innerHeight - 260),
+      left: Math.min(rect.right + 6, window.innerWidth - 220),
+    });
+  };
+
+  const commitRename = () => {
+    if (!renaming) return;
+    const val = renaming.value.trim();
+    if (val) {
+      if (renaming.kind === 'space') renameSpace(renaming.id, val);
+      else if (renaming.kind === 'database') updateDatabase(renaming.id, { name: val });
+      else if (renaming.kind === 'document') updateDocument(renaming.id, { title: val });
+      else if (renaming.kind === 'view') updateView(renaming.id, { name: val });
+      else if (renaming.kind === 'whiteboard') updateWhiteboard(renaming.id, { name: val });
+    }
+    setRenaming(null);
+  };
+
+  const handleDropOnSpace = (e: React.DragEvent, targetSpaceId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropTarget(null);
+    if (!dragPayload) return;
+    if (dragPayload.kind === 'space') {
+      reorderSpaces(dragPayload.id, targetSpaceId);
+    } else if (dragPayload.kind === 'document') {
+      moveDocument(dragPayload.id, targetSpaceId, null);
+      setExpandedSpaces((p) => ({ ...p, [targetSpaceId]: true }));
+    } else if (dragPayload.kind === 'view') {
+      moveViewToSpace(dragPayload.id, targetSpaceId);
+      setExpandedSpaces((p) => ({ ...p, [targetSpaceId]: true }));
+    } else if (dragPayload.kind === 'whiteboard') {
+      moveWhiteboardToSpace(dragPayload.id, targetSpaceId);
+      setExpandedSpaces((p) => ({ ...p, [targetSpaceId]: true }));
+    }
+    setDragPayload(null);
+  };
+
+  const handleDropOnDoc = (e: React.DragEvent, targetDoc: DocumentItem) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropTarget(null);
+    if (!dragPayload || dragPayload.kind !== 'document' || dragPayload.id === targetDoc.id) return;
+    moveDocument(dragPayload.id, targetDoc.spaceId, targetDoc.id);
+    setExpandedDocs((p) => ({ ...p, [targetDoc.id]: true }));
+    setDragPayload(null);
+  };
+
+  const renderDocTree = (
+    docs: DocumentItem[],
+    parentId: string | null = null,
+    depth = 0
+  ): React.ReactNode => {
+    return docs
+      .filter((d) => (d.parentId ?? null) === parentId)
+      .map((doc) => {
+        const active = route.page === 'document' && route.id === doc.id;
+        const children = docs.filter((c) => c.parentId === doc.id);
+        const hasChildren = children.length > 0;
+        const isDocOpen = expandedDocs[doc.id] ?? true;
+        const isRenamingThis = renaming?.kind === 'document' && renaming.id === doc.id;
+        const isDropOver = dropTarget === `doc:${doc.id}`;
+
+        return (
+          <div key={doc.id}>
+            <div
+              draggable={!isRenamingThis}
+              onContextMenu={(e) => openContext(e, 'document', doc.id, true)}
+              onDragStart={(e) => {
+                e.stopPropagation();
+                setDragPayload({ kind: 'document', id: doc.id });
+                e.dataTransfer.effectAllowed = 'move';
+              }}
+              onDragEnd={() => {
+                setDragPayload(null);
+                setDropTarget(null);
+              }}
+              onDragOver={(e) => {
+                if (dragPayload?.kind === 'document' && dragPayload.id !== doc.id) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDropTarget(`doc:${doc.id}`);
+                }
+              }}
+              onDragLeave={() => {
+                if (dropTarget === `doc:${doc.id}`) setDropTarget(null);
+              }}
+              onDrop={(e) => handleDropOnDoc(e, doc)}
+              style={{ paddingLeft: `${6 + depth * 12}px` }}
+              className={`group flex items-center gap-1 pr-1 py-1 rounded-md transition-colors ${
+                isDropOver
+                  ? 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]'
+                  : active
+                    ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {hasChildren ? (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedDocs((p) => ({ ...p, [doc.id]: !isDocOpen }));
+                  }}
+                  className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {isDocOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                </button>
+              ) : (
+                <span className="w-3 shrink-0" />
+              )}
+
+              {isRenamingThis ? (
+                <input
+                  type="text"
+                  value={renaming.value}
+                  autoFocus
+                  onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitRename();
+                    if (e.key === 'Escape') setRenaming(null);
+                  }}
+                  className="flex-1 min-w-0 px-1 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
+                />
+              ) : (
+                <button
+                  onClick={(e) => {
+                    if (e.shiftKey) openInSplit({ page: 'document', id: doc.id });
+                    else setRoute({ page: 'document', id: doc.id });
+                  }}
+                  className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                >
+                  <span className="text-[13px] leading-none shrink-0">{doc.icon || '📄'}</span>
+                  <span className="truncate">{doc.title || 'Untitled'}</span>
+                </button>
+              )}
+
+              {!isRenamingThis && (
+                <>
+                  <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0">
+                    Doc
+                  </span>
+                  <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                    <button
+                      onClick={(e) => openContext(e, 'document', doc.id)}
+                      title="Mais opções (ou botão direito)"
+                      className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      <MoreHorizontal size={13} />
+                    </button>
+                    <button
+                      onClick={(e) => openAddPopover(e, doc.spaceId, doc.id)}
+                      title="Adicionar sub-item"
+                      className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      <Plus size={13} />
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {hasChildren && isDocOpen && renderDocTree(docs, doc.id, depth + 1)}
+          </div>
+        );
+      });
+  };
+
+  if (collapsed) {
+    return (
+      <aside
+        className="w-12 shrink-0 h-full flex flex-col items-center py-3 gap-2 border-r select-none"
+        style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+      >
+        <button
+          onClick={onToggleCollapse}
+          title="Expandir barra lateral"
+          className="p-2 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+        >
+          <PanelLeftOpen size={17} />
+        </button>
+        <button
+          onClick={() => setRoute({ page: 'home' })}
+          title="Home"
+          className={`p-2 rounded-md cursor-pointer ${
+            route.page === 'home'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+          }`}
+        >
+          <Home size={17} />
+        </button>
+        <button
+          onClick={() => setSearchOpen(true)}
+          title="Buscar (Ctrl+K)"
+          className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <Search size={17} />
+        </button>
+        <button
+          onClick={() => setRoute({ page: 'graph' })}
+          title="Grafo de Conhecimento"
+          className={`p-2 rounded-md cursor-pointer ${
+            route.page === 'graph'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+          }`}
+        >
+          <Network size={17} />
+        </button>
+        <button
+          onClick={openOrCreateDailyNote}
+          title="Nota Diária"
+          className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+        >
+          <CalendarCheck size={17} />
+        </button>
+        <div className="mt-auto flex flex-col items-center gap-2">
+          <button
+            onClick={() => setRoute({ page: 'settings' })}
+            title="Configurações"
+            className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <Settings size={17} />
+          </button>
+          <button
+            onClick={toggleTheme}
+            title="Alternar tema"
+            className="p-2 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            {state.theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside
+      className="w-64 shrink-0 h-full flex flex-col border-r select-none text-[13px] relative"
+      style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+    >
+      {/* Top Workspace Header */}
+      <div className="flex items-center justify-between px-3 pt-3 pb-2">
+        <button
+          onClick={() => {
+            setRoute({ page: 'home' });
+            onNavigateMobile?.();
+          }}
+          className="flex items-center gap-2 font-semibold text-[14px] text-[var(--text-primary)] hover:opacity-80 cursor-pointer"
+        >
+          <ZureaLogo size={24} />
+          <span className="truncate max-w-[110px]">{state.workspaceName}</span>
+        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={() => {
+              undo();
+              showToast('Desfeito (Ctrl+Z)');
+            }}
+            disabled={!canUndo}
+            title="Desfazer (Ctrl+Z)"
+            className={`p-1.5 rounded-md ${
+              canUndo
+                ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer'
+                : 'text-[var(--text-muted)] opacity-35 cursor-not-allowed'
+            }`}
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            onClick={() => {
+              redo();
+              showToast('Refeito (Ctrl+Y)');
+            }}
+            disabled={!canRedo}
+            title="Refazer (Ctrl+Y)"
+            className={`p-1.5 rounded-md ${
+              canRedo
+                ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer'
+                : 'text-[var(--text-muted)] opacity-35 cursor-not-allowed'
+            }`}
+          >
+            <Redo2 size={14} />
+          </button>
+          <button
+            onClick={onToggleCollapse}
+            title="Recolher barra lateral"
+            className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <PanelLeftClose size={15} />
+          </button>
+          <button
+            onClick={() => createDocument(null, 'New document')}
+            title="Novo documento rápido"
+            className="p-1.5 rounded-md text-white cursor-pointer transition-colors"
+            style={{ background: 'var(--accent)' }}
+          >
+            <SquarePen size={14} />
+          </button>
+        </div>
+      </div>
+
+      {/* Primary Navigation */}
+      <div className="px-2 space-y-0.5">
+        <button
+          onClick={() => setRoute({ page: 'home' })}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+            route.page === 'home'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <Home size={15} />
+          <span>{t('home')}</span>
+        </button>
+
+        <button
+          onClick={() => setSearchOpen(true)}
+          className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5">
+            <Search size={15} />
+            <span>{t('search')}</span>
+          </span>
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
+            Ctrl K
+          </kbd>
+        </button>
+
+        <button
+          onClick={() => setRoute({ page: 'inbox' })}
+          className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+            route.page === 'inbox'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <span className="flex items-center gap-2.5">
+            <Inbox size={15} />
+            <span>{t('inbox')}</span>
+          </span>
+          {unreadCount > 0 && (
+            <span
+              className="text-[11px] font-semibold px-1.5 py-0.2 rounded-full text-white"
+              style={{ background: 'var(--accent)' }}
+            >
+              {unreadCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => {
+            setRoute({ page: 'investigation' });
+            onNavigateMobile?.();
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+            route.page === 'investigation'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <FolderLock size={15} />
+          <span>Investigação & OSINT</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setRoute({ page: 'tutorial' });
+            onNavigateMobile?.();
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+            route.page === 'tutorial'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          <BookOpen size={15} />
+          <span>{t('tutorial')}</span>
+        </button>
+
+        <div className="grid grid-cols-4 gap-1 pt-1">
+          <button
+            onClick={openOrCreateDailyNote}
+            title="Nota Diária de Hoje (Obsidian)"
+            className="flex flex-col items-center gap-0.5 py-1.5 rounded-md text-[10.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <CalendarCheck size={14} />
+            <span>{t('today')}</span>
+          </button>
+          <button
+            onClick={() => setRoute({ page: 'graph' })}
+            title="Grafo de Conhecimento"
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-md text-[10.5px] cursor-pointer ${
+              route.page === 'graph'
+                ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Network size={14} />
+            <span>{t('graph')}</span>
+          </button>
+          <button
+            onClick={() => setRoute({ page: 'reports' })}
+            title="Gráficos & Relatórios"
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-md text-[10.5px] cursor-pointer ${
+              route.page === 'reports'
+                ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <BarChart3 size={14} />
+            <span>{t('charts')}</span>
+          </button>
+          <button
+            onClick={() => setRoute({ page: 'templates' })}
+            title="Space Templates"
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-md text-[10.5px] cursor-pointer ${
+              route.page === 'templates'
+                ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <LayoutTemplate size={14} />
+            <span>{t('templates')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Workspace / Personal Segmented Switch */}
+      <div className="px-2.5 mt-3 mb-2 flex items-center justify-between gap-1">
+        <div
+          className="inline-flex p-0.5 rounded-md border text-[12px]"
+          style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+        >
+          <button
+            onClick={() => setTab('workspace')}
+            className={`px-2.5 py-1 rounded-[5px] transition-colors cursor-pointer ${
+              tab === 'workspace'
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t('workspace')}
+          </button>
+          <button
+            onClick={() => setTab('personal')}
+            className={`px-2.5 py-1 rounded-[5px] transition-colors cursor-pointer ${
+              tab === 'personal'
+                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t('personal')}
+          </button>
+        </div>
+
+        <div className="flex items-center gap-0.5">
+          {tab === 'workspace' && (
+            <button
+              onClick={() => setCreatingSpace((v) => !v)}
+              title="Novo Space"
+              className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <Plus size={14} />
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setShowFilter((v) => !v);
+              setSidebarFilter('');
+            }}
+            title="Filtrar itens"
+            className={`p-1 rounded hover:bg-[var(--bg-hover)] cursor-pointer ${
+              showFilter ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Search size={13} />
+          </button>
+        </div>
+      </div>
+
+      {showFilter && (
+        <div className="px-2.5 mb-2">
+          <input
+            type="text"
+            value={sidebarFilter}
+            onChange={(e) => setSidebarFilter(e.target.value)}
+            placeholder="Filtrar barra lateral..."
+            autoFocus
+            className="w-full px-2.5 py-1 text-[12px] rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+        </div>
+      )}
+
+      {creatingSpace && tab === 'workspace' && (
+        <form onSubmit={handleCreateSpace} className="px-2.5 mb-2 flex gap-1">
+          <input
+            type="text"
+            value={newSpaceName}
+            onChange={(e) => setNewSpaceName(e.target.value)}
+            placeholder="Nome do Space..."
+            autoFocus
+            className="flex-1 min-w-0 px-2 py-1 text-[12px] rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          />
+          <button
+            type="submit"
+            className="px-2 py-1 text-[12px] rounded-md text-white font-medium cursor-pointer"
+            style={{ background: 'var(--accent)' }}
+          >
+            Criar
+          </button>
+        </form>
+      )}
+
+      {/* Tree Content (Draggable!) */}
+      <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+        {tab === 'workspace' ? (
+          (() => {
+            const renderSpaceNode = (space: Space, depth: number): React.ReactNode => {
+              const childSpaces = state.spaces.filter((s) => (s.parentSpaceId ?? null) === space.id);
+              const spaceDocs = state.documents.filter(
+                (d) =>
+                  !d.deletedAt &&
+                  d.spaceId === space.id &&
+                  (!query || d.title.toLowerCase().includes(query))
+              );
+              const spaceDbs = state.databases.filter(
+                (db) => db.spaceId === space.id && (!query || db.name.toLowerCase().includes(query))
+              );
+              const spaceViews = state.views.filter(
+                (v) => v.spaceId === space.id && (!query || v.name.toLowerCase().includes(query))
+              );
+              const spaceWbs = state.whiteboards.filter(
+                (w) => w.spaceId === space.id && (!query || w.name.toLowerCase().includes(query))
+              );
+              const renderedChildSpaces = childSpaces
+                .map((cs) => renderSpaceNode(cs, depth + 1))
+                .filter(Boolean);
+
+              if (
+                query &&
+                spaceDocs.length === 0 &&
+                spaceDbs.length === 0 &&
+                spaceViews.length === 0 &&
+                spaceWbs.length === 0 &&
+                renderedChildSpaces.length === 0 &&
+                !space.name.toLowerCase().includes(query)
+              ) {
+                return null;
+              }
+
+              const isExpanded = query ? true : !!expandedSpaces[space.id];
+              const isSpaceDrop = dropTarget === `space:${space.id}`;
+
+              return (
+              <div
+                key={space.id}
+                className={`space-y-0.5 rounded-lg transition-colors ${
+                  isSpaceDrop ? 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
+                }`}
+                onDragOver={(e) => {
+                  if (dragPayload) {
+                    e.preventDefault();
+                    setDropTarget(`space:${space.id}`);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dropTarget === `space:${space.id}`) setDropTarget(null);
+                }}
+                onDrop={(e) => handleDropOnSpace(e, space.id)}
+              >
+                <div
+                  draggable={!(renaming?.kind === 'space' && renaming.id === space.id)}
+                  onContextMenu={(e) => openContext(e, 'space', space.id, true)}
+                  onDragStart={() => setDragPayload({ kind: 'space', id: space.id })}
+                  onDragEnd={() => {
+                    setDragPayload(null);
+                    setDropTarget(null);
+                  }}
+                  className={`group flex items-center gap-1 px-1.5 py-1.5 rounded-md font-medium transition-colors ${
+                    route.page === 'space' && route.id === space.id
+                      ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+                      : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {renaming?.kind === 'space' && renaming.id === space.id ? (
+                    <input
+                      type="text"
+                      value={renaming.value}
+                      autoFocus
+                      onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commitRename();
+                        if (e.key === 'Escape') setRenaming(null);
+                      }}
+                      className="flex-1 min-w-0 px-1.5 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
+                    />
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSpace(space.id);
+                        }}
+                        title={isExpanded ? 'Recolher espaço' : 'Expandir espaço'}
+                        className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer shrink-0"
+                      >
+                        {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const targetView = space.defaultViewId
+                            ? state.views.find((v) => v.id === space.defaultViewId)
+                            : null;
+                          if (targetView) {
+                            setRoute({ page: 'view', id: targetView.id });
+                          } else {
+                            setRoute({ page: 'space', id: space.id, parentDocId: null });
+                          }
+                          onNavigateMobile?.();
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                      >
+                        <span className="text-[14px] leading-none">{space.icon}</span>
+                        <span className="truncate">{space.name}</span>
+                      </button>
+                      <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0">
+                        {t('badgeSpace')}
+                      </span>
+                      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                        <button
+                          onClick={(e) => openContext(e, 'space', space.id)}
+                          title="Opções do Space (ou botão direito)"
+                          className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          <MoreHorizontal size={13} />
+                        </button>
+                        <button
+                          onClick={(e) => openAddPopover(e, space.id, null)}
+                          title="Novo item neste Space"
+                          className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {isExpanded && (
+                  <div className="pl-3 space-y-0.5">
+                    {/* Nested Sub-spaces */}
+                    {renderedChildSpaces}
+
+                    {/* Nested Documents */}
+                    {renderDocTree(spaceDocs, null, 0)}
+
+                    {/* Whiteboards */}
+                    {spaceWbs.map((wb) => {
+                      const active = route.page === 'whiteboard' && route.id === wb.id;
+                      const isRenamingThis = renaming?.kind === 'whiteboard' && renaming.id === wb.id;
+                      return (
+                        <div
+                          key={wb.id}
+                          draggable={!isRenamingThis}
+                          onContextMenu={(e) => openContext(e, 'whiteboard', wb.id, true)}
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            setDragPayload({ kind: 'whiteboard', id: wb.id });
+                          }}
+                          onDragEnd={() => {
+                            setDragPayload(null);
+                            setDropTarget(null);
+                          }}
+                          className={`group flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                            active
+                              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {isRenamingThis ? (
+                            <input
+                              type="text"
+                              value={renaming.value}
+                              autoFocus
+                              onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                              onBlur={commitRename}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitRename();
+                                if (e.key === 'Escape') setRenaming(null);
+                              }}
+                              className="flex-1 min-w-0 px-1 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
+                            />
+                          ) : (
+                            <button
+                              onClick={(e) => {
+                                if (e.shiftKey) openInSplit({ page: 'whiteboard', id: wb.id });
+                                else setRoute({ page: 'whiteboard', id: wb.id });
+                              }}
+                              className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                            >
+                              <Palette size={13} className="text-amber-500 shrink-0" />
+                              <span className="truncate">{wb.name}</span>
+                            </button>
+                          )}
+                          {!isRenamingThis && (
+                            <>
+                              <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 shrink-0">
+                                {t('badgeCanvas')}
+                              </span>
+                              <button
+                                onClick={(e) => openContext(e, 'whiteboard', wb.id)}
+                                className="hidden group-hover:block p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                              >
+                                <MoreHorizontal size={13} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* Databases */}
+                    {spaceDbs.map((db) => {
+                      const dbOpen = !!expandedDbs[db.id];
+                      const isRenamingDb = renaming?.kind === 'database' && renaming.id === db.id;
+                      return (
+                        <div key={db.id} className="space-y-0.5">
+                          <div
+                            onContextMenu={(e) => openContext(e, 'database', db.id, true)}
+                            className="group flex items-center"
+                          >
+                            <button
+                              onClick={() => toggleDb(db.id)}
+                              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {dbOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                            </button>
+                            {isRenamingDb ? (
+                              <input
+                                type="text"
+                                value={renaming.value}
+                                autoFocus
+                                onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                                onBlur={commitRename}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') commitRename();
+                                  if (e.key === 'Escape') setRenaming(null);
+                                }}
+                                className="flex-1 min-w-0 px-1 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
+                              />
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => {
+                                    setExpandedDbs((p) => ({ ...p, [db.id]: true }));
+                                    setRoute({ page: 'database', id: db.id, tab: 'fields' });
+                                  }}
+                                  className={`flex-1 min-w-0 flex items-center gap-1.5 px-1.5 py-1 rounded-md transition-colors cursor-pointer ${
+                                    route.page === 'database' && route.id === db.id
+                                      ? 'text-[var(--text-primary)] font-medium'
+                                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                                  }`}
+                                >
+                                  <DbIcon size={13} style={{ color: db.color }} className="shrink-0" />
+                                  <span className="truncate">{db.name}</span>
+                                </button>
+                                <span
+                                  className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded shrink-0"
+                                  style={{ background: `${db.color}20`, color: db.color }}
+                                >
+                                  {t('badgeDb')}
+                                </span>
+                                <button
+                                  onClick={(e) => openContext(e, 'database', db.id)}
+                                  className="hidden group-hover:block p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                                >
+                                  <MoreHorizontal size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          {dbOpen && (
+                            <div className="pl-5 space-y-0.5">
+                              {(
+                                [
+                                  { id: 'fields', label: t('tabFields'), icon: <SlidersHorizontal size={12} /> },
+                                  { id: 'relations', label: t('tabRelations'), icon: <GitBranch size={12} /> },
+                                  { id: 'automations', label: t('tabAutomations'), icon: <Zap size={12} /> },
+                                  { id: 'buttons', label: t('tabButtons'), icon: <MousePointerClick size={12} /> },
+                                ] as const
+                              ).map((sub) => {
+                                const active =
+                                  route.page === 'database' &&
+                                  route.id === db.id &&
+                                  route.tab === sub.id;
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    onClick={() => setRoute({ page: 'database', id: db.id, tab: sub.id })}
+                                    className={`w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] cursor-pointer ${
+                                      active
+                                        ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                                    }`}
+                                  >
+                                    {sub.icon}
+                                    <span>{sub.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* New Database inline trigger */}
+                    {creatingDbForSpace === space.id ? (
+                      <form onSubmit={(e) => handleCreateDb(e, space.id)} className="flex gap-1 px-1 py-1">
+                        <input
+                          type="text"
+                          value={newDbName}
+                          onChange={(e) => setNewDbName(e.target.value)}
+                          placeholder="Nome do Database..."
+                          autoFocus
+                          onKeyDown={(e) => e.key === 'Escape' && setCreatingDbForSpace(null)}
+                          className="flex-1 min-w-0 px-2 py-1 text-[12px] rounded border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        />
+                        <button
+                          type="submit"
+                          className="px-2 py-1 text-[11px] rounded text-white cursor-pointer"
+                          style={{ background: 'var(--accent)' }}
+                        >
+                          OK
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setCreatingDbForSpace(space.id);
+                          setNewDbName('');
+                        }}
+                        className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <DbIcon size={12} />
+                        <span>{t('newDatabase')}</span>
+                      </button>
+                    )}
+
+                    {spaceViews.length > 0 && (
+                      <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                    )}
+
+                    {/* Views (draggable between spaces + context menu) */}
+                    {spaceViews.map((view) => {
+                      const active = route.page === 'view' && route.id === view.id;
+                      const isRenamingThis = renaming?.kind === 'view' && renaming.id === view.id;
+                      return (
+                        <div
+                          key={view.id}
+                          draggable={!isRenamingThis}
+                          onContextMenu={(e) => openContext(e, 'view', view.id, true)}
+                          onDragStart={(e) => {
+                            e.stopPropagation();
+                            setDragPayload({ kind: 'view', id: view.id });
+                          }}
+                          onDragEnd={() => {
+                            setDragPayload(null);
+                            setDropTarget(null);
+                          }}
+                          className={`group flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
+                            active
+                              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {isRenamingThis ? (
+                            <input
+                              type="text"
+                              value={renaming.value}
+                              autoFocus
+                              onChange={(e) => setRenaming({ ...renaming, value: e.target.value })}
+                              onBlur={commitRename}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') commitRename();
+                                if (e.key === 'Escape') setRenaming(null);
+                              }}
+                              className="flex-1 min-w-0 px-1 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
+                            />
+                          ) : (
+                            <button
+                              onClick={(e) => {
+                                if (e.shiftKey) openInSplit({ page: 'view', id: view.id });
+                                else setRoute({ page: 'view', id: view.id });
+                              }}
+                              className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+                            >
+                              {viewIcon(view.type)}
+                              <span className="truncate">{view.name}</span>
+                            </button>
+                          )}
+                          {!isRenamingThis && (
+                            <>
+                              <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0">
+                                {viewBadgeLabel(view.type)}
+                              </span>
+                              <button
+                                onClick={(e) => openContext(e, 'view', view.id)}
+                                className="hidden group-hover:block p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-secondary)] cursor-pointer"
+                              >
+                                <MoreHorizontal size={13} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+
+                    {/* + New item button */}
+                    <button
+                      onClick={(e) => openAddPopover(e, space.id, null)}
+                      className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Plus size={12} />
+                      <span>{t('newItem')}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+            };
+            return state.spaces
+              .filter((s) => !s.parentSpaceId)
+              .map((space) => renderSpaceNode(space, 0));
+          })()
+        ) : (
+          /* Personal Tab */
+          <div className="space-y-4 pt-1">
+            <div>
+              <div className="flex items-center gap-1.5 px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)]">
+                <Star size={13} className="text-amber-500 fill-amber-500" />
+                <span>{t('favorites')}</span>
+              </div>
+              {state.favorites.length === 0 ? (
+                <p className="px-3 py-1 text-[11.5px] text-[var(--text-muted)]">
+                  {t('favoritesEmpty')}
+                </p>
+              ) : (
+                <div className="space-y-0.5 pl-2 mt-0.5">
+                  {state.favorites.map((fav) => {
+                    if (fav.kind === 'document') {
+                      const doc = state.documents.find((d) => d.id === fav.id && !d.deletedAt);
+                      if (!doc) return null;
+                      return (
+                        <button
+                          key={`doc-${doc.id}`}
+                          onClick={() => setRoute({ page: 'document', id: doc.id })}
+                          className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <span>{doc.icon || '📄'}</span>
+                          <span className="truncate">{doc.title}</span>
+                        </button>
+                      );
+                    }
+                    if (fav.kind === 'view') {
+                      const view = state.views.find((v) => v.id === fav.id);
+                      if (!view) return null;
+                      return (
+                        <button
+                          key={`view-${view.id}`}
+                          onClick={() => setRoute({ page: 'view', id: view.id })}
+                          className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          {viewIcon(view.type)}
+                          <span className="truncate">{view.name}</span>
+                        </button>
+                      );
+                    }
+                    if (fav.kind === 'whiteboard') {
+                      const wb = state.whiteboards.find((w) => w.id === fav.id);
+                      if (!wb) return null;
+                      return (
+                        <button
+                          key={`wb-${wb.id}`}
+                          onClick={() => setRoute({ page: 'whiteboard', id: wb.id })}
+                          className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <Palette size={13} className="text-amber-500" />
+                          <span className="truncate">{wb.name}</span>
+                        </button>
+                      );
+                    }
+                    if (fav.kind === 'entity') {
+                      const ent = state.entities.find((e) => e.id === fav.id && !e.deletedAt);
+                      if (!ent) return null;
+                      return (
+                        <button
+                          key={`ent-${ent.id}`}
+                          onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                          className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <FileText size={13} />
+                          <span className="truncate">{ent.name}</span>
+                        </button>
+                      );
+                    }
+                    return null;
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div
+              onDragOver={(e) => {
+                if (dragPayload?.kind === 'document') {
+                  e.preventDefault();
+                  setDropTarget('private');
+                }
+              }}
+              onDragLeave={() => {
+                if (dropTarget === 'private') setDropTarget(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDropTarget(null);
+                if (dragPayload?.kind === 'document') {
+                  moveDocument(dragPayload.id, null, null);
+                }
+                setDragPayload(null);
+              }}
+              className={`rounded-lg transition-colors ${
+                dropTarget === 'private' ? 'ring-1 ring-[var(--accent)] bg-[var(--accent-soft)]/50' : ''
+              }`}
+            >
+              <div className="flex items-center gap-1.5 px-2 py-1 text-[12px] font-medium text-[var(--text-secondary)]">
+                <Lock size={13} />
+                <span>{t('privateNotes')}</span>
+              </div>
+              <div className="space-y-0.5 pl-1 mt-0.5">
+                {renderDocTree(
+                  state.documents.filter(
+                    (d) =>
+                      !d.deletedAt &&
+                      d.isPrivate &&
+                      (!query || d.title.toLowerCase().includes(query))
+                  ),
+                  null,
+                  0
+                )}
+                <button
+                  onClick={() => createDocument(null, 'New document')}
+                  className="w-full flex items-center gap-2 px-2 py-1 rounded-md text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <Plus size={12} />
+                  <span>New item</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Cloud Sync & Account Pill (PC <-> Mobile) */}
+      <div className="px-2.5 pt-2 pb-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+        {user ? (
+          <button
+            type="button"
+            onClick={() => syncNow()}
+            title="Sincronização automática PC ↔ Celular (clique para sincronizar agora)"
+            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[11.5px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+            style={{ background: 'var(--bg-subtle)' }}
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              {syncStatus === 'syncing' ? (
+                <Loader2 size={13} className="animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
+              ) : syncStatus === 'synced' ? (
+                <Cloud size={13} className="text-emerald-500 shrink-0" />
+              ) : (
+                <CloudOff size={13} className="text-amber-500 shrink-0" />
+              )}
+              <span className="truncate font-medium text-[var(--text-primary)]">{user.name}</span>
+            </span>
+            <span className="text-[10.5px] text-[var(--text-muted)] shrink-0">
+              {syncStatus === 'syncing'
+                ? 'Sync...'
+                : syncStatus === 'synced'
+                  ? `v${syncVersion}`
+                  : 'Offline'}
+            </span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => openAuthModal('login')}
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium text-white cursor-pointer transition-opacity hover:opacity-90"
+            style={{ background: 'var(--accent)' }}
+          >
+            <LogIn size={13} />
+            <span>Entrar e Sincronizar</span>
+          </button>
+        )}
+      </div>
+
+      {/* Ultra-Clean Fibery-Style Footer (Import/Export/Reset moved to Configurações!) */}
+      <div
+        className="px-2.5 py-2 border-t flex items-center justify-between gap-1"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <button
+          onClick={() => {
+            setRoute({ page: 'settings' });
+            onNavigateMobile?.();
+          }}
+          className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-[12px] cursor-pointer transition-colors ${
+            route.page === 'settings'
+              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+          }`}
+          title="Configurações, Backup e Vault Obsidian"
+        >
+          <Settings size={14} />
+          <span>{t('settings')}</span>
+        </button>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={toggleTheme}
+            title={state.theme === 'dark' ? 'Mudar para Claro' : 'Mudar para Escuro'}
+            className="p-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            {state.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
+          <button
+            onClick={() => setRoute({ page: 'trash' })}
+            title="Lixeira (Trash)"
+            className={`relative p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+              route.page === 'trash' ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <Trash2 size={14} />
+            {trashCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 rounded-full text-[9px] flex items-center justify-center text-white bg-[var(--accent)]">
+                {trashCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Fibery Fixed-Position "+" Add Popover with View Submenu (Screenshot 1) */}
+      {addMenu && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            top: addMenu.top,
+            left: addMenu.left,
+            background: 'var(--toolbar-bg)',
+            borderColor: 'var(--toolbar-border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+          className="fixed z-50 w-48 p-1.5 rounded-xl border text-[13px] space-y-0.5"
+        >
+          {addMenu.spaceId && !addMenu.parentDocId && (
+            <button
+              onClick={async () => {
+                const parentId = addMenu.spaceId!;
+                const parentSp = state.spaces.find((s) => s.id === parentId);
+                setAddMenu(null);
+                const name = await showPrompt({
+                  title: 'Novo Sub-espaço',
+                  message: parentSp ? `Será criado dentro de "${parentSp.name}".` : undefined,
+                  placeholder: 'Ex: PRF, PF, Matérias, Edital...',
+                  confirmLabel: 'Criar',
+                });
+                if (name?.trim()) {
+                  const sp = createSpace(name.trim(), '📁', parentSp?.color ?? '#C86D20', parentId);
+                  setExpandedSpaces((prev) => ({ ...prev, [parentId]: true, [sp.id]: true }));
+                  setRoute({ page: 'space', id: sp.id, parentDocId: null });
+                }
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer font-medium"
+            >
+              <FolderPlus size={14} style={{ color: 'var(--accent)' }} />
+              <span>Novo Sub-espaço</span>
+            </button>
+          )}
+
+          {addMenu.spaceId && (
+            <div
+              className="relative"
+              onMouseEnter={() => setViewSubmenuOpen(true)}
+              onMouseLeave={() => setViewSubmenuOpen(false)}
+            >
+              <button
+                onClick={() => setViewSubmenuOpen((v) => !v)}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <LayoutGrid size={14} className="text-[var(--text-secondary)]" />
+                  <span>{t('menuView')}</span>
+                </span>
+                <ChevronRight size={13} className="text-[var(--text-muted)]" />
+              </button>
+
+              {viewSubmenuOpen && (
+                <div
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                  className="absolute left-full top-0 ml-1 w-44 p-1.5 rounded-xl border space-y-0.5"
+                >
+                  {(
+                    [
+                      ['table', t('viewTable')],
+                      ['board', t('viewBoard')],
+                      ['gallery', t('viewGallery')],
+                      ['list', t('viewList')],
+                      ['timeline', t('viewTimeline')],
+                      ['calendar', t('viewCalendar')],
+                      ['feed', t('viewFeed')],
+                      ['form', t('viewForm')],
+                    ] as const
+                  ).map(([typeKey, label]) => (
+                    <button
+                      key={typeKey}
+                      onClick={() => handleCreateView(addMenu.spaceId!, typeKey)}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      {viewIcon(typeKey)}
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => {
+                      setRoute({ page: 'reports' });
+                      setAddMenu(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <BarChart3 size={13} />
+                    <span>{t('viewReport')}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            onClick={() => {
+              createDocument(addMenu.spaceId, t('newDocument'), '📄', addMenu.parentDocId);
+              if (addMenu.parentDocId) {
+                setExpandedDocs((p) => ({ ...p, [addMenu.parentDocId!]: true }));
+              }
+              setAddMenu(null);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <FileText size={14} className="text-[var(--text-secondary)]" />
+            <span>{t('menuDocument')}</span>
+          </button>
+
+          {addMenu.spaceId && (
+            <button
+              onClick={async () => {
+                const spaceId = addMenu.spaceId!;
+                setAddMenu(null);
+                const name = await showPrompt({
+                  title: t('newDatabase'),
+                  message: 'Crie um banco de dados estruturado neste Space.',
+                  placeholder: 'Ex: Notas, Tarefas, Projetos...',
+                  defaultValue: 'Itens',
+                  confirmLabel: t('create'),
+                });
+                if (name?.trim()) {
+                  const db = createDatabase(spaceId, name.trim());
+                  setExpandedDbs((p) => ({ ...p, [db.id]: true }));
+                }
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <DbIcon size={14} className="text-indigo-500" />
+              <span>{t('menuDatabase')}</span>
+            </button>
+          )}
+
+          {addMenu.spaceId && (
+            <button
+              onClick={() => {
+                createWhiteboard(addMenu.spaceId!, t('newWhiteboard'));
+                setAddMenu(null);
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Palette size={14} className="text-[var(--text-secondary)]" />
+              <span>{t('menuWhiteboard')}</span>
+            </button>
+          )}
+
+          <button
+            onClick={async () => {
+              const spId = addMenu.spaceId;
+              const parentId = addMenu.parentDocId;
+              setAddMenu(null);
+              const url = await showPrompt({
+                title: t('menuEmbed'),
+                message: 'Cole a URL do site ou ferramenta que deseja embutir:',
+                placeholder: 'https://...',
+                defaultValue: 'https://',
+                confirmLabel: 'Incorporar',
+              });
+              if (url && url !== 'https://') {
+                const doc = createDocument(spId, 'Embed', '🌐', parentId);
+                updateDocument(doc.id, {
+                  content: `<div data-embed="true" data-src="${url}" data-provider="Embed" data-height="420" class="zurea-embed"><div class="zurea-embed-header">Embed — ${url}</div><iframe src="${url}" style="width:100%;height:420px;border:0;border-radius:0 0 10px 10px;" allowfullscreen="true" loading="lazy"></iframe></div>`,
+                });
+              }
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <Globe size={14} className="text-[var(--text-secondary)]" />
+            <span>{t('menuEmbed')}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Fibery Fixed-Position "..." & Right-Click Context Menu (Space, Database, Document, View, Whiteboard) */}
+      {contextMenu && (() => {
+        if (contextMenu.kind === 'space') {
+          const sp = state.spaces.find((s) => s.id === contextMenu.id);
+          if (!sp) return null;
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                top: contextMenu.top,
+                left: contextMenu.left,
+                background: 'var(--toolbar-bg)',
+                borderColor: 'var(--toolbar-border)',
+                boxShadow: 'var(--shadow-float)',
+              }}
+              className="fixed z-50 w-52 p-1.5 rounded-xl border text-[13px] space-y-0.5"
+            >
+              <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Space: {sp.name}
+              </div>
+              <button
+                onClick={() => {
+                  createDocument(sp.id, 'New document');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <FileText size={14} /> <span>Novo Documento</span>
+              </button>
+              <button
+                onClick={async () => {
+                  const spId = sp.id;
+                  setContextMenu(null);
+                  const name = await showPrompt({
+                    title: 'Novo Database',
+                    placeholder: 'Ex: Tarefas, Projetos, Clientes...',
+                    defaultValue: 'Items',
+                    confirmLabel: 'Criar',
+                  });
+                  if (name?.trim()) createDatabase(spId, name.trim());
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <DbIcon size={14} className="text-indigo-500" /> <span>Novo Database</span>
+              </button>
+              <button
+                onClick={() => {
+                  handleCreateView(sp.id, 'board');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Kanban size={14} /> <span>Novo Kanban Board</span>
+              </button>
+              <button
+                onClick={() => {
+                  createWhiteboard(sp.id, 'New Whiteboard');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Palette size={14} className="text-amber-500" /> <span>Novo Whiteboard</span>
+              </button>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+              <button
+                onClick={() => {
+                  setRenaming({ kind: 'space', id: sp.id, value: sp.name });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Pencil size={14} /> <span>Renomear Space</span>
+              </button>
+              <button
+                onClick={async () => {
+                  const spId = sp.id;
+                  const spName = sp.name;
+                  setContextMenu(null);
+                  const ok = await showConfirm({
+                    title: 'Excluir Space',
+                    message: `Excluir o Space "${spName}" e todo o seu conteúdo?`,
+                    confirmLabel: 'Excluir',
+                    danger: true,
+                  });
+                  if (ok) deleteSpace(spId);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-500/10 cursor-pointer"
+              >
+                <Trash2 size={14} /> <span>Excluir Space</span>
+              </button>
+            </div>
+          );
+        }
+
+        if (contextMenu.kind === 'database') {
+          const db = state.databases.find((d) => d.id === contextMenu.id);
+          if (!db) return null;
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                top: contextMenu.top,
+                left: contextMenu.left,
+                background: 'var(--toolbar-bg)',
+                borderColor: 'var(--toolbar-border)',
+                boxShadow: 'var(--shadow-float)',
+              }}
+              className="fixed z-50 w-52 p-1.5 rounded-xl border text-[13px] space-y-0.5"
+            >
+              <div className="px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Database: {db.name}
+              </div>
+              <button
+                onClick={() => {
+                  setRoute({ page: 'database', id: db.id, tab: 'fields' });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <SlidersHorizontal size={14} /> <span>Fields & Fórmulas</span>
+              </button>
+              <button
+                onClick={() => {
+                  setRoute({ page: 'database', id: db.id, tab: 'relations' });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <GitBranch size={14} /> <span>Relations</span>
+              </button>
+              <button
+                onClick={() => {
+                  setRoute({ page: 'database', id: db.id, tab: 'automations' });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Zap size={14} /> <span>Automations</span>
+              </button>
+              <button
+                onClick={() => {
+                  setRoute({ page: 'database', id: db.id, tab: 'buttons' });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <MousePointerClick size={14} /> <span>Action Buttons</span>
+              </button>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+              <button
+                onClick={() => {
+                  createView(db.spaceId, db.id, `${db.name} Table`, 'table');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Table2 size={14} /> <span>Criar Table View</span>
+              </button>
+              <button
+                onClick={() => {
+                  const sf = db.fields.find((f) => f.type === 'select');
+                  createView(db.spaceId, db.id, `${db.name} Board`, 'board', sf?.id);
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Kanban size={14} /> <span>Criar Kanban Board</span>
+              </button>
+              <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+              <button
+                onClick={() => {
+                  setRenaming({ kind: 'database', id: db.id, value: db.name });
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Pencil size={14} /> <span>Renomear Database</span>
+              </button>
+              <button
+                onClick={async () => {
+                  const dbId = db.id;
+                  const dbName = db.name;
+                  setContextMenu(null);
+                  const ok = await showConfirm({
+                    title: 'Excluir Database',
+                    message: `Excluir o database "${dbName}" e todos os seus registros?`,
+                    confirmLabel: 'Excluir',
+                    danger: true,
+                  });
+                  if (ok) deleteDatabase(dbId);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-500/10 cursor-pointer"
+              >
+                <Trash2 size={14} /> <span>Excluir Database</span>
+              </button>
+            </div>
+          );
+        }
+
+        const itemKind = contextMenu.kind;
+        const isFav = isFavorite({ kind: itemKind, id: contextMenu.id });
+        const doc =
+          contextMenu.kind === 'document'
+            ? state.documents.find((d) => d.id === contextMenu.id)
+            : null;
+        const view =
+          contextMenu.kind === 'view' ? state.views.find((v) => v.id === contextMenu.id) : null;
+        const wb =
+          contextMenu.kind === 'whiteboard'
+            ? state.whiteboards.find((w) => w.id === contextMenu.id)
+            : null;
+        const title = doc?.title || view?.name || wb?.name || 'Item';
+
+        return (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              top: contextMenu.top,
+              left: contextMenu.left,
+              background: 'var(--toolbar-bg)',
+              borderColor: 'var(--toolbar-border)',
+              boxShadow: 'var(--shadow-float)',
+            }}
+            className="fixed z-50 w-52 p-1.5 rounded-xl border text-[13px] space-y-0.5"
+          >
+            <button
+              onClick={() => {
+                toggleFavorite({ kind: itemKind, id: contextMenu.id });
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Star size={14} className={isFav ? 'text-amber-500 fill-amber-500' : 'text-[var(--text-secondary)]'} />
+              <span>{isFav ? t('removeFromFavorites') : t('addToFavorites')}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                navigator.clipboard?.writeText(`[[${title}]]`);
+                showToast(`Link [[${title}]] copiado!`);
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Link2 size={14} className="text-[var(--text-secondary)]" />
+              <span>{t('copyLink')}</span>
+            </button>
+
+            {doc && !doc.isPrivate && (
+              <button
+                onClick={() => {
+                  copyDocumentToPrivate(doc.id);
+                  showToast('Copiado para Privado!');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <UserPlus size={14} className="text-[var(--text-secondary)]" />
+                <span>{t('copyToPrivate')}</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+            <button
+              onClick={() => {
+                if (contextMenu.kind === 'document') openInSplit({ page: 'document', id: contextMenu.id });
+                else if (contextMenu.kind === 'view') openInSplit({ page: 'view', id: contextMenu.id });
+                else openInSplit({ page: 'whiteboard', id: contextMenu.id });
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Columns2 size={14} className="text-[var(--text-secondary)]" />
+              <span>{t('openInNewPanel')}</span>
+            </button>
+
+            <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+            <button
+              onClick={() => {
+                setRenaming({ kind: contextMenu.kind, id: contextMenu.id, value: title });
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Pencil size={14} className="text-[var(--text-secondary)]" />
+              <span>{t('rename')}</span>
+            </button>
+
+            <button
+              onClick={() => {
+                if (contextMenu.kind === 'document') duplicateDocument(contextMenu.id);
+                else if (contextMenu.kind === 'view') duplicateView(contextMenu.id);
+                else duplicateWhiteboard(contextMenu.id);
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <Copy size={14} className="text-[var(--text-secondary)]" />
+              <span>{t('duplicate')}</span>
+            </button>
+
+            {doc && (
+              <button
+                onClick={() => {
+                  navigator.clipboard?.writeText(htmlToMarkdown(doc.title || 'Untitled', doc.content));
+                  showToast('Markdown copiado!');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <FileCode2 size={14} className="text-[var(--text-secondary)]" />
+                <span>{t('copyAsMarkdown')}</span>
+              </button>
+            )}
+
+            <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+            <button
+              onClick={() => {
+                if (contextMenu.kind === 'document') deleteDocument(contextMenu.id);
+                else if (contextMenu.kind === 'view') deleteView(contextMenu.id);
+                else deleteWhiteboard(contextMenu.id);
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-red-500 hover:bg-red-500/10 cursor-pointer"
+            >
+              <Trash2 size={14} />
+              <span>
+                {contextMenu.kind === 'document'
+                  ? t('deleteDocument')
+                  : contextMenu.kind === 'view'
+                    ? t('deleteView')
+                    : t('deleteWhiteboard')}
+              </span>
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Mini Toast Notification */}
+      {toast && (
+        <div
+          className="fixed bottom-4 left-4 z-50 px-3 py-1.5 rounded-lg text-[12px] font-medium text-white shadow-lg"
+          style={{ background: 'var(--accent)' }}
+        >
+          {toast}
+        </div>
+      )}
+    </aside>
+  );
+};

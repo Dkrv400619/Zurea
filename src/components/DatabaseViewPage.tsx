@@ -1,0 +1,2254 @@
+import React, { useState, useMemo } from 'react';
+import {
+  Table2,
+  Kanban,
+  List,
+  Calendar as CalendarIcon,
+  GanttChart,
+  LayoutGrid,
+  Rss,
+  ClipboardList,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  Database as DbIcon,
+  ArrowUpDown,
+  ExternalLink,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
+  Columns2,
+  CheckCircle2,
+  Sigma,
+  Palette,
+  SlidersHorizontal,
+  ListFilter,
+  Zap,
+  Smile,
+  Image as ImageIcon,
+  X,
+} from 'lucide-react';
+import { useWorkspace } from '../store/WorkspaceContext';
+import { useDialog } from '../store/DialogContext';
+import { translate } from '../utils/i18n';
+import {
+  DEFAULT_FONT_SIZES,
+  DEFAULT_HIGHLIGHT_COLORS,
+  DEFAULT_TEXT_COLORS,
+  Entity,
+  FieldValue,
+  ViewType,
+} from '../types/workspace';
+import { evaluateFormula } from '../utils/formulas';
+import { sanitizeHtml } from '../core/security/sanitize';
+import { stripHtml } from '../utils/backlinks';
+import { formatRelativeDate } from '../utils/id';
+import {
+  CoverBanner,
+  CoverPickerPopover,
+  IconPickerPopover,
+  isCoverImageUrl,
+  PropertyTypeIcon,
+} from './NotionMediaPickers';
+import { ViewCustomizePanel } from './ViewCustomizePanel';
+import { EntityDetailPage } from './EntityDetailPage';
+
+export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean }> = ({
+  viewId,
+  isSecondary,
+}) => {
+  const {
+    state,
+    setRoute,
+    openInSplit,
+    createView,
+    updateView,
+    duplicateView,
+    deleteView,
+    createEntity,
+    updateEntity,
+    setEntityFieldValue,
+    deleteEntity,
+    importCsvIntoDatabase,
+    updateSettings,
+    isFavorite,
+    toggleFavorite,
+  } = useWorkspace();
+  const { showAlert, showConfirm, showPrompt } = useDialog();
+
+  const csvInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [timelineOffsetDays, setTimelineOffsetDays] = useState(-5);
+  const [rowStyleMenu, setRowStyleMenu] = useState<{
+    entityId: string;
+    top: number;
+    left: number;
+  } | null>(null);
+
+  const [filterText, setFilterText] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
+  const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
+  const [newMenuOpen, setNewMenuOpen] = useState(false);
+  const [showViewIconPicker, setShowViewIconPicker] = useState(false);
+  const [showViewCoverPicker, setShowViewCoverPicker] = useState(false);
+  const [peekEntityId, setPeekEntityId] = useState<string | null>(null);
+  const [newRowName, setNewRowName] = useState('');
+  const [addingInCol, setAddingInCol] = useState<string | null>(null);
+  const [colNewTitle, setColNewTitle] = useState('');
+  const [dragEntityId, setDragEntityId] = useState<string | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<string | null>(null);
+
+  // Calendar state
+  const [calCursor, setCalCursor] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
+
+  // Form view state
+  const [formName, setFormName] = useState('');
+  const [formValues, setFormValues] = useState<Record<string, FieldValue>>({});
+  const [formSubmitted, setFormSubmitted] = useState(false);
+
+  const view = state?.views.find((v) => v.id === viewId) ?? null;
+  const db = view && state ? state.databases.find((d) => d.id === view.databaseId) ?? null : null;
+
+  const entities = useMemo(() => {
+    if (!state || !db || !view) return [];
+    let list = state.entities.filter((e) => e.databaseId === db.id && !e.deletedAt);
+
+    // Search text filter
+    if (filterText.trim()) {
+      const q = filterText.trim().toLowerCase();
+      list = list.filter((e) => e.name.toLowerCase().includes(q));
+    }
+
+    // Property filter
+    if (view.filterFieldId) {
+      const op = view.filterOperator ?? 'equals';
+      const fv = (view.filterValue ?? '').toLowerCase();
+      const field = db.fields.find((f) => f.id === view.filterFieldId);
+      list = list.filter((e) => {
+        const raw = view.filterFieldId === '__name' ? e.name : e.values[view.filterFieldId!];
+        const isEmpty =
+          raw === null ||
+          raw === undefined ||
+          raw === '' ||
+          (Array.isArray(raw) && raw.length === 0);
+        if (op === 'is_empty') return isEmpty;
+        if (op === 'is_not_empty') return !isEmpty;
+        if (!fv) return true;
+        if (field?.type === 'select' || field?.type === 'multi-select') {
+          const vals = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
+          const match = vals.includes(view.filterValue ?? '');
+          return op === 'not_equals' ? !match : match;
+        }
+        const str = String(raw ?? '').toLowerCase();
+        if (op === 'equals') return str === fv;
+        if (op === 'not_equals') return str !== fv;
+        return str.includes(fv);
+      });
+    }
+
+    // Sorting
+    if (view.sortFieldId) {
+      const dir = view.sortDirection === 'desc' ? -1 : 1;
+      list = [...list].sort((a, b) => {
+        if (view.sortFieldId === '__name') {
+          return a.name.localeCompare(b.name) * dir;
+        }
+        if (view.sortFieldId === '__updatedAt') {
+          return a.updatedAt.localeCompare(b.updatedAt) * dir;
+        }
+        const va = a.values[view.sortFieldId!];
+        const vb = b.values[view.sortFieldId!];
+        if (typeof va === 'number' && typeof vb === 'number') {
+          return (va - vb) * dir;
+        }
+        return String(va ?? '').localeCompare(String(vb ?? '')) * dir;
+      });
+    } else if (view.type === 'feed') {
+      list = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    }
+    return list;
+  }, [state, db, filterText, view]);
+
+  // Calendar grid helper (always before early returns)
+  const calendarDays = useMemo(() => {
+    const first = new Date(calCursor.year, calCursor.month, 1);
+    const startDay = first.getDay();
+    const daysInMonth = new Date(calCursor.year, calCursor.month + 1, 0).getDate();
+    const cells: { dateStr: string | null; day: number | null }[] = [];
+    for (let i = 0; i < startDay; i++) cells.push({ dateStr: null, day: null });
+    for (let d = 1; d <= daysInMonth; d++) {
+      const mm = String(calCursor.month + 1).padStart(2, '0');
+      const dd = String(d).padStart(2, '0');
+      cells.push({ dateStr: `${calCursor.year}-${mm}-${dd}`, day: d });
+    }
+    return cells;
+  }, [calCursor]);
+
+  // Timeline / Gantt days window (28 days)
+  const timelineDays = useMemo(() => {
+    const base = new Date();
+    base.setHours(0, 0, 0, 0);
+    base.setDate(base.getDate() + timelineOffsetDays);
+    return Array.from({ length: 28 }, (_, i) => {
+      const d = new Date(base);
+      d.setDate(base.getDate() + i);
+      return {
+        dateStr: d.toISOString().slice(0, 10),
+        dayNum: d.getDate(),
+        weekday: d.toLocaleDateString('pt-BR', { weekday: 'narrow' }),
+        isWeekend: d.getDay() === 0 || d.getDay() === 6,
+        isToday: d.toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10),
+      };
+    });
+  }, [timelineOffsetDays]);
+
+  if (!state) return null;
+  if (!view) {
+    return (
+      <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
+        View não encontrada.
+      </div>
+    );
+  }
+  if (!db) {
+    return (
+      <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
+        O database vinculado a esta view foi removido.
+      </div>
+    );
+  }
+
+  const space = state.spaces.find((s) => s.id === view.spaceId);
+  const lang = state.settings?.language ?? 'pt';
+  const t = (k: Parameters<typeof translate>[1]) => translate(lang, k);
+  const fav = isFavorite({ kind: 'view', id: view.id });
+  const highlightPalette = state.settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
+  const textColorPalette = state.settings?.textColors ?? DEFAULT_TEXT_COLORS;
+  const fontSizePalette = state.settings?.fontSizes ?? DEFAULT_FONT_SIZES;
+  const tableFontSize = state.settings?.tableFontSize ?? '14px';
+
+  const hiddenFieldIds = view.hiddenFieldIds ?? [];
+  const visibleFields = db.fields.filter((f) => !hiddenFieldIds.includes(f.id));
+  const siblingViews = state.views.filter((v) => v.databaseId === db.id);
+  const openPagesIn = view.openPagesIn ?? 'side-peek';
+  const showPageIcon = view.showPageIcon ?? true;
+  const cardPreview = view.cardPreview ?? 'cover';
+  const cardSize = view.cardSize ?? 'medium';
+  const hasActiveFilter = Boolean(view.filterFieldId);
+  const hasActiveSort = Boolean(view.sortFieldId);
+
+  const openEntity = (entityId: string) => {
+    if (openPagesIn === 'side-peek' && !isSecondary) {
+      setPeekEntityId(entityId);
+    } else {
+      setRoute({ page: 'entity', id: entityId });
+    }
+  };
+
+  const selectFields = db.fields.filter((f) => f.type === 'select');
+  const dateFields = db.fields.filter((f) => f.type === 'date');
+  const groupField =
+    selectFields.find((f) => f.id === view.groupByFieldId) ?? selectFields[0] ?? null;
+  const dateField =
+    dateFields.find((f) => f.id === view.dateFieldId) ?? dateFields[0] ?? null;
+
+  const handleQuickAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRowName.trim()) return;
+    const defaults: Record<string, string> = {};
+    if (selectFields[0]?.options?.[0]) {
+      defaults[selectFields[0].id] = selectFields[0].options[0].id;
+    }
+    createEntity(db.id, newRowName.trim(), defaults);
+    setNewRowName('');
+  };
+
+  const handleCreateAndOpen = () => {
+    const defaults: Record<string, string> = {};
+    if (selectFields[0]?.options?.[0]) {
+      defaults[selectFields[0].id] = selectFields[0].options[0].id;
+    }
+    const created = createEntity(db.id, 'Sem título', defaults);
+    openEntity(created.id);
+  };
+
+  const handleColAdd = (e: React.FormEvent, optId: string | null) => {
+    e.preventDefault();
+    if (!colNewTitle.trim() || !groupField) return;
+    createEntity(db.id, colNewTitle.trim(), optId ? { [groupField.id]: optId } : {});
+    setColNewTitle('');
+    setAddingInCol(null);
+  };
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName.trim()) return;
+    createEntity(db.id, formName.trim(), formValues);
+    setFormName('');
+    setFormValues({});
+    setFormSubmitted(true);
+    window.setTimeout(() => setFormSubmitted(false), 3000);
+  };
+
+  const monthLabel = new Date(calCursor.year, calCursor.month, 1).toLocaleDateString('pt-BR', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const getViewTypeIcon = (type: ViewType, size = 14) => {
+    switch (type) {
+      case 'table':
+        return <Table2 size={size} />;
+      case 'board':
+        return <Kanban size={size} />;
+      case 'list':
+        return <List size={size} />;
+      case 'calendar':
+        return <CalendarIcon size={size} />;
+      case 'timeline':
+        return <GanttChart size={size} />;
+      case 'gallery':
+        return <LayoutGrid size={size} />;
+      case 'feed':
+        return <Rss size={size} />;
+      case 'form':
+        return <ClipboardList size={size} />;
+    }
+  };
+
+  const handleCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      if (typeof reader.result === 'string') {
+        const count = importCsvIntoDatabase(db.id, reader.result);
+        await showAlert({
+          title: count > 0 ? 'CSV importado com sucesso!' : 'Nenhum registro encontrado',
+          message:
+            count > 0
+              ? `${count} registros foram importados no database "${db.name}".`
+              : 'Verifique se o arquivo CSV contém cabeçalho e linhas de dados.',
+          variant: count > 0 ? 'success' : 'error',
+        });
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleDeleteCurrentView = async () => {
+    const ok = await showConfirm({
+      title: 'Excluir View',
+      message: `Deseja excluir a view "${view.name}"?`,
+      confirmLabel: 'Excluir',
+      danger: true,
+    });
+    if (ok) deleteView(view.id);
+  };
+
+  const renderCompactFieldBadge = (ent: Entity, f: (typeof db.fields)[number]) => {
+    if (f.type === 'formula') {
+      const res = evaluateFormula(f.formulaExpression, ent, db);
+      if (!res || res === '—') return null;
+      return (
+        <span
+          key={f.id}
+          className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+        >
+          {res}
+        </span>
+      );
+    }
+    const v = ent.values[f.id];
+    if (v === null || v === undefined || v === '') return null;
+    if (f.type === 'select' && typeof v === 'string') {
+      const opt = f.options?.find((o) => o.id === v);
+      if (!opt) return null;
+      return (
+        <span
+          key={f.id}
+          className="px-2 py-0.5 rounded-[5px] text-[11px] font-medium"
+          style={{ background: `${opt.color}22`, color: opt.color }}
+        >
+          {opt.label}
+        </span>
+      );
+    }
+    if (f.type === 'multi-select' && Array.isArray(v) && v.length > 0) {
+      return (
+        <React.Fragment key={f.id}>
+          {v.map((oid) => {
+            const opt = f.options?.find((o) => o.id === oid);
+            if (!opt) return null;
+            return (
+              <span
+                key={oid}
+                className="px-2 py-0.5 rounded-[5px] text-[11px] font-medium"
+                style={{ background: `${opt.color}22`, color: opt.color }}
+              >
+                {opt.label}
+              </span>
+            );
+          })}
+        </React.Fragment>
+      );
+    }
+    if (f.type === 'date' && typeof v === 'string') {
+      return (
+        <span
+          key={f.id}
+          className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
+        >
+          <CalendarIcon size={11} />
+          {v}
+        </span>
+      );
+    }
+    if (f.type === 'checkbox') {
+      return (
+        <span key={f.id} className="text-[11px] text-[var(--text-muted)]">
+          {Boolean(v) ? '☑' : '☐'} {f.name}
+        </span>
+      );
+    }
+    if (f.type === 'number' || f.type === 'text') {
+      return (
+        <span key={f.id} className="text-[11.5px] text-[var(--text-secondary)] truncate max-w-[140px]">
+          {String(v)}
+        </span>
+      );
+    }
+    return null;
+  };
+
+  return (
+    <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative">
+      {/* Hidden CSV Input */}
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        onChange={handleCsvFile}
+        className="hidden"
+      />
+
+      {/* Top Minimal Notion Breadcrumb Bar */}
+      <header
+        className="h-11 px-4 flex items-center justify-between gap-2 border-b shrink-0 text-[13px]"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
+          <span>{view.icon || space?.icon || '📁'}</span>
+          <span className="truncate font-medium text-[var(--text-primary)]">{db.name}</span>
+          <span className="text-[var(--text-muted)]">/</span>
+          <span className="truncate text-[var(--text-muted)]">{view.name}</span>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setRoute({ page: 'database', id: db.id, tab: 'fields' })}
+            className="hidden sm:inline-flex items-center gap-1 text-[11.5px] px-2 py-1 rounded-md cursor-pointer hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+            title="Configurar Fields, Relations, Automations & Buttons"
+          >
+            <DbIcon size={12} style={{ color: db.color }} />
+            <span>Schema</span>
+          </button>
+
+          {!isSecondary && (
+            <button
+              type="button"
+              onClick={() => openInSplit({ page: 'view', id: view.id })}
+              title="Abrir no painel lateral"
+              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <Columns2 size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleFavorite({ kind: 'view', id: view.id })}
+            title="Favoritar"
+            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setCustomizeOpen((v) => !v)}
+            title="Personalizar visualização"
+            className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+              customizeOpen ? 'bg-[var(--bg-active)] text-[var(--text-active)]' : 'text-[var(--text-secondary)]'
+            }`}
+          >
+            <SlidersHorizontal size={15} />
+          </button>
+        </div>
+      </header>
+
+      {/* Scrollable Notion View Body */}
+      <div className="flex-1 overflow-auto">
+        {/* Optional View Cover Banner (matching Notion screenshot 2) */}
+        {view.coverUrl && (
+          <CoverBanner
+            coverUrl={view.coverUrl}
+            heightClass="h-40 sm:h-48"
+            onChangeCover={() => setShowViewCoverPicker(true)}
+            onRemoveCover={() => updateView(view.id, { coverUrl: undefined })}
+          />
+        )}
+
+        <div className="px-4 sm:px-10 pt-4 sm:pt-6 pb-10 max-w-7xl mx-auto">
+          {/* Notion Title Block (Add icon / Add cover + Large Icon + Title) */}
+          <div className="mb-4">
+            <div className="flex items-center gap-2 mb-1.5 opacity-60 hover:opacity-100 transition-opacity">
+              {!view.icon && (
+                <button
+                  type="button"
+                  onClick={() => setShowViewIconPicker(true)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <Smile size={13} />
+                  Adicionar ícone
+                </button>
+              )}
+              {!view.coverUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowViewCoverPicker(true)}
+                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <ImageIcon size={13} />
+                  Adicionar capa
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowViewIconPicker(true)}
+                title="Alterar ícone"
+                className="text-3xl leading-none p-1 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              >
+                {view.icon || db.icon || '🗂️'}
+              </button>
+              <input
+                type="text"
+                value={view.name}
+                onChange={(e) => updateView(view.id, { name: e.target.value })}
+                placeholder="Sem título"
+                className="text-2xl sm:text-[30px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] flex-1 min-w-0"
+              />
+            </div>
+          </div>
+
+          {/* NOTION VIEW TABS + RIGHT ACTION TOOLBAR */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-4 border-b"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {/* Left: Database View Tabs + Add View */}
+            <div className="flex items-center gap-1 overflow-x-auto">
+              {siblingViews.map((sv) => {
+                const isActive = sv.id === view.id;
+                return (
+                  <button
+                    key={sv.id}
+                    type="button"
+                    onClick={() => setRoute({ page: 'view', id: sv.id })}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[12.5px] transition-colors shrink-0 cursor-pointer ${
+                      isActive
+                        ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)] font-medium'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {getViewTypeIcon(sv.type, 13)}
+                    <span>{sv.name}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() =>
+                  createView(
+                    view.spaceId,
+                    db.id,
+                    `Nova visualização`,
+                    view.type === 'gallery' ? 'table' : 'gallery'
+                  )
+                }
+                title="Adicionar nova visualização"
+                className="p-1.5 rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+
+            {/* Right: Notion Icon Toolbar + Blue/Accent 'Novo v' Button */}
+            <div className="flex items-center gap-1 relative">
+              {view.type !== 'form' && (
+                <>
+                  {/* Filter Button */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilterPopoverOpen((v) => !v);
+                        setSortPopoverOpen(false);
+                        setNewMenuOpen(false);
+                      }}
+                      title="Filtrar"
+                      className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                        hasActiveFilter || filterPopoverOpen
+                          ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <ListFilter size={15} />
+                    </button>
+
+                    {filterPopoverOpen && (
+                      <div
+                        className="absolute right-0 top-9 z-30 w-72 p-3 rounded-xl border space-y-2.5 text-[12.5px]"
+                        style={{
+                          background: 'var(--toolbar-bg)',
+                          borderColor: 'var(--toolbar-border)',
+                          boxShadow: 'var(--shadow-float)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[var(--text-primary)]">Filtrar</span>
+                          {hasActiveFilter && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateView(view.id, {
+                                  filterFieldId: undefined,
+                                  filterOperator: undefined,
+                                  filterValue: undefined,
+                                })
+                              }
+                              className="text-[11.5px] text-red-500 hover:underline cursor-pointer"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+
+                        <select
+                          value={view.filterFieldId ?? ''}
+                          onChange={(e) =>
+                            updateView(view.id, {
+                              filterFieldId: e.target.value || undefined,
+                              filterOperator: view.filterOperator ?? 'contains',
+                              filterValue: '',
+                            })
+                          }
+                          className="w-full px-2 py-1.5 rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <option value="">Selecionar propriedade...</option>
+                          <option value="__name">Nome</option>
+                          {db.fields.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        {view.filterFieldId && (
+                          <>
+                            <select
+                              value={view.filterOperator ?? 'contains'}
+                              onChange={(e) =>
+                                updateView(view.id, {
+                                  filterOperator: e.target.value as
+                                    | 'equals'
+                                    | 'not_equals'
+                                    | 'contains'
+                                    | 'is_empty'
+                                    | 'is_not_empty',
+                                })
+                              }
+                              className="w-full px-2 py-1.5 rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <option value="contains">Contém</option>
+                              <option value="equals">É igual a</option>
+                              <option value="not_equals">Diferente de</option>
+                              <option value="is_not_empty">Não está vazio</option>
+                              <option value="is_empty">Está vazio</option>
+                            </select>
+
+                            {view.filterOperator !== 'is_empty' &&
+                              view.filterOperator !== 'is_not_empty' && (() => {
+                                const ff = db.fields.find((f) => f.id === view.filterFieldId);
+                                if (ff && (ff.type === 'select' || ff.type === 'multi-select')) {
+                                  return (
+                                    <select
+                                      value={view.filterValue ?? ''}
+                                      onChange={(e) =>
+                                        updateView(view.id, { filterValue: e.target.value })
+                                      }
+                                      className="w-full px-2 py-1.5 rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                                      style={{ borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <option value="">Qualquer valor</option>
+                                      {(ff.options ?? []).map((opt) => (
+                                        <option key={opt.id} value={opt.id}>
+                                          {opt.label}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  );
+                                }
+                                return (
+                                  <input
+                                    type="text"
+                                    value={view.filterValue ?? ''}
+                                    onChange={(e) =>
+                                      updateView(view.id, { filterValue: e.target.value })
+                                    }
+                                    placeholder="Valor..."
+                                    className="w-full px-2.5 py-1.5 rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                                    style={{ borderColor: 'var(--border-subtle)' }}
+                                  />
+                                );
+                              })()}
+                          </>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sort Button */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSortPopoverOpen((v) => !v);
+                        setFilterPopoverOpen(false);
+                        setNewMenuOpen(false);
+                      }}
+                      title="Ordenar"
+                      className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                        hasActiveSort || sortPopoverOpen
+                          ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+                          : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <ArrowUpDown size={15} />
+                    </button>
+
+                    {sortPopoverOpen && (
+                      <div
+                        className="absolute right-0 top-9 z-30 w-64 p-3 rounded-xl border space-y-2.5 text-[12.5px]"
+                        style={{
+                          background: 'var(--toolbar-bg)',
+                          borderColor: 'var(--toolbar-border)',
+                          boxShadow: 'var(--shadow-float)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-[var(--text-primary)]">Ordenar</span>
+                          {hasActiveSort && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateView(view.id, {
+                                  sortFieldId: undefined,
+                                  sortDirection: undefined,
+                                })
+                              }
+                              className="text-[11.5px] text-red-500 hover:underline cursor-pointer"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+
+                        <select
+                          value={view.sortFieldId ?? ''}
+                          onChange={(e) =>
+                            updateView(view.id, {
+                              sortFieldId: e.target.value || undefined,
+                              sortDirection: view.sortDirection ?? 'asc',
+                            })
+                          }
+                          className="w-full px-2 py-1.5 rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <option value="">Sem ordenação</option>
+                          <option value="__name">Nome</option>
+                          <option value="__updatedAt">Última edição</option>
+                          {db.fields.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.name}
+                            </option>
+                          ))}
+                        </select>
+
+                        {view.sortFieldId && (
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateView(view.id, { sortDirection: 'asc' })}
+                              className={`py-1 rounded-md border text-[12px] cursor-pointer ${
+                                (view.sortDirection ?? 'asc') === 'asc'
+                                  ? 'border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              Crescente ↑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateView(view.id, { sortDirection: 'desc' })}
+                              className={`py-1 rounded-md border text-[12px] cursor-pointer ${
+                                view.sortDirection === 'desc'
+                                  ? 'border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                                  : 'border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              Decrescente ↓
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Automations Button (Lightning icon like Notion) */}
+                  <button
+                    type="button"
+                    onClick={() => setRoute({ page: 'database', id: db.id, tab: 'automations' })}
+                    title="Automações do database"
+                    className="p-1.5 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    <Zap size={15} />
+                  </button>
+
+                  {/* Collapsible Search */}
+                  {searchOpen ? (
+                    <div className="relative flex items-center">
+                      <Search
+                        size={13}
+                        className="absolute left-2 text-[var(--text-muted)] pointer-events-none"
+                      />
+                      <input
+                        type="text"
+                        value={filterText}
+                        onChange={(e) => setFilterText(e.target.value)}
+                        placeholder="Buscar..."
+                        autoFocus
+                        className="w-36 sm:w-44 pl-7 pr-6 py-1 text-[12.5px] rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFilterText('');
+                          setSearchOpen(false);
+                        }}
+                        className="absolute right-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSearchOpen(true)}
+                      title="Buscar nesta visualização"
+                      className="p-1.5 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <Search size={15} />
+                    </button>
+                  )}
+
+                  {/* Customize View Sliders Button (like Notion screenshot 2!) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomizeOpen((v) => !v);
+                      setFilterPopoverOpen(false);
+                      setSortPopoverOpen(false);
+                    }}
+                    title="Personalizar visualização"
+                    className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                      customizeOpen
+                        ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+                        : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <SlidersHorizontal size={15} />
+                  </button>
+                </>
+              )}
+
+              {/* Split "Novo v" Button (matching Notion's blue Novo split button) */}
+              <div className="relative inline-flex items-center ml-1">
+                <button
+                  type="button"
+                  onClick={handleCreateAndOpen}
+                  className="px-3 py-1 rounded-l-md text-[12.5px] font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  Novo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setNewMenuOpen((v) => !v)}
+                  className="px-1.5 py-1 rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                  title="Mais opções de criação"
+                >
+                  <ChevronDown size={14} />
+                </button>
+
+                {newMenuOpen && (
+                  <div
+                    className="absolute right-0 top-9 z-30 w-56 p-1.5 rounded-xl border text-[12.5px] space-y-0.5"
+                    style={{
+                      background: 'var(--toolbar-bg)',
+                      borderColor: 'var(--toolbar-border)',
+                      boxShadow: 'var(--shadow-float)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        handleCreateAndOpen();
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center gap-2"
+                    >
+                      <Plus size={13} />
+                      Nova página vazia
+                    </button>
+                    {(state.customTemplates ?? []).slice(0, 4).map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setNewMenuOpen(false);
+                          const ent = createEntity(db.id, tpl.name);
+                          updateEntity(ent.id, { content: tpl.content, icon: tpl.icon });
+                          openEntity(ent.id);
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer flex items-center gap-2 truncate"
+                      >
+                        <span>{tpl.icon || '📄'}</span>
+                        <span className="truncate">{tpl.name}</span>
+                      </button>
+                    ))}
+                    <div className="h-px my-1" style={{ background: 'var(--border-subtle)' }} />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMenuOpen(false);
+                        setRoute({ page: 'templates' });
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
+                    >
+                      Gerenciar templates
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 1. TABLE VIEW */}
+          {view.type === 'table' && (
+            <div
+              className="rounded-xl border overflow-x-auto"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+            >
+              <table
+                className="w-full text-left border-collapse"
+                style={{ fontSize: tableFontSize }}
+              >
+                <thead>
+                  <tr
+                    className="border-b text-[12px] text-[var(--text-secondary)]"
+                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <th className="py-2.5 px-3 font-medium min-w-[230px]">Nome</th>
+                    {visibleFields.map((f) => (
+                      <th key={f.id} className="py-2.5 px-3 font-medium min-w-[130px]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <PropertyTypeIcon type={f.type} size={12} className="text-[var(--text-muted)]" />
+                          {f.name}
+                        </span>
+                      </th>
+                    ))}
+                    <th className="py-2.5 px-2 w-20" />
+                  </tr>
+                </thead>
+              <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                {entities.map((ent) => {
+                  const rowBg = typeof ent.values.__rowBg === 'string' ? ent.values.__rowBg : undefined;
+                  const rowColor = typeof ent.values.__rowColor === 'string' ? ent.values.__rowColor : undefined;
+                  return (
+                  <tr
+                    key={ent.id}
+                    className="hover:bg-[var(--bg-hover)]/60 transition-colors group"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      background: rowBg,
+                      color: rowColor,
+                    }}
+                  >
+                    <td className={`py-2 px-3 ${view.wrapColumns ? 'whitespace-normal' : 'whitespace-nowrap'}`}>
+                      <div className="flex items-center gap-2">
+                        {showPageIcon && ent.icon && <span className="text-[14px] shrink-0">{ent.icon}</span>}
+                        <input
+                          type="text"
+                          value={ent.name}
+                          onChange={(e) => updateEntity(ent.id, { name: e.target.value })}
+                          className="flex-1 min-w-0 bg-transparent outline-none font-medium"
+                          style={{ color: rowColor ?? (rowBg ? '#1f1d1b' : 'var(--text-primary)') }}
+                        />
+                        <button
+                          onClick={() => openEntity(ent.id)}
+                          className="opacity-0 group-hover:opacity-100 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-opacity shrink-0"
+                        >
+                          <ExternalLink size={11} />
+                          Abrir
+                        </button>
+                      </div>
+                    </td>
+
+                    {visibleFields.map((f) => {
+                      const val = ent.values[f.id];
+                      return (
+                        <td key={f.id} className="py-2 px-3">
+                          {f.type === 'formula' && (
+                            <span className="inline-flex px-2 py-0.5 rounded text-[12px] font-mono bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                              {evaluateFormula(f.formulaExpression, ent, db)}
+                            </span>
+                          )}
+                          {f.type === 'text' && (
+                            <input
+                              type="text"
+                              value={typeof val === 'string' ? val : ''}
+                              onChange={(e) => setEntityFieldValue(ent.id, f.id, e.target.value)}
+                              placeholder="—"
+                              className="w-full bg-transparent outline-none text-[var(--text-secondary)]"
+                            />
+                          )}
+                          {f.type === 'number' && (
+                            <input
+                              type="number"
+                              value={typeof val === 'number' ? val : ''}
+                              onChange={(e) =>
+                                setEntityFieldValue(
+                                  ent.id,
+                                  f.id,
+                                  e.target.value === '' ? null : Number(e.target.value)
+                                )
+                              }
+                              placeholder="—"
+                              className="w-24 bg-transparent outline-none text-[var(--text-secondary)]"
+                            />
+                          )}
+                          {f.type === 'checkbox' && (
+                            <input
+                              type="checkbox"
+                              checked={Boolean(val)}
+                              onChange={(e) => setEntityFieldValue(ent.id, f.id, e.target.checked)}
+                              className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
+                            />
+                          )}
+                          {f.type === 'date' && (
+                            <input
+                              type="date"
+                              value={typeof val === 'string' ? val : ''}
+                              onChange={(e) => setEntityFieldValue(ent.id, f.id, e.target.value)}
+                              className="bg-transparent outline-none text-[12px] text-[var(--text-secondary)]"
+                            />
+                          )}
+                          {f.type === 'url' && (
+                            <input
+                              type="url"
+                              value={typeof val === 'string' ? val : ''}
+                              onChange={(e) => setEntityFieldValue(ent.id, f.id, e.target.value)}
+                              placeholder="https://"
+                              className="w-full bg-transparent outline-none text-[12px] text-[var(--accent)]"
+                            />
+                          )}
+                          {f.type === 'select' && (
+                            <select
+                              value={typeof val === 'string' ? val : ''}
+                              onChange={(e) =>
+                                setEntityFieldValue(ent.id, f.id, e.target.value || null)
+                              }
+                              className="px-2 py-0.5 rounded-full text-[12px] font-medium outline-none cursor-pointer bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                            >
+                              <option value="">—</option>
+                              {(f.options ?? []).map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                          {f.type === 'multi-select' && (
+                            <div className="flex flex-wrap gap-1">
+                              {(Array.isArray(val) ? (val as string[]) : []).map((oid) => {
+                                const opt = f.options?.find((o) => o.id === oid);
+                                if (!opt) return null;
+                                return (
+                                  <span
+                                    key={oid}
+                                    className="px-2 py-0.5 rounded-full text-[11px] font-medium"
+                                    style={{ background: `${opt.color}22`, color: opt.color }}
+                                  >
+                                    {opt.label}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {f.type === 'relation' && (
+                            <div className="flex flex-wrap gap-1">
+                              {(Array.isArray(val) ? (val as string[]) : []).map((tid) => {
+                                const rel = state.entities.find((x) => x.id === tid && !x.deletedAt);
+                                if (!rel) return null;
+                                return (
+                                  <button
+                                    key={tid}
+                                    onClick={() => setRoute({ page: 'entity', id: rel.id })}
+                                    className="px-1.5 py-0.5 rounded text-[11.5px] bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:underline cursor-pointer"
+                                  >
+                                    {rel.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                      );
+                    })}
+
+                    <td className="py-2 px-2 text-right">
+                      <div className="inline-flex items-center gap-0.5">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (rowStyleMenu?.entityId === ent.id) {
+                              setRowStyleMenu(null);
+                              return;
+                            }
+                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            setRowStyleMenu({
+                              entityId: ent.id,
+                              top: Math.min(rect.bottom + 6, window.innerHeight - 230),
+                              left: Math.max(12, Math.min(rect.right - 220, window.innerWidth - 236)),
+                            });
+                          }}
+                          title="Cor de destaque e cor da fonte da linha"
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+                        >
+                          <Palette size={13} />
+                        </button>
+                        <button
+                          onClick={() => deleteEntity(ent.id)}
+                          title="Mover para Lixeira"
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded text-[var(--text-muted)] hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            <form
+              onSubmit={handleQuickAdd}
+              className="flex items-center gap-2 px-3 py-2 border-t"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <Plus size={14} className="text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={newRowName}
+                onChange={(e) => setNewRowName(e.target.value)}
+                placeholder={`Novo ${db.name}... (Enter para criar)`}
+                className="flex-1 bg-transparent text-[13px] outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+              {newRowName.trim() && (
+                <button
+                  type="submit"
+                  className="px-2.5 py-1 rounded text-[12px] font-medium text-white cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  Adicionar
+                </button>
+              )}
+            </form>
+          </div>
+        )}
+
+        {/* 2. KANBAN BOARD VIEW */}
+        {view.type === 'board' && (
+          <div className="h-full flex flex-col gap-3">
+            {selectFields.length > 1 && (
+              <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+                <span>Agrupar por:</span>
+                <select
+                  value={groupField?.id ?? ''}
+                  onChange={(e) => updateView(view.id, { groupByFieldId: e.target.value })}
+                  className="px-2 py-1 rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  {selectFields.map((sf) => (
+                    <option key={sf.id} value={sf.id}>
+                      {sf.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {!groupField ? (
+              <div
+                className="p-8 rounded-xl border text-center text-[13px] text-[var(--text-muted)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Adicione um campo <strong>Single Select</strong> em{' '}
+                <button
+                  onClick={() => setRoute({ page: 'database', id: db.id, tab: 'fields' })}
+                  className="underline text-[var(--accent)] cursor-pointer"
+                >
+                  {db.name} → Fields
+                </button>{' '}
+                para usar o Kanban Board.
+              </div>
+            ) : (
+              <div className="flex items-start gap-4 overflow-x-auto pb-4 flex-1">
+                {[
+                  ...(groupField.options ?? []).map((o) => ({
+                    id: o.id,
+                    label: o.label,
+                    color: o.color,
+                  })),
+                  { id: '__unassigned', label: 'Sem categoria', color: '#94A3B8' },
+                ].map((col) => {
+                  const colItems = entities.filter((e) => {
+                    const v = e.values[groupField.id];
+                    if (col.id === '__unassigned') return !v;
+                    return v === col.id;
+                  });
+                  const isOver = dragOverCol === col.id;
+                  return (
+                    <div
+                      key={col.id}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragOverCol(col.id);
+                      }}
+                      onDragLeave={() => setDragOverCol(null)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        const id = e.dataTransfer.getData('text/plain') || dragEntityId;
+                        if (id) {
+                          setEntityFieldValue(
+                            id,
+                            groupField.id,
+                            col.id === '__unassigned' ? null : col.id
+                          );
+                        }
+                        setDragEntityId(null);
+                        setDragOverCol(null);
+                      }}
+                      className={`w-72 shrink-0 rounded-xl p-3 border transition-colors ${
+                        isOver ? 'ring-2 ring-[var(--accent)]' : ''
+                      }`}
+                      style={{
+                        background: 'var(--bg-subtle)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between mb-3 px-1">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full"
+                            style={{ background: col.color }}
+                          />
+                          <span className="font-semibold text-[13px] text-[var(--text-primary)]">
+                            {col.label}
+                          </span>
+                          <span className="text-[11.5px] text-[var(--text-muted)]">
+                            {colItems.length}
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => {
+                            setAddingInCol(col.id);
+                            setColNewTitle('');
+                          }}
+                          className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {colItems.map((ent) => (
+                          <div
+                            key={ent.id}
+                            draggable
+                            onDragStart={(e) => {
+                              setDragEntityId(ent.id);
+                              e.dataTransfer.setData('text/plain', ent.id);
+                            }}
+                            onDragEnd={() => {
+                              setDragEntityId(null);
+                              setDragOverCol(null);
+                            }}
+                            onClick={() => openEntity(ent.id)}
+                            className="rounded-lg border cursor-pointer hover:border-[var(--accent)] transition-all overflow-hidden shadow-2xs"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                          >
+                            {cardPreview === 'cover' && ent.coverUrl && (
+                              <div
+                                className="h-24 w-full overflow-hidden"
+                                style={isCoverImageUrl(ent.coverUrl) ? undefined : { background: ent.coverUrl }}
+                              >
+                                {isCoverImageUrl(ent.coverUrl) && (
+                                  <img
+                                    src={ent.coverUrl}
+                                    alt={ent.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                )}
+                              </div>
+                            )}
+                            <div className="p-3 space-y-2">
+                            <div className="text-[13.5px] font-medium text-[var(--text-primary)] leading-snug flex items-center gap-1.5">
+                              {showPageIcon && ent.icon && <span className="shrink-0">{ent.icon}</span>}
+                              <span className="truncate">{ent.name}</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {visibleFields
+                                .filter((f) => f.id !== groupField.id)
+                                .map((f) => {
+                                  if (f.type === 'formula') {
+                                    const res = evaluateFormula(f.formulaExpression, ent, db);
+                                    if (!res || res === '—') return null;
+                                    return (
+                                      <span
+                                        key={f.id}
+                                        className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-amber-500/15 text-amber-600 dark:text-amber-400"
+                                      >
+                                        {res}
+                                      </span>
+                                    );
+                                  }
+                                  const v = ent.values[f.id];
+                                  if (!v) return null;
+                                  if (f.type === 'select') {
+                                    const opt = f.options?.find((o) => o.id === v);
+                                    if (!opt) return null;
+                                    return (
+                                      <span
+                                        key={f.id}
+                                        className="px-2 py-0.5 rounded-full text-[11px] font-medium"
+                                        style={{ background: `${opt.color}22`, color: opt.color }}
+                                      >
+                                        {opt.label}
+                                      </span>
+                                    );
+                                  }
+                                  if (f.type === 'date' && typeof v === 'string') {
+                                    return (
+                                      <span
+                                        key={f.id}
+                                        className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
+                                      >
+                                        <CalendarIcon size={11} />
+                                        {v}
+                                      </span>
+                                    );
+                                  }
+                                  if (f.type === 'relation' && Array.isArray(v)) {
+                                    return v.map((tid) => {
+                                      const rel = state.entities.find(
+                                        (x) => x.id === tid && !x.deletedAt
+                                      );
+                                      if (!rel) return null;
+                                      return (
+                                        <span
+                                          key={tid}
+                                          className="px-1.5 py-0.5 rounded text-[11px] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                                        >
+                                          {rel.name}
+                                        </span>
+                                      );
+                                    });
+                                  }
+                                  return null;
+                                })}
+                            </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {addingInCol === col.id && (
+                          <form
+                            onSubmit={(e) =>
+                              handleColAdd(e, col.id === '__unassigned' ? null : col.id)
+                            }
+                            className="p-2 rounded-lg border space-y-2"
+                            style={{
+                              background: 'var(--bg-elevated)',
+                              borderColor: 'var(--accent)',
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={colNewTitle}
+                              onChange={(e) => setColNewTitle(e.target.value)}
+                              placeholder={`Novo ${db.name}...`}
+                              autoFocus
+                              onKeyDown={(e) => e.key === 'Escape' && setAddingInCol(null)}
+                              className="w-full text-[13px] bg-transparent outline-none text-[var(--text-primary)]"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="submit"
+                                className="px-2.5 py-1 rounded text-[12px] font-medium text-white cursor-pointer"
+                                style={{ background: 'var(--accent)' }}
+                              >
+                                Adicionar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setAddingInCol(null)}
+                                className="px-2 py-1 rounded text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 3. LIST VIEW */}
+        {view.type === 'list' && (
+          <div className="max-w-3xl mx-auto space-y-2">
+            {entities.map((ent) => {
+              const checkboxField = db.fields.find((f) => f.type === 'checkbox');
+              return (
+                <div
+                  key={ent.id}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border hover:border-[var(--accent)] transition-colors"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    {checkboxField && (
+                      <input
+                        type="checkbox"
+                        checked={Boolean(ent.values[checkboxField.id])}
+                        onChange={(e) =>
+                          setEntityFieldValue(ent.id, checkboxField.id, e.target.checked)
+                        }
+                        className="w-4 h-4 accent-[var(--accent)] cursor-pointer"
+                      />
+                    )}
+                    <button
+                      onClick={() => openEntity(ent.id)}
+                      className="text-[14px] font-medium text-[var(--text-primary)] hover:underline truncate text-left cursor-pointer flex items-center gap-1.5"
+                    >
+                      {showPageIcon && ent.icon && <span className="shrink-0">{ent.icon}</span>}
+                      <span className="truncate">{ent.name}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {visibleFields
+                      .filter((f) => f.type === 'select' || f.type === 'formula')
+                      .slice(0, 3)
+                      .map((f) => {
+                        if (f.type === 'formula') {
+                          return (
+                            <span
+                              key={f.id}
+                              className="px-2 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                            >
+                              {evaluateFormula(f.formulaExpression, ent, db)}
+                            </span>
+                          );
+                        }
+                        const v = ent.values[f.id];
+                        if (typeof v === 'string') {
+                          const opt = f.options?.find((o) => o.id === v);
+                          if (!opt) return null;
+                          return (
+                            <span
+                              key={f.id}
+                              className="px-2 py-0.5 rounded-full text-[11.5px] font-medium"
+                              style={{ background: `${opt.color}22`, color: opt.color }}
+                            >
+                              {opt.label}
+                            </span>
+                          );
+                        }
+                        return null;
+                      })}
+                  </div>
+                </div>
+              );
+            })}
+
+            <form
+              onSubmit={handleQuickAdd}
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-dashed"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <Plus size={15} className="text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={newRowName}
+                onChange={(e) => setNewRowName(e.target.value)}
+                placeholder={`Adicionar ${db.name}...`}
+                className="flex-1 bg-transparent text-[13.5px] outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+              {newRowName.trim() && (
+                <button
+                  type="submit"
+                  className="px-3 py-1 rounded-md text-[12px] font-medium text-white cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  Criar
+                </button>
+              )}
+            </form>
+          </div>
+        )}
+
+        {/* 4. CALENDAR VIEW */}
+        {view.type === 'calendar' && (
+          <div className="max-w-5xl mx-auto space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg font-semibold capitalize text-[var(--text-primary)]">
+                  {monthLabel}
+                </h2>
+                {dateField && (
+                  <span className="text-[12px] text-[var(--text-muted)]">
+                    (campo: {dateField.name})
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() =>
+                    setCalCursor((c) =>
+                      c.month === 0 ? { year: c.year - 1, month: 11 } : { year: c.year, month: c.month - 1 }
+                    )
+                  }
+                  className="p-1.5 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <button
+                  onClick={() => {
+                    const d = new Date();
+                    setCalCursor({ year: d.getFullYear(), month: d.getMonth() });
+                  }}
+                  className="px-2.5 py-1 text-[12px] rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Hoje
+                </button>
+                <button
+                  onClick={() =>
+                    setCalCursor((c) =>
+                      c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }
+                    )
+                  }
+                  className="p-1.5 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            </div>
+
+            {!dateField ? (
+              <div
+                className="p-8 rounded-xl border text-center text-[13px] text-[var(--text-muted)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Adicione um campo <strong>Date</strong> em {db.name} → Fields para visualizar no Calendário.
+              </div>
+            ) : (
+              <div
+                className="grid grid-cols-7 rounded-xl border overflow-hidden"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+              >
+                {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((w) => (
+                  <div
+                    key={w}
+                    className="py-2 px-2 text-center text-[11.5px] font-semibold border-b text-[var(--text-secondary)]"
+                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    {w}
+                  </div>
+                ))}
+                {calendarDays.map((cell, idx) => {
+                  const dayItems = cell.dateStr
+                    ? entities.filter((e) => e.values[dateField.id] === cell.dateStr)
+                    : [];
+                  const isToday = cell.dateStr === new Date().toISOString().slice(0, 10);
+                  return (
+                    <div
+                      key={idx}
+                      className="min-h-[104px] p-1.5 border-b border-r flex flex-col gap-1 group"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      {cell.day && (
+                        <div className="flex items-center justify-between">
+                          <span
+                            className={`text-[11.5px] font-medium px-1.5 py-0.5 rounded-full ${
+                              isToday
+                                ? 'text-white'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={isToday ? { background: 'var(--accent)' } : undefined}
+                          >
+                            {cell.day}
+                          </span>
+                          <button
+                            onClick={async () => {
+                              const title = await showPrompt({
+                                title: `Novo ${db.name}`,
+                                message: `Data: ${cell.dateStr}`,
+                                placeholder: `Título do ${db.name}...`,
+                                confirmLabel: 'Criar',
+                              });
+                              if (title?.trim() && cell.dateStr) {
+                                createEntity(db.id, title.trim(), { [dateField.id]: cell.dateStr });
+                              }
+                            }}
+                            title="Adicionar neste dia"
+                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
+                          >
+                            <Plus size={12} />
+                          </button>
+                        </div>
+                      )}
+                      {dayItems.map((ent) => (
+                        <button
+                          key={ent.id}
+                          onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                          className="w-full text-left px-1.5 py-1 rounded text-[11.5px] font-medium truncate cursor-pointer hover:opacity-85"
+                          style={{ background: `${db.color}22`, color: db.color }}
+                        >
+                          {ent.name}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 4B. TIMELINE / GANTT VIEW */}
+        {view.type === 'timeline' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <GanttChart size={18} style={{ color: 'var(--accent)' }} />
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Timeline / Gantt
+                </h2>
+                {dateField && (
+                  <span className="text-[12px] text-[var(--text-muted)]">
+                    (baseado em: {dateField.name})
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 text-[12px]">
+                <button
+                  onClick={() => setTimelineOffsetDays((d) => d - 7)}
+                  className="px-2 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  ← -7d
+                </button>
+                <button
+                  onClick={() => setTimelineOffsetDays(-5)}
+                  className="px-2.5 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  Hoje
+                </button>
+                <button
+                  onClick={() => setTimelineOffsetDays((d) => d + 7)}
+                  className="px-2 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  +7d →
+                </button>
+              </div>
+            </div>
+
+            {!dateField ? (
+              <div
+                className="p-8 rounded-xl border text-center text-[13px] text-[var(--text-muted)]"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                Adicione um campo <strong>Date</strong> em {db.name} → Fields para usar a Timeline / Gantt.
+              </div>
+            ) : (
+              <div
+                className="rounded-xl border overflow-x-auto"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+              >
+                <div className="min-w-[1060px]">
+                  {/* Ruler Header */}
+                  <div
+                    className="flex border-b text-[11px]"
+                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="w-60 shrink-0 px-3 py-2 font-semibold text-[var(--text-secondary)] border-r" style={{ borderColor: 'var(--border-subtle)' }}>
+                      {db.name}
+                    </div>
+                    <div className="flex-1 grid grid-cols-[repeat(28,minmax(0,1fr))]">
+                      {timelineDays.map((d) => (
+                        <div
+                          key={d.dateStr}
+                          className={`py-1.5 text-center border-r flex flex-col items-center ${
+                            d.isToday
+                              ? 'bg-[var(--accent-soft)] text-[var(--text-active)] font-bold'
+                              : d.isWeekend
+                                ? 'text-[var(--text-muted)] opacity-70'
+                                : 'text-[var(--text-secondary)]'
+                          }`}
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <span className="text-[9.5px] uppercase">{d.weekday}</span>
+                          <span>{d.dayNum}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Gantt Rows */}
+                  <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                    {entities.map((ent) => {
+                      const rawDate = ent.values[dateField.id];
+                      const endStr =
+                        typeof rawDate === 'string' && rawDate
+                          ? rawDate
+                          : ent.createdAt.slice(0, 10);
+                      const endIdx = timelineDays.findIndex((d) => d.dateStr === endStr);
+                      const barLen = 3;
+                      const startIdx = endIdx >= 0 ? Math.max(0, endIdx - barLen + 1) : -1;
+                      const visibleEndIdx = endIdx >= 0 ? Math.min(27, endIdx) : -1;
+
+                      const statusOpt = groupField
+                        ? groupField.options?.find((o) => o.id === ent.values[groupField.id])
+                        : null;
+                      const barColor = statusOpt?.color ?? db.color;
+
+                      return (
+                        <div
+                          key={ent.id}
+                          className="flex items-center hover:bg-[var(--bg-hover)]/40 transition-colors"
+                          style={{ borderColor: 'var(--border-subtle)' }}
+                        >
+                          <button
+                            onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                            className="w-60 shrink-0 px-3 py-2.5 text-left flex items-center gap-2 border-r cursor-pointer hover:underline"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full shrink-0"
+                              style={{ background: barColor }}
+                            />
+                            <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                              {ent.name}
+                            </span>
+                          </button>
+
+                          <div className="flex-1 relative h-10 grid grid-cols-[repeat(28,minmax(0,1fr))]">
+                            {timelineDays.map((d) => (
+                              <div
+                                key={d.dateStr}
+                                className={`border-r h-full ${
+                                  d.isToday ? 'bg-[var(--accent-soft)]/50' : ''
+                                }`}
+                                style={{ borderColor: 'var(--border-subtle)' }}
+                              />
+                            ))}
+
+                            {startIdx >= 0 && visibleEndIdx >= startIdx && (
+                              <button
+                                onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                                title={`${ent.name} (${endStr})`}
+                                style={{
+                                  left: `${(startIdx / 28) * 100}%`,
+                                  width: `${((visibleEndIdx - startIdx + 1) / 28) * 100}%`,
+                                  background: barColor,
+                                }}
+                                className="absolute top-1.5 h-7 rounded-md px-2 text-white text-[11.5px] font-medium truncate shadow-xs hover:opacity-90 cursor-pointer flex items-center"
+                              >
+                                {ent.name}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 5. GALLERY VIEW (Notion-style matching screenshot 2) */}
+        {view.type === 'gallery' && (() => {
+          const gridClass =
+            cardSize === 'small'
+              ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+              : cardSize === 'large'
+                ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4';
+          const previewHeight =
+            cardSize === 'small' ? 'h-28' : cardSize === 'large' ? 'h-48' : 'h-36';
+
+          return (
+            <div className={`grid ${gridClass} gap-4`}>
+              {entities.map((ent) => {
+                const textPreview = stripHtml(ent.content).slice(0, 140);
+                const badges = visibleFields
+                  .map((f) => renderCompactFieldBadge(ent, f))
+                  .filter(Boolean);
+
+                return (
+                  <div
+                    key={ent.id}
+                    onClick={() => openEntity(ent.id)}
+                    className="rounded-xl border overflow-hidden hover:shadow-md hover:border-[var(--border-strong)] transition-all cursor-pointer flex flex-col group/card"
+                    style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    {/* Card Preview Area */}
+                    {cardPreview === 'cover' && (
+                      <div
+                        className={`w-full ${previewHeight} shrink-0 overflow-hidden relative`}
+                        style={
+                          ent.coverUrl && !isCoverImageUrl(ent.coverUrl)
+                            ? { background: ent.coverUrl }
+                            : { background: 'var(--bg-subtle)' }
+                        }
+                      >
+                        {ent.coverUrl && isCoverImageUrl(ent.coverUrl) && (
+                          <img
+                            src={ent.coverUrl}
+                            alt={ent.name}
+                            className={`w-full h-full ${
+                              view.fitImage ? 'object-contain' : 'object-cover'
+                            }`}
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {cardPreview === 'content' && (
+                      <div
+                        className={`w-full ${previewHeight} shrink-0 p-3.5 overflow-hidden text-[12px] leading-relaxed text-[var(--text-secondary)] border-b`}
+                        style={{
+                          background: 'var(--bg-subtle)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        {textPreview || (
+                          <span className="text-[var(--text-muted)]/60">Página vazia</span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Card Footer: Icon + Title + Visible Properties */}
+                    <div className="px-3 py-2.5 flex-1 flex flex-col gap-1.5">
+                      <div className="flex items-center gap-1.5 font-medium text-[13.5px] text-[var(--text-primary)] leading-snug">
+                        {showPageIcon && (
+                          <span className="text-[14px] shrink-0">
+                            {ent.icon || '📄'}
+                          </span>
+                        )}
+                        <span className="truncate">{ent.name}</span>
+                      </div>
+
+                      {badges.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                          {badges}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* + Nova página card (matching Notion screenshot 2) */}
+              <button
+                type="button"
+                onClick={handleCreateAndOpen}
+                className={`${
+                  cardPreview === 'none'
+                    ? 'min-h-[76px]'
+                    : cardSize === 'small'
+                      ? 'min-h-[156px]'
+                      : cardSize === 'large'
+                        ? 'min-h-[236px]'
+                        : 'min-h-[184px]'
+                } rounded-xl border flex items-center justify-center gap-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)]/50 hover:text-[var(--text-primary)] transition-colors cursor-pointer`}
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Plus size={15} />
+                <span className="text-[13px] font-medium">Nova página</span>
+              </button>
+            </div>
+          );
+        })()}
+
+        {/* 6. FEED VIEW (Fibery-style rich text stream) */}
+        {view.type === 'feed' && (
+          <div className="max-w-3xl mx-auto space-y-4">
+            {entities.map((ent) => (
+              <article
+                key={ent.id}
+                className="p-5 rounded-xl border space-y-3"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                    className="text-lg font-semibold text-[var(--text-primary)] hover:underline text-left cursor-pointer"
+                  >
+                    {ent.name}
+                  </button>
+                  <span className="text-[11.5px] text-[var(--text-muted)] shrink-0">
+                    {formatRelativeDate(ent.updatedAt)}
+                  </span>
+                </div>
+                <div
+                  className="text-[13.5px] text-[var(--text-secondary)] leading-relaxed zurea-editor"
+                  dangerouslySetInnerHTML={{ __html: sanitizeHtml(ent.content || '<p>Sem descrição.</p>') }}
+                />
+              </article>
+            ))}
+          </div>
+        )}
+
+        {/* 7. FORM VIEW (Fibery Forms) */}
+        {view.type === 'form' && (
+          <div className="max-w-xl mx-auto py-4">
+            <form
+              onSubmit={handleFormSubmit}
+              className="p-6 rounded-2xl border space-y-5"
+              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+            >
+              <div>
+                <span
+                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold px-2 py-0.5 rounded mb-2"
+                  style={{ background: `${db.color}20`, color: db.color }}
+                >
+                  <ClipboardList size={12} />
+                  Formulário — {db.name}
+                </span>
+                <h2 className="text-xl font-bold text-[var(--text-primary)]">{view.name}</h2>
+                <p className="text-[13px] text-[var(--text-secondary)]">
+                  Preencha os campos abaixo para criar um novo registro em <strong>{db.name}</strong>.
+                </p>
+              </div>
+
+              <div>
+                <label className="block text-[12.5px] font-medium text-[var(--text-primary)] mb-1">
+                  Nome *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder={`Título do ${db.name}...`}
+                  className="w-full px-3 py-2 text-[13.5px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                />
+              </div>
+
+              {db.fields
+                .filter((f) => f.type !== 'formula' && f.type !== 'relation')
+                .map((f) => (
+                  <div key={f.id}>
+                    <label className="block text-[12.5px] font-medium text-[var(--text-primary)] mb-1">
+                      {f.name}
+                    </label>
+                    {f.type === 'text' || f.type === 'url' ? (
+                      <input
+                        type={f.type === 'url' ? 'url' : 'text'}
+                        value={typeof formValues[f.id] === 'string' ? (formValues[f.id] as string) : ''}
+                        onChange={(e) => setFormValues((p) => ({ ...p, [f.id]: e.target.value }))}
+                        className="w-full px-3 py-2 text-[13px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                    ) : f.type === 'number' ? (
+                      <input
+                        type="number"
+                        value={typeof formValues[f.id] === 'number' ? (formValues[f.id] as number) : ''}
+                        onChange={(e) =>
+                          setFormValues((p) => ({
+                            ...p,
+                            [f.id]: e.target.value === '' ? null : Number(e.target.value),
+                          }))
+                        }
+                        className="w-full px-3 py-2 text-[13px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                    ) : f.type === 'date' ? (
+                      <input
+                        type="date"
+                        value={typeof formValues[f.id] === 'string' ? (formValues[f.id] as string) : ''}
+                        onChange={(e) => setFormValues((p) => ({ ...p, [f.id]: e.target.value }))}
+                        className="w-full px-3 py-2 text-[13px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      />
+                    ) : f.type === 'checkbox' ? (
+                      <label className="inline-flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(formValues[f.id])}
+                          onChange={(e) =>
+                            setFormValues((p) => ({ ...p, [f.id]: e.target.checked }))
+                          }
+                          className="w-4 h-4 accent-[var(--accent)]"
+                        />
+                        <span>Marcar {f.name}</span>
+                      </label>
+                    ) : f.type === 'select' ? (
+                      <select
+                        value={typeof formValues[f.id] === 'string' ? (formValues[f.id] as string) : ''}
+                        onChange={(e) =>
+                          setFormValues((p) => ({ ...p, [f.id]: e.target.value || null }))
+                        }
+                        className="w-full px-3 py-2 text-[13px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-subtle)' }}
+                      >
+                        <option value="">Selecionar...</option>
+                        {(f.options ?? []).map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : null}
+                  </div>
+                ))}
+
+              <div className="flex items-center gap-3 pt-2">
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-lg text-[13.5px] font-medium text-white cursor-pointer"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  Enviar registro
+                </button>
+                {formSubmitted && (
+                  <span className="inline-flex items-center gap-1.5 text-[13px] text-emerald-500 font-medium">
+                    <CheckCircle2 size={15} />
+                    Registro criado com sucesso!
+                  </span>
+                )}
+              </div>
+            </form>
+          </div>
+        )}
+        {/* Fixed-position Row Palette Popover (never clipped by table overflow) */}
+        {rowStyleMenu && (
+          <div
+            className="fixed inset-0 z-40"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setRowStyleMenu(null);
+            }}
+          >
+            <div
+              style={{
+                top: rowStyleMenu.top,
+                left: rowStyleMenu.left,
+                background: 'var(--toolbar-bg)',
+                borderColor: 'var(--toolbar-border)',
+                boxShadow: 'var(--shadow-float)',
+              }}
+              className="fixed z-50 w-56 p-3 rounded-xl border text-left space-y-2.5"
+            >
+              <div>
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  Destaque da linha
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => {
+                      setEntityFieldValue(rowStyleMenu.entityId, '__rowBg', null);
+                      setRowStyleMenu(null);
+                    }}
+                    title="Sem destaque"
+                    className="w-6 h-6 rounded border text-[10px] text-[var(--text-muted)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    ✕
+                  </button>
+                  {highlightPalette.map((hl) => (
+                    <button
+                      key={hl.id}
+                      title={hl.name}
+                      onClick={() => {
+                        setEntityFieldValue(rowStyleMenu.entityId, '__rowBg', hl.color);
+                        setRowStyleMenu(null);
+                      }}
+                      className="w-6 h-6 rounded border border-black/15 cursor-pointer hover:scale-105 transition-transform"
+                      style={{ background: hl.color }}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                  Cor da fonte
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    onClick={() => {
+                      setEntityFieldValue(rowStyleMenu.entityId, '__rowColor', null);
+                      setRowStyleMenu(null);
+                    }}
+                    title="Cor padrão"
+                    className="w-6 h-6 rounded border text-[11px] font-bold text-[var(--text-primary)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    A
+                  </button>
+                  {textColorPalette.map((tc) => (
+                    <button
+                      key={tc.id}
+                      title={tc.name}
+                      onClick={() => {
+                        setEntityFieldValue(rowStyleMenu.entityId, '__rowColor', tc.color);
+                        setRowStyleMenu(null);
+                      }}
+                      className="w-6 h-6 rounded border text-[11px] font-bold cursor-pointer hover:scale-105 transition-transform"
+                      style={{
+                        color: tc.color,
+                        borderColor: 'var(--border-subtle)',
+                        background: 'var(--bg-canvas)',
+                      }}
+                    >
+                      A
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+        </div>
+      </div>
+
+      {/* Notion-style Customize View Panel */}
+      {customizeOpen && (
+        <ViewCustomizePanel
+          view={view}
+          db={db}
+          fontSizes={fontSizePalette}
+          tableFontSize={tableFontSize}
+          onUpdateView={(patch) => updateView(view.id, patch)}
+          onUpdateTableFontSize={(sz) => updateSettings({ tableFontSize: sz })}
+          onOpenCoverPicker={() => setShowViewCoverPicker(true)}
+          onOpenSchema={() => setRoute({ page: 'database', id: db.id, tab: 'fields' })}
+          onImportCsv={() => csvInputRef.current?.click()}
+          onDuplicateView={() => {
+            const copy = duplicateView(view.id);
+            if (copy) setRoute({ page: 'view', id: copy.id });
+          }}
+          onDeleteView={handleDeleteCurrentView}
+          onClose={() => setCustomizeOpen(false)}
+        />
+      )}
+
+      {/* View Icon & Cover Pickers */}
+      {showViewIconPicker && (
+        <IconPickerPopover
+          currentIcon={view.icon}
+          onSelect={(icon) => updateView(view.id, { icon })}
+          onClose={() => setShowViewIconPicker(false)}
+        />
+      )}
+      {showViewCoverPicker && (
+        <CoverPickerPopover
+          currentCover={view.coverUrl}
+          onSelect={(coverUrl) => updateView(view.id, { coverUrl })}
+          onClose={() => setShowViewCoverPicker(false)}
+        />
+      )}
+
+      {/* Notion-style Side Peek Drawer (matching screenshot 1!) */}
+      {peekEntityId && (
+        <div
+          className="fixed inset-0 z-40 bg-black/20 flex justify-end"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setPeekEntityId(null);
+          }}
+        >
+          <div
+            className="w-full max-w-2xl h-full border-l shadow-2xl overflow-hidden"
+            style={{
+              background: 'var(--bg-canvas)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <EntityDetailPage
+              entityId={peekEntityId}
+              isPeek
+              onClosePeek={() => setPeekEntityId(null)}
+              onExpandFull={() => {
+                const id = peekEntityId;
+                setPeekEntityId(null);
+                setRoute({ page: 'entity', id });
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

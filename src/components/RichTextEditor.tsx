@@ -1,0 +1,2512 @@
+import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
+import { useEditor, EditorContent, BubbleMenu } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Underline from '@tiptap/extension-underline';
+import Highlight from '@tiptap/extension-highlight';
+import TextStyle from '@tiptap/extension-text-style';
+import Color from '@tiptap/extension-color';
+import Link from '@tiptap/extension-link';
+import TaskList from '@tiptap/extension-task-list';
+import TaskItem from '@tiptap/extension-task-item';
+import Placeholder from '@tiptap/extension-placeholder';
+import Table from '@tiptap/extension-table';
+import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import Image from '@tiptap/extension-image';
+import {
+  Bold,
+  Italic,
+  Underline as UnderlineIcon,
+  Strikethrough,
+  Code,
+  Highlighter,
+  Quote,
+  CheckSquare,
+  List,
+  ListOrdered,
+  Link2,
+  Heading1,
+  Heading2,
+  Heading3,
+  Heading4,
+  Minus,
+  FileCode2,
+  RemoveFormatting,
+  Sparkles,
+  Columns2,
+  Columns3,
+  LayoutGrid,
+  Smile,
+  Workflow,
+  Sigma,
+  Table2,
+  AtSign,
+  Database as DbIcon,
+  FileText,
+  Image as ImageIcon,
+  Video,
+  Paperclip,
+  Globe,
+  PlaySquare,
+  Figma,
+  MapPin,
+  AppWindow,
+  MessageSquareQuote,
+  HardDrive,
+  BarChart2,
+  Share2,
+  Trash2,
+  Plus,
+  CornerDownLeft,
+  ArrowUp,
+  ArrowDown,
+  ChevronRight,
+  ChevronDown,
+  GripVertical,
+  MessageSquare,
+  SquarePen,
+} from 'lucide-react';
+import { useWorkspace } from '../store/WorkspaceContext';
+import { useDialog } from '../store/DialogContext';
+import {
+  CustomHeadingStyle,
+  DEFAULT_CUSTOM_HEADINGS,
+  DEFAULT_FONT_SIZES,
+  DEFAULT_HIGHLIGHT_COLORS,
+  DEFAULT_TEXT_COLORS,
+} from '../types/workspace';
+import {
+  AttachmentNode,
+  BlockEquationNode,
+  CalloutNode,
+  CollapsibleHeadingExtension,
+  ColumnNode,
+  ColumnsNode,
+  CommentMark,
+  EmbedNode,
+  FontSizeExtension,
+  ToggleBlockNode,
+  normalizeEmbedUrl,
+} from './editor/customNodes';
+import { BlockActionMenu } from './editor/BlockActionMenu';
+import { InlineCommentsPopover } from './editor/InlineCommentsPopover';
+import { saveAttachmentBlob } from '../store/attachmentsDb';
+import { uid } from '../utils/id';
+
+interface RichTextEditorProps {
+  docKey: string;
+  content: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+  onOpenMermaid?: () => void;
+  onCreateSubDocument?: () => void;
+}
+
+interface SlashItem {
+  id: string;
+  group: string;
+  label: string;
+  keywords?: string;
+  icon: React.ReactNode;
+  command: () => void;
+}
+
+const TEXT_COLORS: { name: string; color: string | null; swatch: string }[] = [
+  { name: 'Default text', color: null, swatch: 'var(--text-primary)' },
+  { name: 'Grey text', color: '#787774', swatch: '#787774' },
+  { name: 'Yellow text', color: '#CA8A04', swatch: '#CA8A04' },
+  { name: 'Green text', color: '#16A34A', swatch: '#16A34A' },
+  { name: 'Aquamarine text', color: '#0D9488', swatch: '#0D9488' },
+  { name: 'Aqua text', color: '#0891B2', swatch: '#0891B2' },
+  { name: 'Blue text', color: '#2563EB', swatch: '#2563EB' },
+  { name: 'Purple text', color: '#9333EA', swatch: '#9333EA' },
+  { name: 'Pink text', color: '#DB2777', swatch: '#DB2777' },
+  { name: 'Red text', color: '#DC2626', swatch: '#DC2626' },
+];
+
+const BG_COLORS: { name: string; color: string | null; swatch: string }[] = [
+  { name: 'Default background', color: null, swatch: 'transparent' },
+  { name: 'Grey background', color: 'rgba(120, 119, 116, 0.22)', swatch: '#9CA3AF' },
+  { name: 'Yellow background', color: 'rgba(234, 179, 8, 0.26)', swatch: '#FACC15' },
+  { name: 'Green background', color: 'rgba(34, 197, 94, 0.22)', swatch: '#4ADE80' },
+  { name: 'Aquamarine background', color: 'rgba(20, 184, 166, 0.22)', swatch: '#2DD4BF' },
+  { name: 'Aqua background', color: 'rgba(6, 182, 212, 0.22)', swatch: '#22D3EE' },
+  { name: 'Blue background', color: 'rgba(59, 130, 246, 0.22)', swatch: '#60A5FA' },
+  { name: 'Purple background', color: 'rgba(168, 85, 247, 0.22)', swatch: '#C084FC' },
+  { name: 'Pink background', color: 'rgba(236, 72, 153, 0.22)', swatch: '#F472B6' },
+  { name: 'Red background', color: 'rgba(239, 68, 68, 0.22)', swatch: '#F87171' },
+];
+
+export const RichTextEditor: React.FC<RichTextEditorProps> = ({
+  docKey,
+  content,
+  onChange,
+  placeholder = 'Digite "/" para comandos ou "[[" para mencionar documentos/entidades...',
+  onOpenMermaid,
+  onCreateSubDocument,
+}) => {
+  const {
+    state,
+    createDocument,
+    createEntity,
+    addCommentThread,
+    addCommentReply,
+    toggleResolveCommentThread,
+    deleteCommentThread,
+  } = useWorkspace();
+  const { showPrompt, showSelect, showAlert } = useDialog();
+
+  const [slashState, setSlashState] = useState<{
+    open: boolean;
+    query: string;
+    top: number;
+    left: number;
+    from: number;
+  }>({ open: false, query: '', top: 0, left: 0, from: 0 });
+  const [slashIndex, setSlashIndex] = useState(0);
+
+  const [wikiState, setWikiState] = useState<{
+    open: boolean;
+    query: string;
+    top: number;
+    left: number;
+    from: number;
+  }>({ open: false, query: '', top: 0, left: 0, from: 0 });
+  const [wikiIndex, setWikiIndex] = useState(0);
+  const [bubblePopover, setBubblePopover] = useState<'heading' | 'size' | 'color' | 'highlight' | null>(null);
+
+  // Left-gutter Drag Handle + Block Action Menu state
+  interface HoveredBlockInfo {
+    index: number;
+    pos: number;
+    size: number;
+    top: number;
+    height: number;
+    nodeType: string;
+    isHeadingCollapsed?: boolean;
+  }
+  const [hoveredBlock, setHoveredBlock] = useState<HoveredBlockInfo | null>(null);
+  const [blockMenu, setBlockMenu] = useState<(HoveredBlockInfo & { menuTop: number; menuLeft: number }) | null>(null);
+  const [draggingBlockIdx, setDraggingBlockIdx] = useState<number | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<{ targetIndex: number; top: number } | null>(null);
+
+  // Inline Comments state
+  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsPos, setCommentsPos] = useState<{ top: number; left: number } | null>(null);
+  const [pendingComment, setPendingComment] = useState<{ quote: string; from: number; to: number } | null>(null);
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+
+  const docComments = useMemo(() => state?.comments?.[docKey] ?? [], [state?.comments, docKey]);
+  const openCommentsCount = useMemo(() => docComments.filter((c) => !c.resolved).length, [docComments]);
+
+  const highlightPalette = state?.settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
+  const textColorPalette = state?.settings?.textColors ?? DEFAULT_TEXT_COLORS;
+  const fontSizePalette = state?.settings?.fontSizes ?? DEFAULT_FONT_SIZES;
+  const customHeadings = state?.settings?.customHeadingStyles ?? DEFAULT_CUSTOM_HEADINGS;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const slashListRef = useRef<HTMLDivElement | null>(null);
+  const imageUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const fileUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3, 4] },
+      }),
+      Underline,
+      TextStyle,
+      FontSizeExtension,
+      Color,
+      Highlight.configure({ multicolor: true }),
+      Link.configure({ openOnClick: false }),
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Table.configure({ resizable: true }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Image.configure({ allowBase64: true }),
+      CalloutNode,
+      ColumnNode,
+      ColumnsNode,
+      BlockEquationNode,
+      EmbedNode,
+      ToggleBlockNode,
+      AttachmentNode,
+      CollapsibleHeadingExtension,
+      CommentMark,
+      Placeholder.configure({ placeholder }),
+    ],
+    content,
+    editorProps: {
+      attributes: {
+        class: 'zurea-editor min-h-[260px] pb-20',
+      },
+    },
+    onUpdate: ({ editor: ed }) => {
+      onChangeRef.current(ed.getHTML());
+
+      const { selection } = ed.state;
+      const { $from } = selection;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+      const rect = containerRef.current?.getBoundingClientRect();
+
+      // 1. Detect [[ wiki-link trigger
+      const wikiMatch = textBefore.match(/\[\[([^\]]*)$/);
+      if (wikiMatch && selection.empty && rect) {
+        const query = wikiMatch[1] ?? '';
+        const from = selection.from - wikiMatch[0].length;
+        const coords = ed.view.coordsAtPos(selection.from);
+        setWikiState({
+          open: true,
+          query,
+          top: coords.bottom - rect.top + 6,
+          left: Math.max(0, Math.min(coords.left - rect.left, rect.width - 280)),
+          from,
+        });
+        setWikiIndex(0);
+        setSlashState((p) => (p.open ? { ...p, open: false } : p));
+        return;
+      } else {
+        setWikiState((p) => (p.open ? { ...p, open: false } : p));
+      }
+
+      // 2. Detect / slash command trigger
+      const match = textBefore.match(/(?:^|\s)\/([a-zA-Z0-9À-ÿ\s-]*)$/);
+      if (match && selection.empty && rect) {
+        const query = match[1] ?? '';
+        const slashOffset = match[0].startsWith('/') ? match[0].length : match[0].length - 1;
+        const from = selection.from - slashOffset;
+        const coords = ed.view.coordsAtPos(selection.from);
+        setSlashState({
+          open: true,
+          query,
+          top: coords.bottom - rect.top + 6,
+          left: Math.max(0, Math.min(coords.left - rect.left, rect.width - 300)),
+          from,
+        });
+        setSlashIndex(0);
+      } else {
+        setSlashState((prev) => (prev.open ? { ...prev, open: false } : prev));
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!editor) return;
+    if (editor.getHTML() !== content) {
+      editor.commands.setContent(content || '<p></p>', false);
+    }
+    setSlashState((prev) => ({ ...prev, open: false }));
+    setWikiState((prev) => ({ ...prev, open: false }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docKey, editor]);
+
+  const wikiCandidates = useMemo(() => {
+    if (!state) return [];
+    const q = wikiState.query.trim().toLowerCase();
+    const list: { id: string; title: string; kind: string; icon: string }[] = [];
+    for (const d of state.documents) {
+      if (d.deletedAt) continue;
+      if (!q || d.title.toLowerCase().includes(q)) {
+        list.push({ id: d.id, title: d.title, kind: 'Document', icon: d.icon || '📄' });
+      }
+    }
+    for (const e of state.entities) {
+      if (e.deletedAt) continue;
+      if (!q || e.name.toLowerCase().includes(q)) {
+        const db = state.databases.find((x) => x.id === e.databaseId);
+        list.push({ id: e.id, title: e.name, kind: db?.name ?? 'Entity', icon: '🔷' });
+      }
+    }
+    return list.slice(0, 10);
+  }, [state, wikiState.query]);
+
+  const insertWikiLink = useCallback(
+    (title: string) => {
+      if (!editor) return;
+      const from = wikiState.from;
+      const to = editor.state.selection.from;
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from, to })
+        .insertContent(`<code>[[${title}]]</code> `)
+        .run();
+      setWikiState((p) => ({ ...p, open: false }));
+    },
+    [editor, wikiState.from]
+  );
+
+  const runSlash = useCallback(
+    (action: () => void) => {
+      if (!editor) return;
+      const { from } = slashState;
+      const to = editor.state.selection.from;
+      editor.chain().focus().deleteRange({ from, to }).run();
+      action();
+      setSlashState((prev) => ({ ...prev, open: false }));
+    },
+    [editor, slashState]
+  );
+
+  const insertColumns = useCallback(
+    (count: 2 | 3 | 4) => {
+      if (!editor) return;
+      const cols = Array.from({ length: count }, (_, idx) => ({
+        type: 'column',
+        content: [{ type: 'paragraph', content: [{ type: 'text', text: `Coluna ${idx + 1}` }] }],
+      }));
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: 'columns',
+            attrs: { count },
+            content: cols,
+          },
+          { type: 'paragraph' },
+        ])
+        .run();
+    },
+    [editor]
+  );
+
+  const deleteAncestorNode = useCallback(
+    (nodeName: string) => {
+      if (!editor) return;
+      const { $from } = editor.state.selection;
+      for (let d = $from.depth; d > 0; d--) {
+        if ($from.node(d).type.name === nodeName) {
+          const from = $from.before(d);
+          const to = $from.after(d);
+          editor.chain().focus().deleteRange({ from, to }).run();
+          return;
+        }
+      }
+    },
+    [editor]
+  );
+
+  const insertParagraphAfterAncestor = useCallback(
+    (nodeName: string) => {
+      if (!editor) return;
+      const { $from } = editor.state.selection;
+      for (let d = $from.depth; d > 0; d--) {
+        if ($from.node(d).type.name === nodeName) {
+          const pos = $from.after(d);
+          editor.chain().focus().insertContentAt(pos, { type: 'paragraph' }).setTextSelection(pos + 1).run();
+          return;
+        }
+      }
+    },
+    [editor]
+  );
+
+  const moveCurrentBlock = useCallback(
+    (direction: 'up' | 'down') => {
+      if (!editor) return;
+      const { state: edState, view } = editor;
+      const { doc, selection } = edState;
+      const $from = selection.$from;
+      if ($from.depth < 1) return;
+
+      const idx = $from.index(0);
+      const childCount = doc.childCount;
+      if (direction === 'up' && idx <= 0) return;
+      if (direction === 'down' && idx >= childCount - 1) return;
+
+      const currentStart = $from.before(1);
+      const currentNode = doc.child(idx);
+      const currentEnd = currentStart + currentNode.nodeSize;
+
+      const tr = edState.tr;
+      if (direction === 'up') {
+        const prevNode = doc.child(idx - 1);
+        const prevStart = currentStart - prevNode.nodeSize;
+        tr.delete(currentStart, currentEnd);
+        tr.insert(prevStart, currentNode);
+        view.dispatch(tr);
+        editor.commands.focus(prevStart + 1);
+      } else {
+        const nextNode = doc.child(idx + 1);
+        const nextEnd = currentEnd + nextNode.nodeSize;
+        tr.delete(currentStart, currentEnd);
+        const insertPos = nextEnd - currentNode.nodeSize;
+        tr.insert(insertPos, currentNode);
+        view.dispatch(tr);
+        editor.commands.focus(insertPos + 1);
+      }
+    },
+    [editor]
+  );
+
+  const applyCustomHeading = useCallback(
+    (style: CustomHeadingStyle) => {
+      if (!editor) return;
+      let chain = editor.chain().focus().setHeading({ level: style.level });
+      if (style.color) chain = chain.setColor(style.color);
+      if (style.bgColor) chain = chain.setHighlight({ color: style.bgColor });
+      if (style.fontSize) chain = chain.setFontSize(style.fontSize);
+      if (style.bold) chain = chain.setBold();
+      chain.run();
+    },
+    [editor]
+  );
+
+  // Alt + ArrowUp / ArrowDown to move current block up/down
+  useEffect(() => {
+    if (!editor) return;
+    const onAltMove = (e: KeyboardEvent) => {
+      if (!editor.isFocused) return;
+      if (e.altKey && e.key === 'ArrowUp') {
+        e.preventDefault();
+        moveCurrentBlock('up');
+      } else if (e.altKey && e.key === 'ArrowDown') {
+        e.preventDefault();
+        moveCurrentBlock('down');
+      }
+    };
+    window.addEventListener('keydown', onAltMove);
+    return () => window.removeEventListener('keydown', onAltMove);
+  }, [editor, moveCurrentBlock]);
+
+  const promptAndEmbed = useCallback(
+    async (providerKey: string, label: string, placeholderUrl: string) => {
+      if (!editor) return;
+      const raw = await showPrompt({
+        title: `Embutir ${label}`,
+        message: `Cole o link de ${label} para incorporar diretamente no documento:`,
+        placeholder: placeholderUrl,
+        defaultValue: placeholderUrl,
+        confirmLabel: 'Embutir',
+      });
+      if (!raw?.trim() || raw.trim() === 'https://') return;
+      const src = normalizeEmbedUrl(providerKey, raw);
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'embed',
+          attrs: { src, provider: label, height: 360 },
+        })
+        .run();
+    },
+    [editor, showPrompt]
+  );
+
+  const allSlashItems: SlashItem[] = useMemo(() => {
+    if (!editor) return [];
+
+    const items: SlashItem[] = [
+      // Basic Blocks
+      {
+        id: 'h1',
+        group: 'Blocks',
+        label: 'Heading 1',
+        keywords: 'titulo h1',
+        icon: <Heading1 size={15} />,
+        command: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
+      },
+      {
+        id: 'h2',
+        group: 'Blocks',
+        label: 'Heading 2',
+        keywords: 'titulo h2',
+        icon: <Heading2 size={15} />,
+        command: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
+      },
+      {
+        id: 'h3',
+        group: 'Blocks',
+        label: 'Heading 3',
+        keywords: 'titulo h3',
+        icon: <Heading3 size={15} />,
+        command: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
+      },
+      {
+        id: 'h4',
+        group: 'Blocks',
+        label: 'Heading 4',
+        keywords: 'titulo h4',
+        icon: <Heading4 size={15} />,
+        command: () => editor.chain().focus().toggleHeading({ level: 4 }).run(),
+      },
+      {
+        id: 'quote',
+        group: 'Blocks',
+        label: 'Quote',
+        keywords: 'citacao blockquote',
+        icon: <Quote size={15} />,
+        command: () => editor.chain().focus().toggleBlockquote().run(),
+      },
+      {
+        id: 'callout',
+        group: 'Blocks',
+        label: 'Callout',
+        keywords: 'aviso destaque box',
+        icon: <MessageSquareQuote size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { icon: '💡' },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: '💡 Destaque importante...' }] }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'toggle-block',
+        group: 'Blocks',
+        label: 'Toggle (Bloco Expansível)',
+        keywords: 'expandir recolher acordeao toggle collapse',
+        icon: <ChevronRight size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'toggleBlock',
+                attrs: { title: 'Clique na seta para expandir / recolher', open: true },
+                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Escreva o conteúdo ocultável aqui...' }] }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'cols-2',
+        group: 'Blocks',
+        label: '2 Columns',
+        keywords: 'colunas layout 2',
+        icon: <Columns2 size={15} />,
+        command: () => insertColumns(2),
+      },
+      {
+        id: 'cols-3',
+        group: 'Blocks',
+        label: '3 Columns',
+        keywords: 'colunas layout 3',
+        icon: <Columns3 size={15} />,
+        command: () => insertColumns(3),
+      },
+      {
+        id: 'cols-4',
+        group: 'Blocks',
+        label: '4 Columns',
+        keywords: 'colunas layout 4',
+        icon: <LayoutGrid size={15} />,
+        command: () => insertColumns(4),
+      },
+      {
+        id: 'emoji',
+        group: 'Blocks',
+        label: 'Emoji',
+        keywords: 'icone smile',
+        icon: <Smile size={15} />,
+        command: async () => {
+          const picked = await showPrompt({
+            title: 'Inserir Emoji',
+            placeholder: '🚀',
+            defaultValue: '🚀',
+            confirmLabel: 'Inserir',
+          });
+          if (picked) editor.chain().focus().insertContent(`${picked} `).run();
+        },
+      },
+      {
+        id: 'code-block',
+        group: 'Blocks',
+        label: 'Code Block',
+        keywords: 'codigo snippet',
+        icon: <FileCode2 size={15} />,
+        command: () => editor.chain().focus().toggleCodeBlock().run(),
+      },
+      {
+        id: 'code-mermaid',
+        group: 'Blocks',
+        label: 'Code - Mermaid',
+        keywords: 'diagrama flowchart mermaid',
+        icon: <Workflow size={15} />,
+        command: () => {
+          if (onOpenMermaid) {
+            onOpenMermaid();
+          } else {
+            editor
+              .chain()
+              .focus()
+              .insertContent('<pre><code>flowchart LR\n  A[Inicio] --&gt; B[Fim]</code></pre>')
+              .run();
+          }
+        },
+      },
+      {
+        id: 'inline-eq',
+        group: 'Blocks',
+        label: 'Inline Equation',
+        keywords: 'formula math latex equacao',
+        icon: <Sigma size={15} />,
+        command: async () => {
+          const eq = await showPrompt({
+            title: 'Equação Inline',
+            placeholder: 'Ex: E = mc²',
+            defaultValue: 'E = mc²',
+            confirmLabel: 'Inserir',
+          });
+          if (eq) editor.chain().focus().insertContent(`<code>${eq}</code> `).run();
+        },
+      },
+      {
+        id: 'block-eq',
+        group: 'Blocks',
+        label: 'Block Equation',
+        keywords: 'formula math latex equacao bloco',
+        icon: <Sigma size={15} />,
+        command: async () => {
+          const eq = await showPrompt({
+            title: 'Equação em Bloco',
+            placeholder: 'Ex: ∑ xᵢ / n',
+            defaultValue: 'E = mc²',
+            confirmLabel: 'Inserir',
+          });
+          if (eq) {
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'blockEquation',
+                content: [{ type: 'text', text: eq }],
+              })
+              .run();
+          }
+        },
+      },
+      {
+        id: 'bullet',
+        group: 'Blocks',
+        label: 'Bulleted List',
+        keywords: 'lista marcadores',
+        icon: <List size={15} />,
+        command: () => editor.chain().focus().toggleBulletList().run(),
+      },
+      {
+        id: 'ordered',
+        group: 'Blocks',
+        label: 'Ordered List',
+        keywords: 'lista numerada',
+        icon: <ListOrdered size={15} />,
+        command: () => editor.chain().focus().toggleOrderedList().run(),
+      },
+      {
+        id: 'checklist',
+        group: 'Blocks',
+        label: 'Checklist',
+        keywords: 'todo tarefa checkbox',
+        icon: <CheckSquare size={15} />,
+        command: () => editor.chain().focus().toggleTaskList().run(),
+      },
+      {
+        id: 'divider',
+        group: 'Blocks',
+        label: 'Divider',
+        keywords: 'linha divisoria hr',
+        icon: <Minus size={15} />,
+        command: () => editor.chain().focus().setHorizontalRule().run(),
+      },
+      {
+        id: 'text-table',
+        group: 'Blocks',
+        label: 'Text Table',
+        keywords: 'tabela grid',
+        icon: <Table2 size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+            .run(),
+      },
+
+      // Insert, Mentions & Media
+      {
+        id: 'mention-person',
+        group: 'Insert & Media',
+        label: 'Mention a Person',
+        keywords: 'pessoa usuario @',
+        icon: <AtSign size={15} />,
+        command: async () => {
+          const person = await showPrompt({
+            title: 'Mencionar Pessoa',
+            placeholder: 'Nome da pessoa...',
+            defaultValue: 'Daniel',
+            confirmLabel: 'Mencionar',
+          });
+          if (person?.trim()) {
+            editor.chain().focus().insertContent(`<code>@${person.trim()}</code> `).run();
+          }
+        },
+      },
+      {
+        id: 'mention-entity',
+        group: 'Insert & Media',
+        label: 'Mention an Entity',
+        keywords: 'entidade link backlink [[',
+        icon: <DbIcon size={15} />,
+        command: () => {
+          editor.chain().focus().insertContent('[[').run();
+        },
+      },
+      {
+        id: 'document',
+        group: 'Insert & Media',
+        label: 'Document',
+        keywords: 'subdocumento pagina nested',
+        icon: <FileText size={15} />,
+        command: async () => {
+          if (onCreateSubDocument) {
+            onCreateSubDocument();
+          } else {
+            const title = await showPrompt({
+              title: 'Novo Documento',
+              placeholder: 'Título do documento...',
+              defaultValue: 'Sub-documento',
+              confirmLabel: 'Criar',
+            });
+            if (title?.trim()) {
+              createDocument(state?.spaces[0]?.id ?? null, title.trim());
+            }
+          }
+        },
+      },
+      {
+        id: 'image',
+        group: 'Insert & Media',
+        label: 'Image',
+        keywords: 'foto imagem img',
+        icon: <ImageIcon size={15} />,
+        command: async () => {
+          const url = await showPrompt({
+            title: 'Inserir Imagem',
+            message: 'Cole a URL da imagem (PNG, JPG, WebP, GIF):',
+            placeholder: 'https://...',
+            defaultValue: 'https://',
+            confirmLabel: 'Inserir',
+          });
+          if (url && url !== 'https://') {
+            editor.chain().focus().setImage({ src: url }).run();
+          }
+        },
+      },
+      {
+        id: 'video',
+        group: 'Insert & Media',
+        label: 'Video',
+        keywords: 'mp4 youtube vimeo',
+        icon: <Video size={15} />,
+        command: () => promptAndEmbed('video', 'Video', 'https://www.youtube.com/watch?v='),
+      },
+      {
+        id: 'image-upload',
+        group: 'Insert & Media',
+        label: 'Imagem (Enviar do PC / Celular)',
+        keywords: 'imagem foto upload print png jpg evidencia',
+        icon: <ImageIcon size={15} />,
+        command: () => {
+          imageUploadInputRef.current?.click();
+        },
+      },
+      {
+        id: 'pdf-upload',
+        group: 'Insert & Media',
+        label: 'PDF / Arquivo (com SHA-256)',
+        keywords: 'pdf arquivo anexo evidencia inquerito documento upload',
+        icon: <Paperclip size={15} />,
+        command: () => {
+          fileUploadInputRef.current?.click();
+        },
+      },
+      {
+        id: 'file',
+        group: 'Insert & Media',
+        label: 'File (Referência rápida)',
+        keywords: 'anexo arquivo pdf',
+        icon: <Paperclip size={15} />,
+        command: async () => {
+          const name = await showPrompt({
+            title: 'Anexar Referência de Arquivo',
+            placeholder: 'documento.pdf',
+            defaultValue: 'documento.pdf',
+            confirmLabel: 'Inserir',
+          });
+          if (name?.trim()) {
+            editor.chain().focus().insertContent(`<code>📎 ${name.trim()}</code> `).run();
+          }
+        },
+      },
+
+      // Embeds & Apps
+      {
+        id: 'embed',
+        group: 'Embed',
+        label: 'Embed',
+        keywords: 'iframe url site',
+        icon: <Globe size={15} />,
+        command: () => promptAndEmbed('generic', 'Embed', 'https://'),
+      },
+      {
+        id: 'embed-view',
+        group: 'Embed',
+        label: 'Embed View',
+        keywords: 'view database tabela board',
+        icon: <Table2 size={15} />,
+        command: async () => {
+          const views = state?.views ?? [];
+          if (views.length === 0) return;
+          const chosenId = await showSelect({
+            title: 'Embutir View no Documento',
+            message: 'Escolha uma View existente do seu workspace:',
+            options: views.map((v) => ({
+              value: v.id,
+              label: v.name,
+              subtitle: v.type.toUpperCase(),
+            })),
+          });
+          const chosen = views.find((v) => v.id === chosenId);
+          if (chosen) {
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'callout',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      {
+                        type: 'text',
+                        text: `📊 Embedded View: ${chosen.name} (${chosen.type.toUpperCase()})`,
+                      },
+                    ],
+                  },
+                ],
+              })
+              .run();
+          }
+        },
+      },
+      {
+        id: 'youtube',
+        group: 'Embed',
+        label: 'Youtube',
+        keywords: 'video yt',
+        icon: <PlaySquare size={15} className="text-red-500" />,
+        command: () => promptAndEmbed('youtube', 'YouTube', 'https://www.youtube.com/watch?v='),
+      },
+      {
+        id: 'loom',
+        group: 'Embed',
+        label: 'Loom',
+        keywords: 'video gravacao',
+        icon: <Video size={15} className="text-indigo-500" />,
+        command: () => promptAndEmbed('loom', 'Loom', 'https://www.loom.com/share/'),
+      },
+      {
+        id: 'figma',
+        group: 'Embed',
+        label: 'Figma',
+        keywords: 'design prototipo ui',
+        icon: <Figma size={15} className="text-purple-500" />,
+        command: () => promptAndEmbed('figma', 'Figma', 'https://www.figma.com/file/'),
+      },
+      {
+        id: 'miro',
+        group: 'Embed',
+        label: 'Miro',
+        keywords: 'whiteboard quadro',
+        icon: <Share2 size={15} className="text-amber-500" />,
+        command: () => promptAndEmbed('miro', 'Miro', 'https://miro.com/app/live-embed/'),
+      },
+      {
+        id: 'gmap',
+        group: 'Embed',
+        label: 'Google Map',
+        keywords: 'mapa localizacao',
+        icon: <MapPin size={15} className="text-emerald-500" />,
+        command: () => promptAndEmbed('gmap', 'Google Map', 'São Paulo, Brazil'),
+      },
+      {
+        id: 'tweet',
+        group: 'Embed',
+        label: 'Tweet',
+        keywords: 'x twitter post',
+        icon: <Globe size={15} className="text-sky-500" />,
+        command: () => promptAndEmbed('tweet', 'Tweet', 'https://x.com/'),
+      },
+      {
+        id: 'mixpanel',
+        group: 'Embed',
+        label: 'Mixpanel',
+        keywords: 'analytics metricas',
+        icon: <BarChart2 size={15} className="text-violet-500" />,
+        command: () => promptAndEmbed('mixpanel', 'Mixpanel', 'https://mixpanel.com/'),
+      },
+      {
+        id: 'gdrive',
+        group: 'Embed',
+        label: 'Google Drive',
+        keywords: 'docs sheets slides drive',
+        icon: <HardDrive size={15} className="text-blue-500" />,
+        command: () => promptAndEmbed('gdrive', 'Google Drive', 'https://drive.google.com/file/d/'),
+      },
+      {
+        id: 'app',
+        group: 'Embed',
+        label: 'App',
+        keywords: 'webapp custom embed',
+        icon: <AppWindow size={15} />,
+        command: () => promptAndEmbed('app', 'App', 'https://'),
+      },
+    ];
+
+    // Custom User Headings in Slash Menu
+    for (const ch of customHeadings) {
+      items.push({
+        id: `custom-h-${ch.id}`,
+        group: 'Títulos Personalizados',
+        label: `${ch.name} (H${ch.level})`,
+        keywords: 'titulo personalizado heading custom',
+        icon: (
+          <span
+            className="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold"
+            style={{ color: ch.color, background: ch.bgColor || 'var(--bg-subtle)' }}
+          >
+            H{ch.level}
+          </span>
+        ),
+        command: () => applyCustomHeading(ch),
+      });
+    }
+
+    // 10 Text Colors
+    for (const tc of TEXT_COLORS) {
+      items.push({
+        id: `color-${tc.name}`,
+        group: 'Color',
+        label: tc.name,
+        keywords: 'cor texto color',
+        icon: (
+          <span
+            className="w-5 h-5 rounded border border-[var(--border-subtle)] flex items-center justify-center text-[11px] font-bold"
+            style={{ color: tc.swatch }}
+          >
+            A
+          </span>
+        ),
+        command: () => {
+          if (tc.color) editor.chain().focus().setColor(tc.color).run();
+          else editor.chain().focus().unsetColor().run();
+        },
+      });
+    }
+
+    // 10 Background Colors
+    for (const bg of BG_COLORS) {
+      items.push({
+        id: `bg-${bg.name}`,
+        group: 'Background Color',
+        label: bg.name,
+        keywords: 'cor fundo highlight background',
+        icon: (
+          <span
+            className="w-5 h-5 rounded border border-[var(--border-subtle)] flex items-center justify-center text-[11px] font-bold"
+            style={{ background: bg.swatch === 'transparent' ? 'var(--bg-canvas)' : bg.swatch }}
+          >
+            A
+          </span>
+        ),
+        command: () => {
+          if (bg.color) editor.chain().focus().setHighlight({ color: bg.color }).run();
+          else editor.chain().focus().unsetHighlight().run();
+        },
+      });
+    }
+
+    return items;
+  }, [
+    editor,
+    insertColumns,
+    promptAndEmbed,
+    onOpenMermaid,
+    onCreateSubDocument,
+    createDocument,
+    state,
+    showPrompt,
+    showSelect,
+    customHeadings,
+    applyCustomHeading,
+  ]);
+
+  const filteredSlashItems = useMemo(() => {
+    const q = slashState.query.trim().toLowerCase();
+    if (!q) return allSlashItems;
+    return allSlashItems.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.group.toLowerCase().includes(q) ||
+        (item.keywords?.toLowerCase().includes(q) ?? false)
+    );
+  }, [allSlashItems, slashState.query]);
+
+  // Keep active slash item scrolled into view
+  useEffect(() => {
+    if (!slashState.open || !slashListRef.current) return;
+    const activeEl = slashListRef.current.querySelector(`[data-slash-idx="${slashIndex}"]`);
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest' });
+    }
+  }, [slashIndex, slashState.open]);
+
+  // Keyboard navigation for Slash and Wiki menus
+  useEffect(() => {
+    if (!slashState.open && !wikiState.open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (wikiState.open) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setWikiState((p) => ({ ...p, open: false }));
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setWikiIndex((i) => (wikiCandidates.length ? (i + 1) % wikiCandidates.length : 0));
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setWikiIndex((i) =>
+            wikiCandidates.length ? (i - 1 + wikiCandidates.length) % wikiCandidates.length : 0
+          );
+        } else if (e.key === 'Enter' && wikiCandidates[wikiIndex]) {
+          e.preventDefault();
+          insertWikiLink(wikiCandidates[wikiIndex].title);
+        }
+        return;
+      }
+
+      if (slashState.open) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setSlashState((p) => ({ ...p, open: false }));
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          setSlashIndex((i) =>
+            filteredSlashItems.length ? (i + 1) % filteredSlashItems.length : 0
+          );
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          setSlashIndex((i) =>
+            filteredSlashItems.length
+              ? (i - 1 + filteredSlashItems.length) % filteredSlashItems.length
+              : 0
+          );
+        } else if (e.key === 'Enter' && filteredSlashItems[slashIndex]) {
+          e.preventDefault();
+          runSlash(filteredSlashItems[slashIndex].command);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    slashState.open,
+    filteredSlashItems,
+    slashIndex,
+    runSlash,
+    wikiState.open,
+    wikiCandidates,
+    wikiIndex,
+    insertWikiLink,
+  ]);
+
+  // Ctrl+Alt+M shortcut to open Inline Comment on current selection or block
+  useEffect(() => {
+    const onCommentShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === 'm') {
+        if (!editor || !editor.isFocused) return;
+        e.preventDefault();
+        const { from, to } = editor.state.selection;
+        let quote = '';
+        let rFrom = from;
+        let rTo = to;
+        if (from !== to) {
+          quote = editor.state.doc.textBetween(from, to, ' ');
+        } else {
+          const $from = editor.state.selection.$from;
+          const depth = $from.depth >= 1 ? 1 : 0;
+          if (depth >= 1) {
+            rFrom = $from.start(1);
+            rTo = $from.end(1);
+            quote = editor.state.doc.textBetween(rFrom, rTo, ' ');
+          }
+        }
+        const coords = editor.view.coordsAtPos(rFrom);
+        setPendingComment({ quote: quote.trim() || 'Bloco comentado', from: rFrom, to: rTo });
+        setActiveCommentId(null);
+        setCommentsPos({ top: coords.bottom + 8, left: coords.left });
+        setCommentsOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onCommentShortcut);
+    return () => window.removeEventListener('keydown', onCommentShortcut);
+  }, [editor]);
+
+  // Helper: get all visible top-level blocks with their DOM rects
+  const getTopLevelBlocks = useCallback(() => {
+    if (!editor || !containerRef.current) return [];
+    const containerRect = containerRef.current.getBoundingClientRect();
+    const list: {
+      index: number;
+      pos: number;
+      size: number;
+      top: number;
+      height: number;
+      clientTop: number;
+      clientBottom: number;
+      nodeType: string;
+      isHeadingCollapsed?: boolean;
+    }[] = [];
+    let pos = 0;
+    let index = 0;
+    editor.state.doc.forEach((node) => {
+      const dom = editor.view.nodeDOM(pos) as HTMLElement | null;
+      if (dom && dom.getBoundingClientRect && !dom.classList?.contains('zurea-folded-hidden')) {
+        const r = dom.getBoundingClientRect();
+        if (r.height > 0) {
+          list.push({
+            index,
+            pos,
+            size: node.nodeSize,
+            top: r.top - containerRect.top,
+            height: r.height,
+            clientTop: r.top,
+            clientBottom: r.bottom,
+            nodeType: node.type.name,
+            isHeadingCollapsed: node.type.name === 'heading' ? Boolean(node.attrs.collapsed) : undefined,
+          });
+        }
+      }
+      pos += node.nodeSize;
+      index += 1;
+    });
+    return list;
+  }, [editor]);
+
+  const handleContainerMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!editor || blockMenu || draggingBlockIdx !== null) return;
+      const blocks = getTopLevelBlocks();
+      const match = blocks.find((b) => e.clientY >= b.clientTop - 4 && e.clientY <= b.clientBottom + 4);
+      if (match) {
+        setHoveredBlock((prev) =>
+          prev && prev.pos === match.pos && Math.abs(prev.top - match.top) < 1
+            ? prev
+            : {
+                index: match.index,
+                pos: match.pos,
+                size: match.size,
+                top: match.top,
+                height: match.height,
+                nodeType: match.nodeType,
+                isHeadingCollapsed: match.isHeadingCollapsed,
+              }
+        );
+      }
+    },
+    [editor, blockMenu, draggingBlockIdx, getTopLevelBlocks]
+  );
+
+  const moveBlockToIndex = useCallback(
+    (fromIdx: number, toIdx: number) => {
+      if (!editor) return;
+      const { doc } = editor.state;
+      if (fromIdx < 0 || fromIdx >= doc.childCount) return;
+      if (toIdx < 0 || toIdx > doc.childCount) return;
+      if (fromIdx === toIdx || fromIdx + 1 === toIdx) return;
+
+      let fromPos = 0;
+      for (let i = 0; i < fromIdx; i++) fromPos += doc.child(i).nodeSize;
+      const node = doc.child(fromIdx);
+
+      let insertPos = 0;
+      for (let i = 0; i < toIdx; i++) insertPos += doc.child(i).nodeSize;
+
+      const tr = editor.state.tr;
+      if (toIdx > fromIdx) {
+        tr.insert(insertPos, node);
+        tr.delete(fromPos, fromPos + node.nodeSize);
+      } else {
+        tr.delete(fromPos, fromPos + node.nodeSize);
+        tr.insert(insertPos, node);
+      }
+      editor.view.dispatch(tr.scrollIntoView());
+    },
+    [editor]
+  );
+
+  const handleContainerDragOver = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      if (draggingBlockIdx === null) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const blocks = getTopLevelBlocks();
+      if (blocks.length === 0) return;
+
+      let targetIndex = blocks[blocks.length - 1].index + 1;
+      let lineTop = blocks[blocks.length - 1].top + blocks[blocks.length - 1].height + 2;
+
+      for (const b of blocks) {
+        const mid = (b.clientTop + b.clientBottom) / 2;
+        if (e.clientY < mid) {
+          targetIndex = b.index;
+          lineTop = b.top - 2;
+          break;
+        }
+      }
+      setDropIndicator({ targetIndex, top: lineTop });
+    },
+    [draggingBlockIdx, getTopLevelBlocks]
+  );
+
+  const insertImageFile = useCallback(
+    (file: File) => {
+      if (!editor) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (dataUrl) {
+          editor.chain().focus().setImage({ src: dataUrl, alt: file.name }).run();
+        }
+      };
+      reader.readAsDataURL(file);
+    },
+    [editor]
+  );
+
+  const insertAttachmentFile = useCallback(
+    async (file: File) => {
+      if (!editor) return;
+      if (file.type.startsWith('image/')) {
+        insertImageFile(file);
+        return;
+      }
+      const attachId = uid('ev');
+      const meta = await saveAttachmentBlob(attachId, file);
+      editor
+        .chain()
+        .focus()
+        .insertContent([
+          {
+            type: 'attachment',
+            attrs: {
+              attachId,
+              fileName: file.name,
+              mimeType: meta.mimeType,
+              sizeBytes: meta.sizeBytes,
+              sha256: meta.sha256,
+            },
+          },
+          { type: 'paragraph' },
+        ])
+        .run();
+    },
+    [editor, insertImageFile]
+  );
+
+  const handleContainerDrop = useCallback(
+    async (e: React.DragEvent<HTMLDivElement>) => {
+      // 1. Handle external file drop (Image / PDF / Audio / Video) into the note!
+      if (draggingBlockIdx === null && e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+        e.preventDefault();
+        for (const file of Array.from(e.dataTransfer.files)) {
+          await insertAttachmentFile(file);
+        }
+        return;
+      }
+      if (draggingBlockIdx === null) return;
+      e.preventDefault();
+      if (dropIndicator) {
+        moveBlockToIndex(draggingBlockIdx, dropIndicator.targetIndex);
+      }
+      setDraggingBlockIdx(null);
+      setDropIndicator(null);
+    },
+    [draggingBlockIdx, dropIndicator, moveBlockToIndex, insertAttachmentFile]
+  );
+
+  const handleContainerPaste = useCallback(
+    async (e: React.ClipboardEvent<HTMLDivElement>) => {
+      const files = e.clipboardData?.files;
+      if (!files || files.length === 0) return;
+      const imageOrPdf = Array.from(files).filter(
+        (f) => f.type.startsWith('image/') || f.type === 'application/pdf'
+      );
+      if (imageOrPdf.length === 0) return;
+      e.preventDefault();
+      for (const file of imageOrPdf) {
+        await insertAttachmentFile(file);
+      }
+    },
+    [insertAttachmentFile]
+  );
+
+  const createEntityFromText = useCallback(
+    async (rawText: string) => {
+      if (!state || state.databases.length === 0) {
+        await showAlert({
+          title: 'Nenhum Banco de Dados',
+          message: 'Crie um Banco de Dados em algum Espaço primeiro para transformar blocos em entidades.',
+        });
+        return;
+      }
+      const cleanTitle = rawText.trim().slice(0, 120) || 'Nova Entidade';
+      const dbId = await showSelect({
+        title: 'Criar Entidade a partir do texto',
+        message: `Escolha em qual Banco de Dados criar "${cleanTitle}":`,
+        options: state.databases.map((db) => ({
+          value: db.id,
+          label: `${db.icon || '🗄️'} ${db.name}`,
+        })),
+      });
+      if (!dbId) return;
+      const created = createEntity(dbId, cleanTitle);
+      const db = state.databases.find((d) => d.id === dbId);
+      await showAlert({
+        title: 'Entidade criada!',
+        message: `"${created.name}" foi adicionada ao banco "${db?.name ?? 'Database'}". Você pode mencioná-la com [[${created.name}]].`,
+      });
+    },
+    [state, showSelect, showAlert, createEntity]
+  );
+
+  const openCommentForRange = useCallback(
+    (from: number, to: number, clientTop?: number, clientLeft?: number) => {
+      if (!editor) return;
+      const quote = editor.state.doc.textBetween(from, to, ' ').trim() || 'Bloco comentado';
+      const coords = editor.view.coordsAtPos(from);
+      setPendingComment({ quote, from, to });
+      setActiveCommentId(null);
+      setCommentsPos({
+        top: clientTop ?? coords.bottom + 8,
+        left: clientLeft ?? coords.left,
+      });
+      setCommentsOpen(true);
+    },
+    [editor]
+  );
+
+  const handleCreateCommentThread = useCallback(
+    (quote: string, text: string) => {
+      if (!editor || !pendingComment) return;
+      const thread = addCommentThread(docKey, quote, text);
+      if (pendingComment.from < pendingComment.to) {
+        editor
+          .chain()
+          .focus()
+          .setTextSelection({ from: pendingComment.from, to: pendingComment.to })
+          .setMark('comment', { commentId: thread.id })
+          .setTextSelection(pendingComment.to)
+          .run();
+      }
+      setPendingComment(null);
+      setActiveCommentId(thread.id);
+    },
+    [editor, pendingComment, addCommentThread, docKey]
+  );
+
+  const handleEditorClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    const markEl = target?.closest?.('[data-comment-id]') as HTMLElement | null;
+    if (markEl) {
+      const cid = markEl.getAttribute('data-comment-id');
+      if (cid) {
+        const r = markEl.getBoundingClientRect();
+        setActiveCommentId(cid);
+        setPendingComment(null);
+        setCommentsPos({ top: r.bottom + 8, left: r.left });
+        setCommentsOpen(true);
+      }
+    }
+  }, []);
+
+  if (!editor) return null;
+
+  const setLink = async () => {
+    const prev = editor.getAttributes('link').href as string | undefined;
+    const url = await showPrompt({
+      title: 'Inserir Link',
+      placeholder: 'https://...',
+      defaultValue: prev ?? 'https://',
+      confirmLabel: 'Aplicar',
+    });
+    if (url === null) return;
+    if (url === '') {
+      editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      return;
+    }
+    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+  };
+
+  const btnClass = (active: boolean) =>
+    `p-1.5 rounded transition-colors cursor-pointer ${
+      active
+        ? 'bg-[var(--accent-soft)] text-[var(--text-active)]'
+        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+    }`;
+
+  // Group filtered slash items for section headers
+  let lastGroup = '';
+
+  const inTable = editor.isActive('table');
+  const inColumns = editor.isActive('columns');
+  const inCallout = editor.isActive('callout');
+  const inEquation = editor.isActive('blockEquation');
+
+  // Block menu action handlers operating on blockMenu.pos
+  const selectBlockInnerRange = (pos: number, size: number) => {
+    const from = Math.min(pos + 1, editor.state.doc.content.size);
+    const to = Math.max(from, Math.min(pos + size - 1, editor.state.doc.content.size));
+    editor.chain().focus().setTextSelection({ from, to }).run();
+    return { from, to };
+  };
+
+  const handleBlockTurnInto = (
+    target:
+      | 'paragraph'
+      | 'h1'
+      | 'h2'
+      | 'h3'
+      | 'h4'
+      | 'bulletList'
+      | 'orderedList'
+      | 'taskList'
+      | 'blockquote'
+      | 'callout'
+      | 'codeBlock'
+      | 'toggleBlock'
+  ) => {
+    if (!blockMenu) return;
+    const { from, to } = selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+    const txt = editor.state.doc.textBetween(from, to, ' ');
+    if (target === 'paragraph') editor.chain().focus().setParagraph().run();
+    else if (target === 'h1') editor.chain().focus().setHeading({ level: 1 }).run();
+    else if (target === 'h2') editor.chain().focus().setHeading({ level: 2 }).run();
+    else if (target === 'h3') editor.chain().focus().setHeading({ level: 3 }).run();
+    else if (target === 'h4') editor.chain().focus().setHeading({ level: 4 }).run();
+    else if (target === 'bulletList') editor.chain().focus().toggleBulletList().run();
+    else if (target === 'orderedList') editor.chain().focus().toggleOrderedList().run();
+    else if (target === 'taskList') editor.chain().focus().toggleTaskList().run();
+    else if (target === 'blockquote') editor.chain().focus().toggleBlockquote().run();
+    else if (target === 'codeBlock') editor.chain().focus().toggleCodeBlock().run();
+    else if (target === 'callout') {
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + blockMenu.size })
+        .insertContentAt(blockMenu.pos, {
+          type: 'callout',
+          content: [{ type: 'paragraph', content: txt ? [{ type: 'text', text: txt }] : [] }],
+        })
+        .run();
+    } else if (target === 'toggleBlock') {
+      editor
+        .chain()
+        .focus()
+        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + blockMenu.size })
+        .insertContentAt(blockMenu.pos, {
+          type: 'toggleBlock',
+          attrs: { title: txt || 'Bloco expansível', open: true },
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Conteúdo interno...' }] }],
+        })
+        .run();
+    }
+  };
+
+  const handleBlockDuplicate = () => {
+    if (!blockMenu) return;
+    const node = editor.state.doc.nodeAt(blockMenu.pos);
+    if (!node) return;
+    const tr = editor.state.tr.insert(blockMenu.pos + node.nodeSize, node.copy(node.content));
+    editor.view.dispatch(tr.scrollIntoView());
+  };
+
+  const handleBlockDelete = () => {
+    if (!blockMenu) return;
+    const node = editor.state.doc.nodeAt(blockMenu.pos);
+    if (!node) return;
+    const tr = editor.state.tr.delete(blockMenu.pos, blockMenu.pos + node.nodeSize);
+    editor.view.dispatch(tr);
+  };
+
+  const handleBlockToggleCollapse = () => {
+    if (!blockMenu) return;
+    const node = editor.state.doc.nodeAt(blockMenu.pos);
+    if (!node || node.type.name !== 'heading') return;
+    const tr = editor.state.tr.setNodeMarkup(blockMenu.pos, undefined, {
+      ...node.attrs,
+      collapsed: !node.attrs.collapsed,
+    });
+    editor.view.dispatch(tr);
+  };
+
+  const handleBlockToggleTaskDone = () => {
+    if (!blockMenu) return;
+    const tr = editor.state.tr;
+    let toggled = false;
+    editor.state.doc.nodesBetween(blockMenu.pos, blockMenu.pos + blockMenu.size, (n, p) => {
+      if (n.type.name === 'taskItem') {
+        tr.setNodeMarkup(p, undefined, { ...n.attrs, checked: !n.attrs.checked });
+        toggled = true;
+      }
+    });
+    if (toggled) editor.view.dispatch(tr);
+  };
+
+  return (
+    <div
+      ref={containerRef}
+      className="relative"
+      onMouseMove={handleContainerMouseMove}
+      onMouseLeave={() => {
+        if (!blockMenu && draggingBlockIdx === null) setHoveredBlock(null);
+      }}
+      onDragOver={(e) => {
+        if (draggingBlockIdx === null && e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          return;
+        }
+        handleContainerDragOver(e);
+      }}
+      onDrop={handleContainerDrop}
+      onPaste={handleContainerPaste}
+      onClick={handleEditorClick}
+    >
+      {/* Persistent hidden file inputs in DOM (reliable user-activation on Chrome/Edge/Mobile) */}
+      <input
+        ref={imageUploadInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const files = e.target.files;
+          if (files) {
+            for (const f of Array.from(files)) insertImageFile(f);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={fileUploadInputRef}
+        type="file"
+        accept=".pdf,image/*,audio/*,video/*,.doc,.docx,.xls,.xlsx,.csv,.txt,.md"
+        multiple
+        className="hidden"
+        onChange={async (e) => {
+          const files = e.target.files;
+          if (files) {
+            for (const f of Array.from(files)) {
+              await insertAttachmentFile(f);
+            }
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Quick Media / Comments Action Bar */}
+      <div className="flex flex-wrap items-center justify-end gap-1.5 mb-2 pl-9">
+        <button
+          type="button"
+          onClick={() => imageUploadInputRef.current?.click()}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+          title="Inserir imagem do dispositivo (ou arraste / Ctrl+V)"
+        >
+          <ImageIcon size={12} /> + Imagem
+        </button>
+        <button
+          type="button"
+          onClick={() => fileUploadInputRef.current?.click()}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+          title="Anexar PDF, áudio, vídeo ou documento com visualizador embutido e SHA-256"
+        >
+          <Paperclip size={12} /> + PDF / Arquivo
+        </button>
+        {docComments.length > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setPendingComment(null);
+              setCommentsPos({ top: r.bottom + 6, left: r.right - 410 });
+              setCommentsOpen((o) => !o);
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11.5px] font-medium transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
+            style={{
+              background: 'var(--bg-subtle)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <MessageSquare size={12} style={{ color: 'var(--accent)' }} />
+            <span>
+              {openCommentsCount} {openCommentsCount === 1 ? 'comentário' : 'comentários'}
+            </span>
+          </button>
+        )}
+      </div>
+
+      {/* Active block highlight overlay when ⋮⋮ menu is open */}
+      {blockMenu && (
+        <div
+          className="pointer-events-none absolute left-7 right-0 rounded-md z-0 transition-all"
+          style={{
+            top: blockMenu.top - 2,
+            height: blockMenu.height + 4,
+            background: 'rgba(200, 109, 32, 0.14)',
+          }}
+        />
+      )}
+
+      {/* Drag & drop insertion line */}
+      {dropIndicator && (
+        <div
+          className="pointer-events-none absolute left-7 right-0 h-0.5 rounded-full z-30"
+          style={{
+            top: dropIndicator.top,
+            background: 'var(--accent)',
+          }}
+        />
+      )}
+
+      {/* Left-gutter ⋮⋮ Drag & Block Menu Handle */}
+      {(hoveredBlock || blockMenu) && (() => {
+        const active = blockMenu ?? hoveredBlock!;
+        return (
+          <button
+            type="button"
+            draggable
+            onDragStart={(e) => {
+              setBlockMenu(null);
+              setDraggingBlockIdx(active.index);
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', String(active.index));
+            }}
+            onDragEnd={() => {
+              setDraggingBlockIdx(null);
+              setDropIndicator(null);
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              const r = e.currentTarget.getBoundingClientRect();
+              if (blockMenu && blockMenu.pos === active.pos) {
+                setBlockMenu(null);
+              } else {
+                setBlockMenu({
+                  ...active,
+                  menuTop: r.top,
+                  menuLeft: r.left - 248 > 8 ? r.left - 248 : r.right + 8,
+                });
+              }
+            }}
+            title="Arraste para mover o bloco • Clique para abrir ações"
+            className="absolute left-0.5 z-20 w-5 h-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity"
+            style={{ top: Math.max(0, active.top + 2) }}
+          >
+            <GripVertical size={14} />
+          </button>
+        );
+      })()}
+
+      {/* Persistent wrapper prevents React insertBefore conflicts with TipTap's BubbleMenu portal */}
+      <div>
+      {(inTable || inColumns || inCallout || inEquation) && (
+        <div
+          className="sticky top-0 z-20 mb-3 px-2.5 py-1.5 rounded-xl border flex flex-wrap items-center gap-1.5 text-[12px]"
+          style={{
+            background: 'var(--toolbar-bg)',
+            borderColor: 'var(--toolbar-border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          {inTable && (
+            <>
+              <span className="font-semibold text-[var(--text-secondary)] mr-1">Tabela:</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().addRowAfter().run()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <Plus size={12} /> Linha
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().deleteRow().run()}
+                className="px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                - Linha
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().addColumnAfter().run()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <Plus size={12} /> Coluna
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().deleteColumn().run()}
+                className="px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                - Coluna
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertParagraphAfterAncestor('table')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                <CornerDownLeft size={12} /> Linha abaixo
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().deleteTable().run()}
+                className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-red-500 hover:bg-red-500/10 font-medium cursor-pointer"
+              >
+                <Trash2 size={12} /> Apagar Tabela
+              </button>
+            </>
+          )}
+
+          {!inTable && inColumns && (
+            <>
+              <span className="font-semibold text-[var(--text-secondary)] mr-1">Colunas:</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertParagraphAfterAncestor('columns')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <CornerDownLeft size={12} /> Escrever abaixo
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => deleteAncestorNode('columns')}
+                className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-red-500 hover:bg-red-500/10 font-medium cursor-pointer"
+              >
+                <Trash2 size={12} /> Apagar Colunas
+              </button>
+            </>
+          )}
+
+          {!inTable && !inColumns && inCallout && (
+            <>
+              <span className="font-semibold text-[var(--text-secondary)] mr-1">Callout:</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertParagraphAfterAncestor('callout')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <CornerDownLeft size={12} /> Escrever abaixo
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => deleteAncestorNode('callout')}
+                className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-red-500 hover:bg-red-500/10 font-medium cursor-pointer"
+              >
+                <Trash2 size={12} /> Apagar Callout
+              </button>
+            </>
+          )}
+
+          {!inTable && !inColumns && !inCallout && inEquation && (
+            <>
+              <span className="font-semibold text-[var(--text-secondary)] mr-1">Equação:</span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => insertParagraphAfterAncestor('blockEquation')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+              >
+                <CornerDownLeft size={12} /> Escrever abaixo
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => deleteAncestorNode('blockEquation')}
+                className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md text-red-500 hover:bg-red-500/10 font-medium cursor-pointer"
+              >
+                <Trash2 size={12} /> Apagar Equação
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      </div>
+      <div>
+      <BubbleMenu
+        editor={editor}
+        tippyOptions={{ duration: 120, placement: 'top', maxWidth: 'none', zIndex: 40 }}
+      >
+        <div
+          className="w-max max-w-[92vw] flex flex-wrap items-center gap-0.5 px-1.5 py-1 rounded-lg border"
+          style={{
+            background: 'var(--toolbar-bg)',
+            borderColor: 'var(--toolbar-border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          {/* Hover Heading / Style Dropdown (P, H1, H2, H3, H4, Strong + Títulos Personalizados) */}
+          <div
+            className="relative"
+            onMouseEnter={() => setBubblePopover('heading')}
+            onMouseLeave={() => setBubblePopover((p) => (p === 'heading' ? null : p))}
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setBubblePopover((p) => (p === 'heading' ? null : 'heading'))}
+              className={`${btnClass(editor.isActive('heading'))} inline-flex items-center gap-0.5 text-[12px] font-bold px-1.5`}
+              title="Estilos de Título (passe o mouse para H1, H2, H3, H4, P, Strong e Personalizados)"
+            >
+              <span>
+                {editor.isActive('heading', { level: 1 })
+                  ? 'H1'
+                  : editor.isActive('heading', { level: 2 })
+                    ? 'H2'
+                    : editor.isActive('heading', { level: 3 })
+                      ? 'H3'
+                      : editor.isActive('heading', { level: 4 })
+                        ? 'H4'
+                        : 'P'}
+              </span>
+              <ChevronDown size={11} />
+            </button>
+
+            {bubblePopover === 'heading' && (
+              <div className="absolute left-0 top-full pt-1.5 z-50">
+                <div
+                  className="p-1.5 rounded-xl border w-52 space-y-0.5 max-h-72 overflow-y-auto"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().setParagraph().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <span>Texto normal</span>
+                    <span className="text-[10.5px] font-mono text-[var(--text-muted)]">P</span>
+                  </button>
+                  {([1, 2, 3, 4] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.chain().focus().toggleHeading({ level: lvl }).run();
+                        setBubblePopover(null);
+                      }}
+                      className={`w-full flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer ${
+                        editor.isActive('heading', { level: lvl })
+                          ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      <span
+                        className="font-bold"
+                        style={{ fontSize: lvl === 1 ? '15px' : lvl === 2 ? '14px' : lvl === 3 ? '13px' : '12px' }}
+                      >
+                        Título {lvl}
+                      </span>
+                      <span className="text-[10.5px] font-mono text-[var(--text-muted)]">H{lvl}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().toggleBold().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12.5px] font-bold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <span>Negrito Forte</span>
+                    <span className="text-[10.5px] font-mono text-[var(--text-muted)]">Strong</span>
+                  </button>
+
+                  {customHeadings.length > 0 && (
+                    <>
+                      <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                      <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Personalizados
+                      </div>
+                      {customHeadings.map((ch) => (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            applyCustomHeading(ch);
+                            setBubblePopover(null);
+                          }}
+                          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-[12px] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <span
+                            className="px-1.5 py-0.5 rounded font-semibold truncate"
+                            style={{ color: ch.color, background: ch.bgColor || 'transparent' }}
+                          >
+                            {ch.name}
+                          </span>
+                          <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                            H{ch.level}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            className={btnClass(editor.isActive('bold'))}
+            title="Negrito"
+          >
+            <Bold size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            className={btnClass(editor.isActive('italic'))}
+            title="Itálico"
+          >
+            <Italic size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleUnderline().run()}
+            className={btnClass(editor.isActive('underline'))}
+            title="Sublinhado"
+          >
+            <UnderlineIcon size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleStrike().run()}
+            className={btnClass(editor.isActive('strike'))}
+            title="Tachado"
+          >
+            <Strikethrough size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleCode().run()}
+            className={btnClass(editor.isActive('code'))}
+            title="Código inline"
+          >
+            <Code size={14} />
+          </button>
+
+          <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
+
+          {/* Hover Font Size Picker */}
+          <div
+            className="relative"
+            onMouseEnter={() => setBubblePopover('size')}
+            onMouseLeave={() => setBubblePopover((p) => (p === 'size' ? null : p))}
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setBubblePopover((p) => (p === 'size' ? null : 'size'))}
+              className={`${btnClass(Boolean(editor.getAttributes('textStyle').fontSize))} text-[11.5px] font-semibold px-1.5 min-w-[34px]`}
+              title="Tamanho da fonte (passe o mouse)"
+            >
+              {editor.getAttributes('textStyle').fontSize || 'Tam'}
+            </button>
+            {bubblePopover === 'size' && (
+              <div className="absolute left-0 top-full pt-1.5 z-50">
+                <div
+                  className="p-1.5 rounded-xl border min-w-[110px] space-y-0.5"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().unsetFontSize().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full text-left px-2 py-1 rounded-md text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    Padrão
+                  </button>
+                  {fontSizePalette.map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.chain().focus().setFontSize(sz).run();
+                        setBubblePopover(null);
+                      }}
+                      className={`w-full text-left px-2 py-1 rounded-md text-[12px] cursor-pointer ${
+                        editor.getAttributes('textStyle').fontSize === sz
+                          ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Hover Text Color Picker */}
+          <div
+            className="relative"
+            onMouseEnter={() => setBubblePopover('color')}
+            onMouseLeave={() => setBubblePopover((p) => (p === 'color' ? null : p))}
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setBubblePopover((p) => (p === 'color' ? null : 'color'))}
+              className={`${btnClass(Boolean(editor.getAttributes('textStyle').color))} text-[12.5px] font-bold px-1.5`}
+              title="Cor da fonte (passe o mouse)"
+              style={{
+                color: (editor.getAttributes('textStyle').color as string) || undefined,
+              }}
+            >
+              A
+            </button>
+            {bubblePopover === 'color' && (
+              <div className="absolute left-1/2 -translate-x-1/2 top-full pt-1.5 z-50">
+                <div
+                  className="p-2 rounded-xl border w-48 space-y-2"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Cor da fonte
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    <button
+                      type="button"
+                      title="Cor padrão"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.chain().focus().unsetColor().run();
+                        setBubblePopover(null);
+                      }}
+                      className="w-7 h-7 rounded-md border flex items-center justify-center text-[11px] font-bold text-[var(--text-primary)] hover:scale-105 transition-transform cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      A
+                    </button>
+                    {textColorPalette.map((tc) => (
+                      <button
+                        key={tc.id}
+                        type="button"
+                        title={tc.name}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          editor.chain().focus().setColor(tc.color).run();
+                          setBubblePopover(null);
+                        }}
+                        className="w-7 h-7 rounded-md border flex items-center justify-center text-[12px] font-bold hover:scale-105 transition-transform cursor-pointer"
+                        style={{
+                          color: tc.color,
+                          borderColor: 'var(--border-subtle)',
+                          background: 'var(--bg-canvas)',
+                        }}
+                      >
+                        A
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Hover Highlight Color Picker */}
+          <div
+            className="relative"
+            onMouseEnter={() => setBubblePopover('highlight')}
+            onMouseLeave={() => setBubblePopover((p) => (p === 'highlight' ? null : p))}
+          >
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (highlightPalette[0]) {
+                  editor.chain().focus().toggleHighlight({ color: highlightPalette[0].color }).run();
+                }
+              }}
+              className={btnClass(editor.isActive('highlight'))}
+              title="Destacar (passe o mouse para mais cores)"
+            >
+              <Highlighter size={14} />
+            </button>
+            {bubblePopover === 'highlight' && (
+              <div className="absolute left-1/2 -translate-x-1/2 top-full pt-1.5 z-50">
+                <div
+                  className="p-2 rounded-xl border w-48 space-y-2"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Cor de destaque
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    <button
+                      type="button"
+                      title="Remover destaque"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        editor.chain().focus().unsetHighlight().run();
+                        setBubblePopover(null);
+                      }}
+                      className="w-7 h-7 rounded-md border flex items-center justify-center text-[11px] text-[var(--text-muted)] hover:scale-105 transition-transform cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      ✕
+                    </button>
+                    {highlightPalette.map((hl) => (
+                      <button
+                        key={hl.id}
+                        type="button"
+                        title={hl.name}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          editor.chain().focus().setHighlight({ color: hl.color }).run();
+                          setBubblePopover(null);
+                        }}
+                        className="w-7 h-7 rounded-md border border-black/15 hover:scale-105 transition-transform cursor-pointer"
+                        style={{ background: hl.color }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBlockquote().run()}
+            className={btnClass(editor.isActive('blockquote'))}
+            title="Citação"
+          >
+            <Quote size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleTaskList().run()}
+            className={btnClass(editor.isActive('taskList'))}
+            title="Checklist"
+          >
+            <CheckSquare size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+            className={btnClass(editor.isActive('bulletList'))}
+            title="Lista"
+          >
+            <List size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+            className={btnClass(editor.isActive('orderedList'))}
+            title="Lista numerada"
+          >
+            <ListOrdered size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={setLink}
+            className={btnClass(editor.isActive('link'))}
+            title="Link"
+          >
+            <Link2 size={14} />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const { from, to } = editor.state.selection;
+              const txt = editor.state.doc.textBetween(from, to, ' ');
+              createEntityFromText(txt);
+            }}
+            className={btnClass(false)}
+            title="Criar Entidade a partir do texto selecionado"
+          >
+            <SquarePen size={14} />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const { from, to } = editor.state.selection;
+              openCommentForRange(from, to);
+            }}
+            className={btnClass(editor.isActive('comment'))}
+            title="Comentar texto selecionado (Ctrl + Alt + M)"
+          >
+            <MessageSquare size={14} />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
+            className={btnClass(false)}
+            title="Limpar formatação"
+          >
+            <RemoveFormatting size={14} />
+          </button>
+          <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => moveCurrentBlock('up')}
+            className={btnClass(false)}
+            title="Mover bloco para cima (Alt + ↑)"
+          >
+            <ArrowUp size={13} />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => moveCurrentBlock('down')}
+            className={btnClass(false)}
+            title="Mover bloco para baixo (Alt + ↓)"
+          >
+            <ArrowDown size={13} />
+          </button>
+        </div>
+      </BubbleMenu>
+      </div>
+
+      <EditorContent editor={editor} />
+
+      {/* Fibery-style ⋮⋮ Block Action Menu */}
+      {blockMenu && (
+        <BlockActionMenu
+          top={blockMenu.menuTop}
+          left={blockMenu.menuLeft}
+          nodeType={blockMenu.nodeType}
+          isHeadingCollapsed={blockMenu.isHeadingCollapsed}
+          textColors={textColorPalette}
+          highlightColors={highlightPalette}
+          onClose={() => setBlockMenu(null)}
+          onTurnInto={handleBlockTurnInto}
+          onCreateEntity={() => {
+            const { from, to } = selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+            const txt = editor.state.doc.textBetween(from, to, ' ');
+            createEntityFromText(txt);
+          }}
+          onSetTextColor={(color) => {
+            selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+            if (color) editor.chain().focus().setColor(color).run();
+            else editor.chain().focus().unsetColor().run();
+          }}
+          onSetHighlightColor={(color) => {
+            selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+            if (color) editor.chain().focus().setHighlight({ color }).run();
+            else editor.chain().focus().unsetHighlight().run();
+          }}
+          onToggleHeadingCollapse={
+            blockMenu.nodeType === 'heading' ? handleBlockToggleCollapse : undefined
+          }
+          onToggleTaskDone={
+            blockMenu.nodeType === 'taskList' ? handleBlockToggleTaskDone : undefined
+          }
+          onMoveBlock={(dir) => {
+            const targetIdx = dir === 'up' ? blockMenu.index - 1 : blockMenu.index + 2;
+            moveBlockToIndex(blockMenu.index, targetIdx);
+          }}
+          onDuplicate={handleBlockDuplicate}
+          onCopy={() => {
+            const txt = editor.state.doc.textBetween(
+              blockMenu.pos,
+              blockMenu.pos + blockMenu.size,
+              '\n'
+            );
+            navigator.clipboard?.writeText(txt).catch(() => {});
+          }}
+          onCopyLink={() => {
+            const url = `${window.location.origin}${window.location.pathname}#block-${docKey}-${blockMenu.index}`;
+            navigator.clipboard?.writeText(url).catch(() => {});
+          }}
+          onComment={() => {
+            const from = Math.min(blockMenu.pos + 1, editor.state.doc.content.size);
+            const to = Math.max(from, Math.min(blockMenu.pos + blockMenu.size - 1, editor.state.doc.content.size));
+            openCommentForRange(from, to, blockMenu.menuTop, blockMenu.menuLeft);
+          }}
+          onDelete={handleBlockDelete}
+        />
+      )}
+
+      {/* Fibery-style Inline Comments Popover */}
+      {commentsOpen && (
+        <InlineCommentsPopover
+          threads={docComments}
+          pendingQuote={pendingComment?.quote ?? null}
+          activeThreadId={activeCommentId}
+          top={commentsPos?.top}
+          left={commentsPos?.left}
+          onClose={() => {
+            setCommentsOpen(false);
+            setPendingComment(null);
+          }}
+          onCreateThread={handleCreateCommentThread}
+          onAddReply={(threadId, text) => addCommentReply(docKey, threadId, text)}
+          onToggleResolve={(threadId) => toggleResolveCommentThread(docKey, threadId)}
+          onDeleteThread={(threadId) => deleteCommentThread(docKey, threadId)}
+        />
+      )}
+
+      {/* [[ Wiki-Link Autocomplete Popover */}
+      {wikiState.open && wikiCandidates.length > 0 && (
+        <div
+          className="absolute z-30 w-72 py-1.5 rounded-xl border overflow-hidden"
+          style={{
+            top: wikiState.top,
+            left: wikiState.left,
+            background: 'var(--toolbar-bg)',
+            borderColor: 'var(--toolbar-border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          <div className="px-3 py-1 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+            <Sparkles size={11} style={{ color: 'var(--accent)' }} />
+            Link bidirecional [[...]]
+          </div>
+          <div className="max-h-60 overflow-y-auto px-1">
+            {wikiCandidates.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  insertWikiLink(item.title);
+                }}
+                onMouseEnter={() => setWikiIndex(idx)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                  idx === wikiIndex
+                    ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <span>{item.icon}</span>
+                  <span className="text-[13px] font-medium truncate">{item.title}</span>
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)] shrink-0">{item.kind}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Full Fibery-Style / Slash Command Menu */}
+      {slashState.open && filteredSlashItems.length > 0 && (
+        <div
+          className="absolute z-30 w-72 py-1.5 rounded-xl border overflow-hidden"
+          style={{
+            top: slashState.top,
+            left: slashState.left,
+            background: 'var(--toolbar-bg)',
+            borderColor: 'var(--toolbar-border)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          <div ref={slashListRef} className="max-h-80 overflow-y-auto px-1.5">
+            {filteredSlashItems.map((item, idx) => {
+              const showGroupHeader = item.group !== lastGroup;
+              lastGroup = item.group;
+              return (
+                <React.Fragment key={item.id}>
+                  {showGroupHeader && (
+                    <div className="px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      {item.group}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    data-slash-idx={idx}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => runSlash(item.command)}
+                    onMouseEnter={() => setSlashIndex(idx)}
+                    className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                      idx === slashIndex
+                        ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <span className="w-6 h-6 flex items-center justify-center rounded text-[var(--text-secondary)] shrink-0">
+                      {item.icon}
+                    </span>
+                    <span className="text-[13px] truncate">{item.label}</span>
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

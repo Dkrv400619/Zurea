@@ -1,0 +1,333 @@
+import React, { Suspense, lazy, useState } from 'react';
+import { Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Network, Search, Settings, X } from 'lucide-react';
+import { AuthProvider, useAuth } from './store/AuthContext';
+import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
+import { DialogProvider } from './store/DialogContext';
+import { AppRoute } from './types/workspace';
+import { Sidebar } from './components/Sidebar';
+import { SearchModal } from './components/SearchModal';
+import { AuthModal } from './components/auth/AuthModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { ErrorState, GlobalErrorToast, LoadingState } from './components/StateFeedback';
+import { ZureaLogo } from './components/ZureaLogo';
+
+// Route-level code splitting for faster mobile & desktop startup
+const HomePage = lazy(() => import('./components/HomePage').then((m) => ({ default: m.HomePage })));
+const InboxPage = lazy(() => import('./components/InboxPage').then((m) => ({ default: m.InboxPage })));
+const DocumentPage = lazy(() => import('./components/DocumentPage').then((m) => ({ default: m.DocumentPage })));
+const DatabaseSchemaPage = lazy(() =>
+  import('./components/DatabaseSchemaPage').then((m) => ({ default: m.DatabaseSchemaPage }))
+);
+const DatabaseViewPage = lazy(() =>
+  import('./components/DatabaseViewPage').then((m) => ({ default: m.DatabaseViewPage }))
+);
+const EntityDetailPage = lazy(() =>
+  import('./components/EntityDetailPage').then((m) => ({ default: m.EntityDetailPage }))
+);
+const WhiteboardPage = lazy(() =>
+  import('./components/WhiteboardPage').then((m) => ({ default: m.WhiteboardPage }))
+);
+const GraphViewPage = lazy(() =>
+  import('./components/GraphViewPage').then((m) => ({ default: m.GraphViewPage }))
+);
+const ReportsPage = lazy(() =>
+  import('./components/ReportsPage').then((m) => ({ default: m.ReportsPage }))
+);
+const InvestigationPage = lazy(() =>
+  import('./components/InvestigationPage').then((m) => ({ default: m.InvestigationPage }))
+);
+const TutorialPage = lazy(() =>
+  import('./components/TutorialPage').then((m) => ({ default: m.TutorialPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./components/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const TrashPage = lazy(() => import('./components/TrashPage').then((m) => ({ default: m.TrashPage })));
+const TemplatesPage = lazy(() =>
+  import('./components/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
+);
+const SpaceViewPage = lazy(() =>
+  import('./components/SpaceViewPage').then((m) => ({ default: m.SpaceViewPage }))
+);
+
+function renderRoute(r: AppRoute, isSecondary = false) {
+  switch (r.page) {
+    case 'home':
+      return <HomePage />;
+    case 'inbox':
+      return <InboxPage />;
+    case 'graph':
+      return <GraphViewPage isSecondary={isSecondary} />;
+    case 'reports':
+      return <ReportsPage isSecondary={isSecondary} />;
+    case 'investigation':
+      return <InvestigationPage />;
+    case 'tutorial':
+      return <TutorialPage />;
+    case 'settings':
+      return <SettingsPage />;
+    case 'trash':
+      return <TrashPage />;
+    case 'templates':
+      return <TemplatesPage />;
+    case 'space':
+      return <SpaceViewPage spaceId={r.id} parentDocId={r.parentDocId} isSecondary={isSecondary} />;
+    case 'document':
+      return <DocumentPage documentId={r.id} isSecondary={isSecondary} />;
+    case 'database':
+      return <DatabaseSchemaPage databaseId={r.id} tab={r.tab} />;
+    case 'view':
+      return <DatabaseViewPage viewId={r.id} isSecondary={isSecondary} />;
+    case 'entity':
+      return <EntityDetailPage entityId={r.id} isSecondary={isSecondary} />;
+    case 'whiteboard':
+      return <WhiteboardPage whiteboardId={r.id} isSecondary={isSecondary} />;
+  }
+}
+
+const WorkspaceShell: React.FC = () => {
+  const {
+    loading,
+    loadError,
+    retryLoad,
+    route,
+    setRoute,
+    secondaryRoute,
+    setSecondaryRoute,
+    setSearchOpen,
+    syncStatus,
+    syncNow,
+  } = useWorkspace();
+  const { user, authLoading, openAuthModal } = useAuth();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  if (loading || authLoading) {
+    return <LoadingState fullScreen message="Carregando workspace Zurea..." />;
+  }
+
+  if (!user) {
+    return (
+      <>
+        <AuthModal required />
+        <GlobalErrorToast />
+      </>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="h-screen w-screen bg-[var(--bg-canvas)]">
+        <ErrorState
+          title="Erro ao abrir o Zurea"
+          message={loadError}
+          onRetry={retryLoad}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-[100dvh] w-screen flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Mobile Top Header Bar */}
+      <header
+        className="md:hidden h-12 px-3 border-b flex items-center justify-between gap-2 shrink-0"
+        style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Abrir menu"
+            className="p-2 -ml-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+          >
+            <Menu size={19} />
+          </button>
+          <ZureaLogo size={24} showWordmark />
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => (user ? syncNow() : openAuthModal('login'))}
+            title={
+              user
+                ? syncStatus === 'synced'
+                  ? 'Sincronizado com o servidor'
+                  : syncStatus === 'syncing'
+                    ? 'Sincronizando...'
+                    : 'Clique para sincronizar'
+                : 'Entrar para sincronizar PC e Celular'
+            }
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            {syncStatus === 'syncing' ? (
+              <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)' }} />
+            ) : user && syncStatus === 'synced' ? (
+              <Cloud size={14} className="text-emerald-500" />
+            ) : (
+              <CloudOff size={14} className="text-[var(--text-muted)]" />
+            )}
+            <span>{user ? (syncStatus === 'synced' ? 'Sync' : 'Sync...') : 'Entrar'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Buscar"
+            className="p-2 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Search size={17} />
+          </button>
+        </div>
+      </header>
+
+      {/* Desktop Sidebar */}
+      <div className="hidden md:flex h-full shrink-0">
+        <Sidebar
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        />
+      </div>
+
+      {/* Mobile Slide-Over Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-50 flex"
+          onMouseDown={() => setMobileMenuOpen(false)}
+        >
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" />
+          <div
+            className="relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <Sidebar
+              collapsed={false}
+              onToggleCollapse={() => setMobileMenuOpen(false)}
+              onNavigateMobile={() => setMobileMenuOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Main Content + Split Panel */}
+      <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 h-full overflow-hidden">
+          <ErrorBoundary fallbackTitle="Erro ao exibir esta página">
+            <Suspense fallback={<LoadingState message="Carregando módulo..." />}>
+              {renderRoute(route, false)}
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+
+        {/* Fibery Multi-Panel Split View (Desktop / Tablet) */}
+        {secondaryRoute && (
+          <div
+            className="hidden lg:flex w-1/2 min-w-[340px] max-w-[55%] h-full border-l relative flex-col overflow-hidden"
+            style={{ borderColor: 'var(--border-strong)' }}
+          >
+            <button
+              onClick={() => setSecondaryRoute(null)}
+              title="Fechar painel lateral"
+              className="absolute top-2 right-2 z-30 p-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer shadow-xs"
+            >
+              <X size={14} />
+            </button>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <ErrorBoundary fallbackTitle="Erro no painel lateral">
+                <Suspense fallback={<LoadingState message="Carregando painel..." />}>
+                  {renderRoute(secondaryRoute, true)}
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        className="md:hidden shrink-0 border-t grid grid-cols-5 px-1 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+        style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+        aria-label="Navegação mobile"
+      >
+        {(
+          [
+            {
+              id: 'home',
+              label: 'Início',
+              icon: <Home size={19} />,
+              active: route.page === 'home',
+              onClick: () => setRoute({ page: 'home' }),
+            },
+            {
+              id: 'spaces',
+              label: 'Espaços',
+              icon: <FolderTree size={19} />,
+              active:
+                mobileMenuOpen ||
+                route.page === 'space' ||
+                route.page === 'document' ||
+                route.page === 'view' ||
+                route.page === 'entity',
+              onClick: () => setMobileMenuOpen(true),
+            },
+            {
+              id: 'search',
+              label: 'Buscar',
+              icon: <Search size={19} />,
+              active: false,
+              onClick: () => setSearchOpen(true),
+            },
+            {
+              id: 'graph',
+              label: 'Grafo',
+              icon: <Network size={19} />,
+              active: route.page === 'graph',
+              onClick: () => setRoute({ page: 'graph' }),
+            },
+            {
+              id: 'settings',
+              label: 'Ajustes',
+              icon: <Settings size={19} />,
+              active: route.page === 'settings',
+              onClick: () => setRoute({ page: 'settings' }),
+            },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={item.onClick}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              item.active ? 'font-semibold' : 'text-[var(--text-muted)]'
+            }`}
+            style={item.active ? { color: 'var(--accent)' } : undefined}
+          >
+            {item.icon}
+            <span className="text-[10.5px] leading-none">{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <SearchModal />
+      <AuthModal />
+      <GlobalErrorToast />
+    </div>
+  );
+};
+
+export function App() {
+  return (
+    <ErrorBoundary fallbackTitle="Erro crítico no aplicativo">
+      <DialogProvider>
+        <AuthProvider>
+          <WorkspaceProvider>
+            <WorkspaceShell />
+          </WorkspaceProvider>
+        </AuthProvider>
+      </DialogProvider>
+    </ErrorBoundary>
+  );
+}
+
+export default App;

@@ -1,0 +1,51 @@
+import DOMPurify from 'dompurify';
+
+const ALLOWED_IFRAME_PROTOCOLS = new Set(['https:', 'http:']);
+
+export function sanitizeHtml(dirtyHtml: string): string {
+  if (!dirtyHtml) return '';
+  return DOMPurify.sanitize(dirtyHtml, {
+    USE_PROFILES: { html: true },
+    ADD_ATTR: [
+      'data-callout',
+      'data-column',
+      'data-columns',
+      'data-equation',
+      'data-toggle-block',
+      'data-title',
+      'data-open',
+      'data-collapsed',
+      'data-comment-id',
+      'data-type',
+      'data-checked',
+      'target',
+      'rel',
+      'style',
+    ],
+    FORBID_TAGS: ['script', 'object', 'embed', 'form', 'input', 'textarea', 'select'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick', 'onmouseover', 'onfocus'],
+  });
+}
+
+export function sanitizeSvg(dirtySvg: string): string {
+  if (!dirtySvg) return '';
+  return DOMPurify.sanitize(dirtySvg, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+    FORBID_TAGS: ['script', 'foreignObject'],
+    FORBID_ATTR: ['onerror', 'onload', 'onclick'],
+  });
+}
+
+export function isSafeEmbedUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (!ALLOWED_IFRAME_PROTOCOLS.has(parsed.protocol)) return false;
+    // Disallow javascript: or data: sneaky URLs
+    if (parsed.protocol === 'http:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

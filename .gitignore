@@ -1,0 +1,13 @@
+node_modules
+dist
+server/dist
+server/node_modules
+server/data
+.env
+.env.local
+.env.*.local
+server/.env
+*.db
+*.db-shm
+*.db-wal
+*.log
