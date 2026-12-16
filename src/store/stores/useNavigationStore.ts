@@ -76,6 +76,7 @@ export interface NavigationStoreState {
   secondaryRoute: AppRoute | null;
   searchOpen: boolean;
   quickCaptureOpen: boolean;
+  focusMode: boolean;
   setRoute: (next: AppRoute) => void;
   syncRouteFromHash: () => void;
   setSecondaryRoute: (next: AppRoute | null) => void;
@@ -84,6 +85,8 @@ export interface NavigationStoreState {
   toggleSearchOpen: () => void;
   setQuickCaptureOpen: (open: boolean) => void;
   toggleQuickCapture: () => void;
+  setFocusMode: (open: boolean) => void;
+  toggleFocusMode: () => void;
 }
 
 export const useNavigationStore = create<NavigationStoreState>((set) => ({
@@ -91,6 +94,7 @@ export const useNavigationStore = create<NavigationStoreState>((set) => ({
   secondaryRoute: null,
   searchOpen: false,
   quickCaptureOpen: false,
+  focusMode: false,
 
   setRoute: (next) => {
     set({ route: next });
@@ -119,4 +123,8 @@ export const useNavigationStore = create<NavigationStoreState>((set) => ({
   setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
 
   toggleQuickCapture: () => set((s) => ({ quickCaptureOpen: !s.quickCaptureOpen })),
+
+  setFocusMode: (open) => set({ focusMode: open }),
+
+  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
 }));

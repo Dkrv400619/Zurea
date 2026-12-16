@@ -1,6 +1,13 @@
 import { create } from 'zustand';
 import {
+  Database,
+  DatabaseView,
+  DocumentItem,
+  Entity,
+  FieldValue,
+  Space,
   ThemeMode,
+  Whiteboard,
   WorkspaceSettings,
   WorkspaceState,
 } from '../../types/workspace';
@@ -16,6 +23,13 @@ import {
   parseObsidianVaultFolder,
   parseObsidianVaultZip,
 } from '../../utils/obsidianVault';
+import { normalizeSurfaceTheme, resolveAppearance } from '../../utils/appearance';
+import {
+  exportFullAppBackupZip,
+  FullBackupExportResult,
+  parseAndRestoreFullBackupFile,
+} from '../../utils/fullBackup';
+import { flushPendingAttachments } from '../attachmentsDb';
 import { httpRequest } from '../../core/http/httpClient';
 import { toAppFailure } from '../../core/errors/AppFailure';
 import { reportFailure } from '../../core/errors/globalErrorHandler';
@@ -176,11 +190,14 @@ export interface WorkspaceSyncStoreState {
   redo: () => void;
 
   // Cross-store operations
+  duplicateSpace: (spaceId: string) => Space | null;
   deleteSpace: (spaceId: string) => void;
   installTemplate: (templateId: TemplateId) => void;
 
   // Export / Import / Reset
   exportWorkspace: () => void;
+  exportFullBackup: () => Promise<FullBackupExportResult | null>;
+  importFullBackup: (file: File) => Promise<{ attachmentsRestored: number }>;
   exportObsidianVault: () => Promise<void>;
   importObsidianVault: (
     input: File | FileList
@@ -247,16 +264,32 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   setTheme: (theme) => {
-    set({ theme });
+    const normalized = normalizeSurfaceTheme(theme);
+    set((s) => {
+      const currentAp = resolveAppearance(s.theme, s.settings);
+      return {
+        theme: normalized,
+        settings: {
+          accentColor: s.settings?.accentColor ?? currentAp.accentColor,
+          editorFontSize: s.settings?.editorFontSize ?? currentAp.fontSize,
+          defaultWideDocs: s.settings?.defaultWideDocs ?? currentAp.pageWidth === 'full',
+          ...s.settings,
+          appearance: {
+            ...currentAp,
+            theme: normalized,
+          },
+        },
+      };
+    });
     schedulePersistAndSync();
   },
 
   toggleTheme: () => {
-    const curr = get().theme;
-    const next: ThemeMode =
-      curr === 'light' ? 'dark' : curr === 'dark' ? 'dark-deep' : 'light';
-    set({ theme: next });
-    schedulePersistAndSync();
+    const curr = normalizeSurfaceTheme(get().theme);
+    const order = ['pure', 'warm-paper', 'graphite', 'amoled'] as const;
+    const idx = order.indexOf(curr);
+    const next = order[(idx + 1) % order.length];
+    get().setTheme(next);
   },
 
   setWorkspaceName: (workspaceName) => {
@@ -265,15 +298,44 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   updateSettings: (patch) => {
-    set((s) => ({
-      settings: {
-        accentColor: s.settings?.accentColor ?? '#c86d20',
-        editorFontSize: s.settings?.editorFontSize ?? 'md',
-        defaultWideDocs: s.settings?.defaultWideDocs ?? false,
-        ...s.settings,
-        ...patch,
-      },
-    }));
+    set((s) => {
+      const currentAp = resolveAppearance(s.theme, s.settings);
+      const nextAppearance = patch.appearance
+        ? { ...currentAp, ...patch.appearance }
+        : {
+            ...currentAp,
+            ...(patch.accentColor ? { accentColor: patch.accentColor } : {}),
+            ...(patch.editorFontSize ? { fontSize: patch.editorFontSize } : {}),
+            ...(patch.uiDensity
+              ? { uiDensity: patch.uiDensity === 'compact' ? ('compact' as const) : ('comfortable' as const) }
+              : {}),
+            ...(patch.fontFamily
+              ? {
+                  fontFamily:
+                    patch.fontFamily === 'serif'
+                      ? ('serif' as const)
+                      : patch.fontFamily === 'mono'
+                        ? ('mono' as const)
+                        : ('sans' as const),
+                }
+              : {}),
+            ...(typeof patch.defaultWideDocs === 'boolean'
+              ? { pageWidth: patch.defaultWideDocs ? ('full' as const) : ('standard' as const) }
+              : {}),
+          };
+      const nextTheme = patch.appearance?.theme ? normalizeSurfaceTheme(patch.appearance.theme) : s.theme;
+      return {
+        theme: nextTheme,
+        settings: {
+          accentColor: nextAppearance.accentColor,
+          editorFontSize: nextAppearance.fontSize,
+          defaultWideDocs: nextAppearance.pageWidth === 'full',
+          ...s.settings,
+          ...patch,
+          appearance: nextAppearance,
+        },
+      };
+    });
     schedulePersistAndSync();
   },
 
@@ -297,6 +359,264 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     hydrateAllStores(next);
     set({ canUndo: pastStack.length > 0, canRedo: futureStack.length > 0 });
     persistWorkspaceSnapshot(next).catch(() => {});
+  },
+
+  duplicateSpace: (spaceId) => {
+    const prevSnap = assembleWorkspaceSnapshot();
+    const knowledge = useKnowledgeStore.getState();
+    const dbStore = useDatabaseStore.getState();
+
+    const rootSpace = knowledge.spaces.find((s) => s.id === spaceId);
+    if (!rootSpace) return null;
+
+    const now = new Date().toISOString();
+
+    // 1. Collect spaceId and all descendant sub-spaces
+    const toCloneIds = new Set<string>([spaceId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const sp of knowledge.spaces) {
+        if (sp.parentSpaceId && toCloneIds.has(sp.parentSpaceId) && !toCloneIds.has(sp.id)) {
+          toCloneIds.add(sp.id);
+          added = true;
+        }
+      }
+    }
+
+    const spaceIdMap = new Map<string, string>();
+    for (const oldId of toCloneIds) {
+      spaceIdMap.set(oldId, uid('space'));
+    }
+
+    // 2. Clone Documents (remapping spaceId & parentId)
+    const origDocs = knowledge.documents.filter(
+      (d) => !d.deletedAt && d.spaceId && toCloneIds.has(d.spaceId)
+    );
+    const docIdMap = new Map<string, string>();
+    for (const d of origDocs) docIdMap.set(d.id, uid('doc'));
+
+    const clonedDocs: DocumentItem[] = origDocs.map((d) => ({
+      ...d,
+      id: docIdMap.get(d.id)!,
+      spaceId: d.spaceId ? (spaceIdMap.get(d.spaceId) ?? d.spaceId) : null,
+      parentId: d.parentId ? (docIdMap.get(d.parentId) ?? null) : null,
+      properties: d.properties
+        ? d.properties.map((p) => ({
+            ...p,
+            id: uid('dprop'),
+            value: Array.isArray(p.value) ? [...p.value] : p.value,
+            options: p.options ? p.options.map((o) => ({ ...o })) : undefined,
+          }))
+        : undefined,
+      versions: [],
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: undefined,
+    }));
+
+    // 3. Clone Databases (remapping spaceId, internal relations, fields, templates)
+    const origDbs = dbStore.databases.filter((d) => toCloneIds.has(d.spaceId));
+    const dbIdMap = new Map<string, string>();
+    const fieldIdMap = new Map<string, string>();
+    for (const d of origDbs) {
+      dbIdMap.set(d.id, uid('db'));
+      for (const f of d.fields) fieldIdMap.set(f.id, uid('f'));
+    }
+
+    const clonedDbs: Database[] = origDbs.map((d) => ({
+      ...d,
+      id: dbIdMap.get(d.id)!,
+      spaceId: spaceIdMap.get(d.spaceId) ?? d.spaceId,
+      fields: d.fields.map((f) => {
+        const isInternalRel =
+          f.type === 'relation' && f.targetDatabaseId && dbIdMap.has(f.targetDatabaseId);
+        return {
+          ...f,
+          id: fieldIdMap.get(f.id)!,
+          options: f.options ? f.options.map((o) => ({ ...o })) : undefined,
+          targetDatabaseId: isInternalRel
+            ? dbIdMap.get(f.targetDatabaseId!)
+            : f.targetDatabaseId,
+          reverseFieldId:
+            isInternalRel && f.reverseFieldId
+              ? fieldIdMap.get(f.reverseFieldId)
+              : undefined,
+          rollupConfig: f.rollupConfig
+            ? {
+                ...f.rollupConfig,
+                relationPropertyId:
+                  fieldIdMap.get(f.rollupConfig.relationPropertyId) ??
+                  f.rollupConfig.relationPropertyId,
+                targetPropertyId: f.rollupConfig.targetPropertyId
+                  ? (fieldIdMap.get(f.rollupConfig.targetPropertyId) ??
+                    f.rollupConfig.targetPropertyId)
+                  : undefined,
+              }
+            : undefined,
+        };
+      }),
+      templates: (d.templates ?? []).map((tpl) => {
+        const nextProps: Record<string, FieldValue> = {};
+        for (const [k, v] of Object.entries(tpl.defaultProperties ?? {})) {
+          nextProps[fieldIdMap.get(k) ?? k] = Array.isArray(v) ? [...v] : v;
+        }
+        return {
+          ...tpl,
+          id: uid('dtpl'),
+          defaultProperties: nextProps,
+          createdAt: now,
+          updatedAt: now,
+        };
+      }),
+      automations: (d.automations ?? []).map((r) => ({
+        ...r,
+        id: uid('auto'),
+        triggerFieldId: r.triggerFieldId
+          ? (fieldIdMap.get(r.triggerFieldId) ?? r.triggerFieldId)
+          : undefined,
+        actionFieldId: r.actionFieldId
+          ? (fieldIdMap.get(r.actionFieldId) ?? r.actionFieldId)
+          : undefined,
+      })),
+      buttons: (d.buttons ?? []).map((b) => ({
+        ...b,
+        id: uid('btn'),
+        targetFieldId: b.targetFieldId
+          ? (fieldIdMap.get(b.targetFieldId) ?? b.targetFieldId)
+          : undefined,
+      })),
+      createdAt: now,
+    }));
+
+    // 4. Clone Entities
+    const origEntities = dbStore.entities.filter(
+      (e) => !e.deletedAt && dbIdMap.has(e.databaseId)
+    );
+    const entityIdMap = new Map<string, string>();
+    for (const e of origEntities) entityIdMap.set(e.id, uid('ent'));
+
+    const clonedEntities: Entity[] = origEntities.map((e) => {
+      const nextValues: Record<string, FieldValue> = {};
+      for (const [k, v] of Object.entries(e.values ?? {})) {
+        const mappedKey = fieldIdMap.get(k) ?? k;
+        if (Array.isArray(v)) {
+          nextValues[mappedKey] = v.map((item) => entityIdMap.get(item) ?? item);
+        } else {
+          nextValues[mappedKey] = v;
+        }
+      }
+      return {
+        ...e,
+        id: entityIdMap.get(e.id)!,
+        databaseId: dbIdMap.get(e.databaseId)!,
+        values: nextValues,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: undefined,
+      };
+    });
+
+    // 5. Clone Views
+    const origViews = dbStore.views.filter(
+      (v) => toCloneIds.has(v.spaceId) || dbIdMap.has(v.databaseId)
+    );
+    const viewIdMap = new Map<string, string>();
+    for (const v of origViews) viewIdMap.set(v.id, uid('view'));
+
+    const clonedViews: DatabaseView[] = origViews.map((v) => ({
+      ...v,
+      id: viewIdMap.get(v.id)!,
+      spaceId: spaceIdMap.get(v.spaceId) ?? v.spaceId,
+      databaseId: dbIdMap.get(v.databaseId) ?? v.databaseId,
+      groupByFieldId: v.groupByFieldId
+        ? (fieldIdMap.get(v.groupByFieldId) ?? v.groupByFieldId)
+        : undefined,
+      dateFieldId: v.dateFieldId ? (fieldIdMap.get(v.dateFieldId) ?? v.dateFieldId) : undefined,
+      startDateFieldId: v.startDateFieldId
+        ? (fieldIdMap.get(v.startDateFieldId) ?? v.startDateFieldId)
+        : undefined,
+      endDateFieldId: v.endDateFieldId
+        ? (fieldIdMap.get(v.endDateFieldId) ?? v.endDateFieldId)
+        : undefined,
+      sortFieldId: v.sortFieldId ? (fieldIdMap.get(v.sortFieldId) ?? v.sortFieldId) : undefined,
+      filterFieldId: v.filterFieldId
+        ? (fieldIdMap.get(v.filterFieldId) ?? v.filterFieldId)
+        : undefined,
+      hiddenFieldIds: v.hiddenFieldIds
+        ? v.hiddenFieldIds.map((fid) => fieldIdMap.get(fid) ?? fid)
+        : undefined,
+      createdAt: now,
+    }));
+
+    // 6. Clone Whiteboards
+    const origWbs = knowledge.whiteboards.filter((wb) => toCloneIds.has(wb.spaceId));
+    const clonedWbs: Whiteboard[] = origWbs.map((wb) => {
+      const nodeIdMap = new Map<string, string>();
+      for (const n of wb.nodes) nodeIdMap.set(n.id, uid('wn'));
+      return {
+        ...wb,
+        id: uid('wb'),
+        spaceId: spaceIdMap.get(wb.spaceId) ?? wb.spaceId,
+        nodes: wb.nodes.map((n) => ({
+          ...n,
+          id: nodeIdMap.get(n.id)!,
+          entityId: n.entityId ? (entityIdMap.get(n.entityId) ?? n.entityId) : undefined,
+        })),
+        edges: wb.edges.map((ed) => ({
+          ...ed,
+          id: uid('we'),
+          fromNodeId: nodeIdMap.get(ed.fromNodeId) ?? ed.fromNodeId,
+          toNodeId: nodeIdMap.get(ed.toNodeId) ?? ed.toNodeId,
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    // 7. Build cloned Spaces (remapping parentSpaceId & defaultViewId)
+    const clonedSpaces: Space[] = knowledge.spaces
+      .filter((sp) => toCloneIds.has(sp.id))
+      .map((sp) => ({
+        ...sp,
+        id: spaceIdMap.get(sp.id)!,
+        name: sp.id === rootSpace.id ? `${sp.name} (cópia)` : sp.name,
+        parentSpaceId:
+          sp.id === rootSpace.id
+            ? sp.parentSpaceId ?? null
+            : sp.parentSpaceId
+              ? (spaceIdMap.get(sp.parentSpaceId) ?? sp.parentSpaceId)
+              : null,
+        defaultViewId: sp.defaultViewId
+          ? (viewIdMap.get(sp.defaultViewId) ?? sp.defaultViewId)
+          : undefined,
+        defaultProperties: sp.defaultProperties
+          ? sp.defaultProperties.map((p) => ({
+              ...p,
+              id: uid('dprop'),
+              options: p.options ? p.options.map((o) => ({ ...o })) : undefined,
+            }))
+          : undefined,
+        createdAt: now,
+      }));
+
+    const newRootSpace = clonedSpaces.find((s) => s.id === spaceIdMap.get(rootSpace.id))!;
+
+    useKnowledgeStore.setState({
+      spaces: [...knowledge.spaces, ...clonedSpaces],
+      documents: [...knowledge.documents, ...clonedDocs],
+      whiteboards: [...knowledge.whiteboards, ...clonedWbs],
+    });
+    useDatabaseStore.setState({
+      databases: [...dbStore.databases, ...clonedDbs],
+      entities: [...dbStore.entities, ...clonedEntities],
+      views: [...dbStore.views, ...clonedViews],
+    });
+
+    if (prevSnap) pushStructuralHistory(prevSnap);
+    schedulePersistAndSync();
+    useNavigationStore.getState().setRoute({ page: 'space', id: newRootSpace.id, parentDocId: null });
+    return newRootSpace;
   },
 
   deleteSpace: (spaceId) => {
@@ -692,6 +1012,22 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     a.download = `zurea-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  },
+
+  exportFullBackup: async () => {
+    const snap = assembleWorkspaceSnapshot();
+    if (!snap) return null;
+    return exportFullAppBackupZip(snap);
+  },
+
+  importFullBackup: async (file) => {
+    const { state: restored, attachmentsRestored } = await parseAndRestoreFullBackupFile(file);
+    hydrateAllStores(restored);
+    await persistWorkspaceSnapshot(restored, { forceFullRewrite: true });
+    schedulePersistAndSync();
+    flushPendingAttachments().catch(() => {});
+    useNavigationStore.getState().setRoute({ page: 'home' });
+    return { attachmentsRestored };
   },
 
   exportObsidianVault: async () => {

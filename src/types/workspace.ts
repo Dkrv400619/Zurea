@@ -1,4 +1,42 @@
-export type ThemeMode = 'light' | 'dark' | 'dark-deep';
+export type SurfaceTheme = 'pure' | 'warm-paper' | 'graphite' | 'amoled';
+
+export type ThemeMode = 'light' | 'dark' | 'dark-deep' | SurfaceTheme;
+
+export type AccentPresetId =
+  | 'indigo'
+  | 'emerald'
+  | 'amber'
+  | 'terracotta'
+  | 'cyan'
+  | 'violet'
+  | 'slate';
+
+export type AppearanceFontFamily = 'sans' | 'serif' | 'mono';
+
+export type PageWidthMode = 'narrow' | 'standard' | 'full';
+
+export type UiDensityMode = 'comfortable' | 'compact';
+
+export interface AppearanceSettings {
+  theme: SurfaceTheme;
+  accentColor: AccentPresetId | string;
+  fontFamily: AppearanceFontFamily;
+  fontSize: 'sm' | 'md' | 'lg';
+  pageWidth: PageWidthMode;
+  uiDensity: UiDensityMode;
+}
+
+export interface DocumentCover {
+  type: 'gradient' | 'solid' | 'image';
+  value: string;
+  positionY?: number; // 0 to 100
+}
+
+export interface DocumentDisplayPrefs {
+  fontFamily?: AppearanceFontFamily;
+  pageWidth?: PageWidthMode;
+  fontSize?: 'sm' | 'md' | 'lg';
+}
 
 export type FieldType =
   | 'text'
@@ -202,6 +240,8 @@ export interface DocumentItem {
   title: string;
   icon: string;
   coverUrl?: string;
+  cover?: DocumentCover;
+  displayPrefs?: DocumentDisplayPrefs;
   properties?: DocProperty[];
   versions?: DocumentVersion[];
   childViewMode?: SpaceViewMode;
@@ -425,6 +465,7 @@ export interface WorkspaceSettings {
   timeFormat?: '24h' | '12h';
   numberFormat?: '1.234.567,89' | '1,234,567.89';
   // Appearance & Navigation
+  appearance?: AppearanceSettings;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';
   uiDensity?: 'compact' | 'default' | 'comfortable';

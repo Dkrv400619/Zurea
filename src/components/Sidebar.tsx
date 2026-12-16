@@ -170,6 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const entities = useDatabaseStore((s) => s.entities);
   const createDatabase = useDatabaseStore((s) => s.createDatabase);
   const updateDatabase = useDatabaseStore((s) => s.updateDatabase);
+  const duplicateDatabase = useDatabaseStore((s) => s.duplicateDatabase);
   const deleteDatabase = useDatabaseStore((s) => s.deleteDatabase);
   const createView = useDatabaseStore((s) => s.createView);
   const updateView = useDatabaseStore((s) => s.updateView);
@@ -189,6 +190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const syncStatus = useWorkspaceSyncStore((s) => s.syncStatus);
   const syncVersion = useWorkspaceSyncStore((s) => s.syncVersion);
   const syncNow = useWorkspaceSyncStore((s) => s.syncNow);
+  const duplicateSpace = useWorkspaceSyncStore((s) => s.duplicateSpace);
   const deleteSpace = useWorkspaceSyncStore((s) => s.deleteSpace);
 
   const state = initialized
@@ -1794,6 +1796,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Pencil size={14} /> <span>Renomear Space</span>
               </button>
               <button
+                onClick={() => {
+                  duplicateSpace(sp.id);
+                  showToast('Space duplicado!');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Copy size={14} /> <span>Duplicar Space</span>
+              </button>
+              <button
                 onClick={async () => {
                   const spId = sp.id;
                   const spName = sp.name;
@@ -1897,6 +1909,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
               >
                 <Pencil size={14} /> <span>Renomear Database</span>
+              </button>
+              <button
+                onClick={() => {
+                  duplicateDatabase(db.id);
+                  showToast('Database duplicado!');
+                  setContextMenu(null);
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Copy size={14} /> <span>Duplicar Database</span>
               </button>
               <button
                 onClick={async () => {

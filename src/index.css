@@ -105,6 +105,217 @@
   --accent-soft: #152238;
 }
 
+/* =====================================================================
+   Zurea Semantic Surface Presets (data-theme) & Calibrated Accents
+   ===================================================================== */
+:root,
+html[data-theme='pure'] {
+  --bg-canvas: #ffffff;
+  --bg-sidebar: #f8f9fa;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #f1f3f5;
+  --bg-hover: #e9ecef;
+  --border-subtle: #e8eaed;
+  --border-strong: #d5d9df;
+  --text-primary: #1a1c1e;
+  --text-secondary: #5a6068;
+  --text-muted: #8b919a;
+  --toolbar-bg: #ffffff;
+  --toolbar-border: #e2e5ea;
+  --shadow-float: 0 8px 28px -4px rgba(26, 28, 30, 0.12), 0 2px 8px -2px rgba(26, 28, 30, 0.06);
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.12);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(79, 70, 229, 0.12);
+  --text-active: #4338ca;
+}
+
+html[data-theme='warm-paper'] {
+  --bg-canvas: #faf7f2;
+  --bg-sidebar: #f3eee5;
+  --bg-elevated: #fffdf9;
+  --bg-subtle: #ede6da;
+  --bg-hover: #e5dccd;
+  --border-subtle: #e6dfd3;
+  --border-strong: #d5cab9;
+  --text-primary: #2a2520;
+  --text-secondary: #685f56;
+  --text-muted: #988e83;
+  --toolbar-bg: #fffdf9;
+  --toolbar-border: #e1d8c9;
+  --shadow-float: 0 8px 28px -4px rgba(42, 37, 32, 0.12), 0 2px 8px -2px rgba(42, 37, 32, 0.06);
+}
+
+html[data-theme='graphite'] {
+  --bg-canvas: #16171a;
+  --bg-sidebar: #1d1f23;
+  --bg-elevated: #202227;
+  --bg-subtle: #25282e;
+  --bg-hover: #2d3138;
+  --border-subtle: #2a2d33;
+  --border-strong: #3b4049;
+  --text-primary: #eceef2;
+  --text-secondary: #a2a8b4;
+  --text-muted: #707784;
+  --toolbar-bg: #22252b;
+  --toolbar-border: #353942;
+  --shadow-float: 0 12px 32px -4px rgba(0, 0, 0, 0.55), 0 2px 10px -2px rgba(0, 0, 0, 0.35);
+}
+
+html[data-theme='amoled'] {
+  --bg-canvas: #000000;
+  --bg-sidebar: #0c0c0e;
+  --bg-elevated: #0e0e11;
+  --bg-subtle: #151519;
+  --bg-hover: #1d1d22;
+  --border-subtle: #1e1e22;
+  --border-strong: #2e2e36;
+  --text-primary: #f2f2f5;
+  --text-secondary: #a0a0ab;
+  --text-muted: #6c6c77;
+  --toolbar-bg: #111114;
+  --toolbar-border: #26262e;
+  --shadow-float: 0 16px 40px -4px rgba(0, 0, 0, 0.85), 0 4px 14px -2px rgba(0, 0, 0, 0.65);
+}
+
+/* Calibrated Accent Presets — Light Surfaces */
+html[data-accent='indigo'] {
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.12);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(79, 70, 229, 0.12);
+  --text-active: #4338ca;
+}
+
+html[data-accent='emerald'] {
+  --accent: #059669;
+  --accent-hover: #047857;
+  --accent-soft: rgba(5, 150, 105, 0.12);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(5, 150, 105, 0.12);
+  --text-active: #047857;
+}
+
+html[data-accent='amber'] {
+  --accent: #d97706;
+  --accent-hover: #b45309;
+  --accent-soft: rgba(217, 119, 6, 0.14);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(217, 119, 6, 0.14);
+  --text-active: #b45309;
+}
+
+html[data-accent='terracotta'] {
+  --accent: #c25934;
+  --accent-hover: #a74726;
+  --accent-soft: rgba(194, 89, 52, 0.13);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(194, 89, 52, 0.13);
+  --text-active: #9a3f20;
+}
+
+html[data-accent='cyan'] {
+  --accent: #0891b2;
+  --accent-hover: #0e7490;
+  --accent-soft: rgba(8, 145, 178, 0.13);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(8, 145, 178, 0.13);
+  --text-active: #0e7490;
+}
+
+html[data-accent='violet'] {
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-soft: rgba(124, 58, 237, 0.12);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(124, 58, 237, 0.12);
+  --text-active: #6d28d9;
+}
+
+html[data-accent='slate'] {
+  --accent: #475569;
+  --accent-hover: #334155;
+  --accent-soft: rgba(71, 85, 105, 0.13);
+  --accent-foreground: #ffffff;
+  --bg-active: rgba(71, 85, 105, 0.13);
+  --text-active: #334155;
+}
+
+/* Calibrated Accent Presets — Dark Surfaces */
+html.dark[data-accent='indigo'] {
+  --accent: #818cf8;
+  --accent-hover: #6366f1;
+  --accent-soft: rgba(129, 140, 248, 0.2);
+  --accent-foreground: #0f1021;
+  --bg-active: rgba(129, 140, 248, 0.2);
+  --text-active: #a5b4fc;
+}
+
+html.dark[data-accent='emerald'] {
+  --accent: #34d399;
+  --accent-hover: #10b981;
+  --accent-soft: rgba(52, 211, 153, 0.18);
+  --accent-foreground: #042016;
+  --bg-active: rgba(52, 211, 153, 0.18);
+  --text-active: #6ee7b7;
+}
+
+html.dark[data-accent='amber'] {
+  --accent: #fbbf24;
+  --accent-hover: #f59e0b;
+  --accent-soft: rgba(251, 191, 36, 0.2);
+  --accent-foreground: #1a1204;
+  --bg-active: rgba(251, 191, 36, 0.2);
+  --text-active: #fcd34d;
+}
+
+html.dark[data-accent='terracotta'] {
+  --accent: #ea845e;
+  --accent-hover: #dd6f47;
+  --accent-soft: rgba(234, 132, 94, 0.2);
+  --accent-foreground: #1c0c06;
+  --bg-active: rgba(234, 132, 94, 0.2);
+  --text-active: #f4a384;
+}
+
+html.dark[data-accent='cyan'] {
+  --accent: #22d3ee;
+  --accent-hover: #06b6d4;
+  --accent-soft: rgba(34, 211, 238, 0.18);
+  --accent-foreground: #041d24;
+  --bg-active: rgba(34, 211, 238, 0.18);
+  --text-active: #67e8f9;
+}
+
+html.dark[data-accent='violet'] {
+  --accent: #a78bfa;
+  --accent-hover: #8b5cf6;
+  --accent-soft: rgba(167, 139, 250, 0.2);
+  --accent-foreground: #140b29;
+  --bg-active: rgba(167, 139, 250, 0.2);
+  --text-active: #c4b5fd;
+}
+
+html.dark[data-accent='slate'] {
+  --accent: #94a3b8;
+  --accent-hover: #cbd5e1;
+  --accent-soft: rgba(148, 163, 184, 0.2);
+  --accent-foreground: #0f172a;
+  --bg-active: rgba(148, 163, 184, 0.2);
+  --text-active: #cbd5e1;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+input[type='checkbox'] {
+  accent-color: var(--accent);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -122,12 +333,14 @@ body,
 }
 
 /* Platform Density, Radius & Motion Preferences */
-html.density-compact {
+html.density-compact,
+html[data-density='compact'] {
   font-size: 14.5px;
 }
 
-html.density-comfortable {
-  font-size: 16.5px;
+html.density-comfortable,
+html[data-density='comfortable'] {
+  font-size: 16px;
 }
 
 html.radius-sharp .rounded-xl,
@@ -183,8 +396,9 @@ html.reduce-motion *::after {
 
 .zurea-editor {
   outline: none;
-  font-size: var(--editor-font-size, 15px);
-  line-height: 1.68;
+  font-family: var(--editor-font-family, var(--app-font-family, 'Inter', sans-serif));
+  font-size: var(--editor-font-size, 15.5px);
+  line-height: var(--editor-line-height, 1.7);
   color: var(--text-primary);
   padding-left: 38px;
 }

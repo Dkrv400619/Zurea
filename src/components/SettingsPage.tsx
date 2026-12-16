@@ -60,6 +60,14 @@ import {
   NotificationPreferences,
 } from '../types/workspace';
 import { uid } from '../utils/id';
+import {
+  ACCENT_PRESETS as APPEARANCE_ACCENT_PRESETS,
+  getAccentDisplayHex,
+  getFontFamilyStack,
+  isDarkSurfaceTheme,
+  resolveAppearance,
+  SURFACE_THEMES,
+} from '../utils/appearance';
 
 type SettingsTab =
   | 'appearance'
@@ -222,6 +230,8 @@ export const SettingsPage: React.FC = () => {
     setWorkspaceName,
     updateSettings,
     exportWorkspace,
+    exportFullBackup,
+    importFullBackup,
     importWorkspace,
     exportObsidianVault,
     importObsidianVault,
@@ -252,8 +262,11 @@ export const SettingsPage: React.FC = () => {
   const [notifSourceFilter, setNotifSourceFilter] = useState<'inbox' | 'email' | 'desktop' | 'slack'>('inbox');
   const [serverBackups, setServerBackups] = useState<ServerBackupItem[]>([]);
   const [loadingBackups, setLoadingBackups] = useState(false);
+  const [exportingFullBackup, setExportingFullBackup] = useState(false);
+  const [restoringFullBackup, setRestoringFullBackup] = useState(false);
 
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
+  const fullBackupInputRef = useRef<HTMLInputElement | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -402,6 +415,61 @@ export const SettingsPage: React.FC = () => {
         : g.items,
     }))
     .filter((g) => g.items.length > 0);
+
+  const handleExportFullBackup = async () => {
+    setExportingFullBackup(true);
+    try {
+      const res = await exportFullBackup();
+      if (res) {
+        const kb = Math.max(1, Math.round(res.sizeBytes / 1024));
+        await showAlert({
+          title: 'Backup completo baixado!',
+          message: `Arquivo "${res.fileName}" (${kb} KB) salvo com todos os espaços, documentos, versões, bases, entidades, investigações, configurações e ${res.attachmentsCount} anexo(s) binário(s).`,
+          variant: 'success',
+        });
+      }
+    } catch (err) {
+      await showAlert({
+        title: 'Erro ao gerar backup completo',
+        message: toAppFailure(err).userMessage,
+        variant: 'error',
+      });
+    } finally {
+      setExportingFullBackup(false);
+    }
+  };
+
+  const handleImportFullBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const ok = await showConfirm({
+      title: 'Restaurar backup completo?',
+      message: `Os dados atuais serão substituídos pelo arquivo "${file.name}" (incluindo anexos binários se for .zip). Deseja continuar?`,
+      confirmLabel: 'Restaurar',
+    });
+    if (!ok) {
+      e.target.value = '';
+      return;
+    }
+    setRestoringFullBackup(true);
+    try {
+      const res = await importFullBackup(file);
+      await showAlert({
+        title: 'Backup restaurado com sucesso!',
+        message: `Workspace restaurado integralmente${res.attachmentsRestored > 0 ? ` com ${res.attachmentsRestored} anexo(s) binário(s)` : ''}.`,
+        variant: 'success',
+      });
+    } catch (err) {
+      await showAlert({
+        title: 'Falha ao restaurar backup',
+        message: err instanceof Error ? err.message : 'Arquivo de backup inválido.',
+        variant: 'error',
+      });
+    } finally {
+      setRestoringFullBackup(false);
+      e.target.value = '';
+    }
+  };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -558,29 +626,58 @@ export const SettingsPage: React.FC = () => {
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto px-5 md:px-10 py-8 space-y-6 pb-24">
           {/* ==================== 0. APPEARANCE & PLATFORM THEME ==================== */}
-          {activeTab === 'appearance' && (
+          {activeTab === 'appearance' && (() => {
+            const ap = resolveAppearance(state.theme, settings);
+            const isDark = isDarkSurfaceTheme(ap.theme);
+            const accentHex = getAccentDisplayHex(ap.accentColor, isDark);
+
+            const updateAppearance = (patch: Partial<typeof ap>) => {
+              const next = { ...ap, ...patch };
+              updateSettings({
+                appearance: next,
+                accentColor: next.accentColor,
+                editorFontSize: next.fontSize,
+                defaultWideDocs: next.pageWidth === 'full',
+                uiDensity: next.uiDensity,
+                fontFamily: next.fontFamily === 'sans' ? 'inter' : next.fontFamily,
+              });
+            };
+
+            return (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full mb-1.5" style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}>
+                  <div
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full mb-1.5"
+                    style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}
+                  >
                     <Sparkles size={11} /> Personalização Visual
                   </div>
                   <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                    Aparência & Interface
+                    Aparência & Design Editorial
                   </h1>
                   <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                    Personalize tema, cor de destaque global, tipografia, densidade e cantos da plataforma.
+                    Escolha o tema de superfície, cor de acento, tipografia, largura de leitura e densidade com prévia ao vivo.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    setTheme('light');
+                    setTheme('pure');
                     updateSettings({
-                      visualTheme: 'warm',
-                      accentColor: '#c86d20',
+                      appearance: {
+                        theme: 'pure',
+                        accentColor: 'indigo',
+                        fontFamily: 'sans',
+                        fontSize: 'md',
+                        pageWidth: 'standard',
+                        uiDensity: 'comfortable',
+                      },
+                      accentColor: 'indigo',
+                      editorFontSize: 'md',
+                      defaultWideDocs: false,
                       fontFamily: 'inter',
-                      uiDensity: 'default',
+                      uiDensity: 'comfortable',
                       borderRadius: 'soft',
                       reduceMotion: false,
                     });
@@ -592,91 +689,74 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* 1. Visual Theme Cards (Claro / Escuro / Escuro Profundo) */}
+              {/* 1. Surface Theme Mini-Swatch Cards (Puro / Papel Quente / Grafite / AMOLED) */}
               <section
                 className="p-5 rounded-2xl border space-y-4"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Modo de Exibição
+                  Tema de Superfície
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {(
-                    [
-                      {
-                        id: 'light',
-                        title: 'Claro',
-                        desc: 'Limpo e iluminado',
-                        bg: '#ffffff',
-                        side: '#f4f2ee',
-                        card: '#f8f6f2',
-                        bar: '#d7d0c5',
-                      },
-                      {
-                        id: 'dark',
-                        title: 'Escuro',
-                        desc: 'Conforto equilibrado',
-                        bg: '#1a1816',
-                        side: '#22201e',
-                        card: '#2b2825',
-                        bar: '#433e38',
-                      },
-                      {
-                        id: 'dark-deep',
-                        title: 'Escuro Profundo',
-                        desc: 'Preto puro AMOLED',
-                        bg: '#000000',
-                        side: '#09090b',
-                        card: '#141418',
-                        bar: '#272732',
-                      },
-                    ] as const
-                  ).map((tm) => {
-                    const active = state.theme === tm.id;
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {SURFACE_THEMES.map((tm) => {
+                    const active = ap.theme === tm.id;
                     return (
                       <button
                         key={tm.id}
                         type="button"
                         onClick={() => setTheme(tm.id)}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                          active ? 'ring-2 ring-[var(--accent)] border-transparent' : 'hover:border-[var(--border-strong)]'
+                          active
+                            ? 'ring-2 ring-[var(--accent)] border-transparent'
+                            : 'hover:border-[var(--border-strong)]'
                         }`}
                         style={{
                           background: 'var(--bg-canvas)',
                           borderColor: 'var(--border-subtle)',
                         }}
                       >
-                        {/* Mini UI Mockup */}
+                        {/* Mini UI Swatch */}
                         <div
                           className="h-20 rounded-lg border overflow-hidden flex mb-2.5"
-                          style={{ background: tm.bg, borderColor: tm.bar }}
+                          style={{ background: tm.bg, borderColor: tm.border }}
                         >
-                          <div className="w-1/4 h-full p-1.5 space-y-1" style={{ background: tm.side }}>
-                            <div className="h-1.5 w-8 rounded-full" style={{ background: currentAccent }} />
-                            <div className="h-1 w-6 rounded-full opacity-50" style={{ background: tm.bar }} />
-                            <div className="h-1 w-7 rounded-full opacity-50" style={{ background: tm.bar }} />
+                          <div
+                            className="w-1/4 h-full p-1.5 space-y-1 border-r"
+                            style={{ background: tm.surface, borderColor: tm.border }}
+                          >
+                            <div className="h-1.5 w-8 rounded-full" style={{ background: accentHex }} />
+                            <div className="h-1 w-6 rounded-full opacity-35" style={{ background: tm.text }} />
+                            <div className="h-1 w-7 rounded-full opacity-25" style={{ background: tm.text }} />
                           </div>
-                          <div className="flex-1 p-2 space-y-1.5">
-                            <div className="h-2 w-12 rounded-full" style={{ background: tm.bar }} />
-                            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                              <div className="h-8 rounded" style={{ background: tm.card }} />
-                              <div className="h-8 rounded" style={{ background: tm.card }} />
+                          <div className="flex-1 p-2.5 space-y-1.5">
+                            <div className="h-2 w-16 rounded-full opacity-80" style={{ background: tm.text }} />
+                            <div className="h-1.5 w-24 rounded-full opacity-30" style={{ background: tm.text }} />
+                            <div className="h-1.5 w-20 rounded-full opacity-25" style={{ background: tm.text }} />
+                            <div className="pt-1 flex gap-1.5">
+                              <div className="h-3.5 w-10 rounded-md" style={{ background: accentHex }} />
+                              <div
+                                className="h-3.5 w-12 rounded-md border"
+                                style={{ background: tm.surface, borderColor: tm.border }}
+                              />
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <div>
                             <div className="font-semibold text-[13px] text-[var(--text-primary)]">
-                              {tm.title}
+                              {tm.name}
                             </div>
-                            <div className="text-[11px] text-[var(--text-muted)]">{tm.desc}</div>
+                            <div className="text-[11px] text-[var(--text-muted)]">{tm.description}</div>
                           </div>
                           {active && (
                             <span
-                              className="w-5 h-5 rounded-full flex items-center justify-center text-white shrink-0"
-                              style={{ background: 'var(--accent)' }}
+                              className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
+                              style={{
+                                background: 'var(--accent)',
+                                color: 'var(--accent-foreground, #ffffff)',
+                              }}
                             >
                               <Check size={12} />
                             </span>
@@ -686,83 +766,69 @@ export const SettingsPage: React.FC = () => {
                     );
                   })}
                 </div>
-
-                {/* Surface Tone: Warm vs Neutral (Dropdown) */}
-                <div className="pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <SettingRow
-                    title="Tom da Superfície"
-                    description="Tons quentes (papel/Fibery) ou frios neutros (Linear/Notion)"
-                    control={
-                      <select
-                        value={currentVisualTheme}
-                        onChange={(e) =>
-                          updateSettings({ visualTheme: e.target.value as 'warm' | 'neutral' })
-                        }
-                        className={selectClass}
-                        style={{ borderColor: 'var(--border-strong)' }}
-                      >
-                        <option value="warm">Quente (Papel / Fibery)</option>
-                        <option value="neutral">Neutro (Linear / Notion)</option>
-                      </select>
-                    }
-                  />
-                </div>
               </section>
 
-              {/* 2. Cor de Destaque Global (Accent Dropdown + Custom Picker + Live Preview) */}
+              {/* 2. Cor de Acento (7 Bolinhas Calibradas + Custom + Live Preview) */}
               <section
                 className="p-5 rounded-2xl border space-y-4"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
-                <SettingRow
-                  title="Cor de Destaque (Accent Global)"
-                  description="Aplicada em botões, abas ativas, barra lateral, badges e links"
-                  control={
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <span
-                        className="w-6 h-6 rounded-full border border-black/15 shrink-0"
-                        style={{ background: currentAccent }}
-                      />
-                      <select
-                        value={
-                          ACCENT_PRESETS.some(
-                            (p) => p.hex.toLowerCase() === currentAccent.toLowerCase()
-                          )
-                            ? ACCENT_PRESETS.find(
-                                (p) => p.hex.toLowerCase() === currentAccent.toLowerCase()
-                              )!.hex
-                            : '__custom'
-                        }
-                        onChange={(e) => {
-                          if (e.target.value !== '__custom') {
-                            updateSettings({ accentColor: e.target.value });
-                          }
-                        }}
-                        className={selectClass}
-                        style={{ borderColor: 'var(--border-strong)' }}
-                      >
-                        {ACCENT_PRESETS.map((c) => (
-                          <option key={c.hex} value={c.hex}>
-                            {c.label} ({c.hex.toUpperCase()})
-                          </option>
-                        ))}
-                        <option value="__custom">Personalizada ({currentAccent.toUpperCase()})</option>
-                      </select>
-                      <label
-                        title="Escolher qualquer cor personalizada"
-                        className="inline-flex items-center justify-center w-9 h-9 rounded-lg border cursor-pointer shrink-0 hover:bg-[var(--bg-hover)]"
-                        style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
-                      >
-                        <input
-                          type="color"
-                          value={currentAccent}
-                          onChange={(e) => updateSettings({ accentColor: e.target.value })}
-                          className="w-5 h-5 bg-transparent border-0 p-0 cursor-pointer"
-                        />
-                      </label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      Cor de Acento
                     </div>
-                  }
-                />
+                    <div className="text-[12px] text-[var(--text-muted)]">
+                      Aplicada em links <code>[[...]]</code>, sidebar ativa, botões primários, checkboxes e seleção
+                    </div>
+                  </div>
+                  <label
+                    title="Escolher cor personalizada"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                  >
+                    <input
+                      type="color"
+                      value={accentHex}
+                      onChange={(e) => updateAppearance({ accentColor: e.target.value })}
+                      className="w-4 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                    />
+                    <span>Personalizada</span>
+                  </label>
+                </div>
+
+                {/* Clickable Accent Dots */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {APPEARANCE_ACCENT_PRESETS.map((preset) => {
+                    const active = ap.accentColor === preset.id;
+                    const swatchColor = isDark ? preset.darkHex : preset.lightHex;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => updateAppearance({ accentColor: preset.id })}
+                        title={preset.name}
+                        className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-full border text-[12px] font-medium transition-all cursor-pointer ${
+                          active
+                            ? 'ring-2 ring-[var(--accent)] border-transparent font-semibold text-[var(--text-primary)]'
+                            : 'text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
+                        }`}
+                        style={{
+                          background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <span
+                          className="w-4 h-4 rounded-full flex items-center justify-center shrink-0"
+                          style={{ background: swatchColor }}
+                        >
+                          {active && <Check size={10} color={preset.foreground} />}
+                        </span>
+                        <span>{preset.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
                 {/* Live Accent Preview Strip */}
                 <div
@@ -771,8 +837,11 @@ export const SettingsPage: React.FC = () => {
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className="px-3 py-1 rounded-lg text-[12px] font-semibold text-white"
-                      style={{ background: 'var(--accent)' }}
+                      className="px-3 py-1 rounded-lg text-[12px] font-semibold"
+                      style={{
+                        background: 'var(--accent)',
+                        color: 'var(--accent-foreground, #ffffff)',
+                      }}
                     >
                       Botão Primário
                     </span>
@@ -783,10 +852,10 @@ export const SettingsPage: React.FC = () => {
                       Item Ativo
                     </span>
                     <span
-                      className="px-2.5 py-1 rounded-full text-[11.5px] font-medium"
+                      className="px-2 py-0.5 rounded-md text-[12px] font-medium"
                       style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}
                     >
-                      Badge / Tag
+                      [[Link Interno]]
                     </span>
                   </div>
                   <span className="text-[11.5px] text-[var(--text-muted)]">
@@ -795,105 +864,209 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </section>
 
-              {/* 3. Tipografia, Densidade, Cantos & Movimento (Dropdowns) */}
+              {/* 3. Tipografia, Tamanho, Largura de Leitura & Densidade (Segmented Controls + Live Preview) */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border space-y-5"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
-                <div className="pb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <Type size={14} /> Layout & Ergonomia da Plataforma
+                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Type size={14} /> Tipografia, Leitura & Densidade
                 </div>
 
-                <SettingRow
-                  title="Tipografia da Interface"
-                  description="Define a fonte principal usada nos menus, tabelas e notas"
-                  control={
-                    <select
-                      value={settings?.fontFamily ?? 'inter'}
-                      onChange={(e) =>
-                        updateSettings({
-                          fontFamily: e.target.value as 'inter' | 'system' | 'serif' | 'mono',
-                        })
-                      }
-                      className={selectClass}
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      <option value="inter">Inter (Padrão)</option>
-                      <option value="system">Fonte do Sistema</option>
-                      <option value="serif">Serif (Leitura)</option>
-                      <option value="mono">Monospace (Técnico)</option>
-                    </select>
-                  }
-                />
+                {/* Typography Segmented Control */}
+                <div className="space-y-2">
+                  <div className="text-[13px] font-medium text-[var(--text-primary)]">
+                    Tipografia padrão
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'sans', label: 'Sans', sub: 'Moderna e limpa' },
+                        { id: 'serif', label: 'Serif', sub: 'Editorial / leitura' },
+                        { id: 'mono', label: 'Mono', sub: 'Técnica / código' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = ap.fontFamily === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => updateAppearance({ fontFamily: opt.id })}
+                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                            active
+                              ? 'ring-2 ring-[var(--accent)] border-transparent'
+                              : 'hover:border-[var(--border-strong)]'
+                          }`}
+                          style={{
+                            background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
+                        >
+                          <div
+                            className="text-xl font-semibold leading-none mb-1 text-[var(--text-primary)]"
+                            style={{ fontFamily: getFontFamilyStack(opt.id) }}
+                          >
+                            Ag
+                          </div>
+                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                            {opt.label}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)]">{opt.sub}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-                <SettingRow
-                  title="Densidade da Interface"
-                  description="Ajusta a escala geral dos textos e espaçamentos"
-                  control={
-                    <select
-                      value={settings?.uiDensity ?? 'default'}
-                      onChange={(e) =>
-                        updateSettings({
-                          uiDensity: e.target.value as 'compact' | 'default' | 'comfortable',
-                        })
-                      }
-                      className={selectClass}
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      <option value="compact">Compacta</option>
-                      <option value="default">Padrão</option>
-                      <option value="comfortable">Confortável</option>
-                    </select>
-                  }
-                />
+                {/* Font Size + Page Width + UI Density Segmented Controls */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Tamanho do texto
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'sm', label: 'P' },
+                          { id: 'md', label: 'M' },
+                          { id: 'lg', label: 'G' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ap.fontSize === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ fontSize: opt.id })}
+                            className={`py-1.5 rounded-lg text-[12px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                <SettingRow
-                  title="Estilo dos Cantos (Bordas)"
-                  description="Altera o arredondamento de cartões, botões e painéis"
-                  control={
-                    <select
-                      value={settings?.borderRadius ?? 'soft'}
-                      onChange={(e) =>
-                        updateSettings({
-                          borderRadius: e.target.value as 'sharp' | 'soft' | 'round',
-                        })
-                      }
-                      className={selectClass}
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      <option value="sharp">Reto (Minimalista)</option>
-                      <option value="soft">Suave (Padrão)</option>
-                      <option value="round">Arredondado</option>
-                    </select>
-                  }
-                />
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Largura da página
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'narrow', label: '680px' },
+                          { id: 'standard', label: '820px' },
+                          { id: 'full', label: 'Total' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ap.pageWidth === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ pageWidth: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-                <SettingRow
-                  title="Reduzir animações"
-                  description="Deixa transições instantâneas para maior foco e desempenho"
-                  control={
-                    <ToggleSwitch
-                      checked={Boolean(settings?.reduceMotion)}
-                      onChange={(v) => updateSettings({ reduceMotion: v })}
-                      ariaLabel="Reduzir animações"
-                    />
-                  }
-                />
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Densidade da UI
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'comfortable', label: 'Confortável' },
+                          { id: 'compact', label: 'Compacta' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ap.uiDensity === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ uiDensity: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
 
-                <SettingRow
-                  title="Animar avatares"
-                  description="Ativa micro-animações sutis nos avatares de usuário"
-                  control={
-                    <ToggleSwitch
-                      checked={Boolean(settings?.animateAvatars)}
-                      onChange={(v) => updateSettings({ animateAvatars: v })}
-                      ariaLabel="Animar avatares"
-                    />
-                  }
-                />
+                {/* Extra ergonomics */}
+                <div className="divide-y pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <SettingRow
+                    title="Estilo dos Cantos (Bordas)"
+                    description="Altera o arredondamento de cartões, botões e painéis"
+                    control={
+                      <select
+                        value={settings?.borderRadius ?? 'soft'}
+                        onChange={(e) =>
+                          updateSettings({
+                            borderRadius: e.target.value as 'sharp' | 'soft' | 'round',
+                          })
+                        }
+                        className={selectClass}
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <option value="sharp">Reto (Minimalista)</option>
+                        <option value="soft">Suave (Padrão)</option>
+                        <option value="round">Arredondado</option>
+                      </select>
+                    }
+                  />
+
+                  <SettingRow
+                    title="Reduzir animações"
+                    description="Deixa transições instantâneas para maior foco e desempenho"
+                    control={
+                      <ToggleSwitch
+                        checked={Boolean(settings?.reduceMotion)}
+                        onChange={(v) => updateSettings({ reduceMotion: v })}
+                        ariaLabel="Reduzir animações"
+                      />
+                    }
+                  />
+
+                  <SettingRow
+                    title="Animar avatares"
+                    description="Ativa micro-animações sutis nos avatares de usuário"
+                    control={
+                      <ToggleSwitch
+                        checked={Boolean(settings?.animateAvatars)}
+                        onChange={(v) => updateSettings({ animateAvatars: v })}
+                        ariaLabel="Animar avatares"
+                      />
+                    }
+                  />
+                </div>
               </section>
             </>
-          )}
+            );
+          })()}
 
           {/* ==================== 1. NAVIGATION & REGIONAL ==================== */}
           {activeTab === 'preferences' && (
@@ -1991,6 +2164,51 @@ export const SettingsPage: React.FC = () => {
                     />
                   }
                 />
+              </section>
+
+              {/* Backup Completo da Aplicação (.zip) */}
+              <section
+                className="p-5 rounded-2xl border space-y-3"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    <DatabaseBackup size={14} style={{ color: 'var(--accent)' }} />
+                    Backup Completo do Zurea (.zip)
+                  </div>
+                </div>
+                <p className="text-[12.5px] text-[var(--text-secondary)]">
+                  Baixe um único arquivo <code>.zip</code> contendo 100% da aplicação: espaços, documentos e histórico de versões, bases de dados (rollups, fórmulas, templates), entidades, views, whiteboards, investigações, configurações e todos os anexos binários (PDFs, imagens, áudios e evidências).
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingFullBackup}
+                    onClick={handleExportFullBackup}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold text-white cursor-pointer disabled:opacity-60"
+                    style={{ background: 'var(--accent)' }}
+                  >
+                    <Download size={14} />
+                    {exportingFullBackup ? 'Gerando backup completo...' : 'Baixar Backup Completo (.zip)'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={restoringFullBackup}
+                    onClick={() => fullBackupInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[13px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <Upload size={14} />
+                    {restoringFullBackup ? 'Restaurando...' : 'Restaurar Backup (.zip / .json)'}
+                  </button>
+                  <input
+                    ref={fullBackupInputRef}
+                    type="file"
+                    accept=".zip,.json"
+                    className="hidden"
+                    onChange={handleImportFullBackup}
+                  />
+                </div>
               </section>
 
               {/* Obsidian Vault & Local JSON Backup */}

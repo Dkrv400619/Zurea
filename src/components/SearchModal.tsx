@@ -20,6 +20,7 @@ import {
   Package,
   BookOpen,
   Settings,
+  Maximize2,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
@@ -51,6 +52,8 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
 }) => {
   const setRoute = useNavigationStore((s) => s.setRoute);
   const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
+  const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
+  const focusMode = useNavigationStore((s) => s.focusMode);
   const documents = useKnowledgeStore((s) => s.documents);
   const whiteboards = useKnowledgeStore((s) => s.whiteboards);
   const createDocument = useKnowledgeStore((s) => s.createDocument);
@@ -61,6 +64,7 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const exportObsidianVault = useWorkspaceSyncStore((s) => s.exportObsidianVault);
+  const exportFullBackup = useWorkspaceSyncStore((s) => s.exportFullBackup);
   const toggleTheme = useWorkspaceSyncStore((s) => s.toggleTheme);
 
   const [query, setQuery] = useState('');
@@ -82,6 +86,13 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
     const list: SearchResult[] = [];
 
     const actions: SearchResult[] = [
+      {
+        id: 'cmd-focus-mode',
+        label: focusMode ? 'Sair do Modo Foco (Ctrl+\\)' : 'Alternar Modo Foco (Ctrl+\\)',
+        subtitle: 'Escrita sem distrações com contagem de palavras e tempo de leitura',
+        icon: <Maximize2 size={15} style={{ color: 'var(--accent)' }} />,
+        action: () => toggleFocusMode(),
+      },
       {
         id: 'cmd-daily',
         label: 'Nota de Hoje (Alt+D)',
@@ -112,6 +123,15 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
         subtitle: 'Charts, Barras, Rosca e KPIs',
         icon: <BarChart3 size={15} />,
         action: () => setRoute({ page: 'reports' }),
+      },
+      {
+        id: 'cmd-full-backup',
+        label: 'Baixar Backup Completo do Zurea (.zip)',
+        subtitle: 'Workspace completo + anexos binários + configurações',
+        icon: <Package size={15} style={{ color: 'var(--accent)' }} />,
+        action: () => {
+          exportFullBackup();
+        },
       },
       {
         id: 'cmd-vault',

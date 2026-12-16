@@ -178,6 +178,23 @@ function mergeDatabases(
   return Array.from(map.values());
 }
 
+function normalizeSurfaceTheme(theme: unknown): string {
+  switch (theme) {
+    case 'pure':
+    case 'warm-paper':
+    case 'graphite':
+    case 'amoled':
+      return theme;
+    case 'dark':
+      return 'graphite';
+    case 'dark-deep':
+      return 'amoled';
+    case 'light':
+    default:
+      return 'pure';
+  }
+}
+
 export function mergeWorkspaceStates(
   serverState: AnyWorkspaceState,
   clientState: AnyWorkspaceState
@@ -187,12 +204,35 @@ export function mergeWorkspaceStates(
   for (const f of serverState.favorites ?? []) favMap.set(favKey(f), f);
   for (const f of clientState.favorites ?? []) favMap.set(favKey(f), f);
 
+  const serverSettings = (serverState.settings ?? {}) as Record<string, unknown>;
+  const clientSettings = (clientState.settings ?? {}) as Record<string, unknown>;
+  const serverAppearance =
+    serverSettings.appearance && typeof serverSettings.appearance === 'object'
+      ? (serverSettings.appearance as Record<string, unknown>)
+      : {};
+  const clientAppearance =
+    clientSettings.appearance && typeof clientSettings.appearance === 'object'
+      ? (clientSettings.appearance as Record<string, unknown>)
+      : {};
+
+  const mergedTheme = normalizeSurfaceTheme(
+    clientAppearance.theme ?? clientState.theme ?? serverAppearance.theme ?? serverState.theme
+  );
+
+  const mergedAppearance = {
+    ...serverAppearance,
+    ...clientAppearance,
+    theme: mergedTheme,
+  };
+
   return {
     ...serverState,
     ...clientState,
+    theme: mergedTheme,
     settings: {
-      ...(serverState.settings ?? {}),
-      ...(clientState.settings ?? {}),
+      ...serverSettings,
+      ...clientSettings,
+      appearance: mergedAppearance,
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces),
     databases: mergeDatabases(serverState.databases, clientState.databases),

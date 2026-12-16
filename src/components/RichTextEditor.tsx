@@ -1247,6 +1247,27 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     insertWikiLink,
   ]);
 
+  // Ctrl+D shortcut to duplicate the current top-level block under the cursor
+  useEffect(() => {
+    const onDuplicateShortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        if (!editor || !editor.isFocused) return;
+        const { $from } = editor.state.selection;
+        const depth = Math.min($from.depth, 1);
+        if (depth < 1) return;
+        const pos = $from.before(depth);
+        const node = editor.state.doc.nodeAt(pos);
+        if (!node) return;
+        e.preventDefault();
+        const insertPos = pos + node.nodeSize;
+        const tr = editor.state.tr.insert(insertPos, node.copy(node.content));
+        editor.view.dispatch(tr);
+      }
+    };
+    window.addEventListener('keydown', onDuplicateShortcut);
+    return () => window.removeEventListener('keydown', onDuplicateShortcut);
+  }, [editor]);
+
   // Ctrl+Alt+M shortcut to open Inline Comment on current selection or block
   useEffect(() => {
     const onCommentShortcut = (e: KeyboardEvent) => {

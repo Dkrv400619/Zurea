@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { CalendarCheck, Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
+import { CalendarCheck, Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Minimize2, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
@@ -103,6 +103,8 @@ const WorkspaceShell: React.FC = () => {
     syncNow,
   } = useWorkspace();
   const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
+  const focusMode = useNavigationStore((s) => s.focusMode);
+  const setFocusMode = useNavigationStore((s) => s.setFocusMode);
   const { user, authLoading, openAuthModal } = useAuth();
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -136,6 +138,7 @@ const WorkspaceShell: React.FC = () => {
   return (
     <div className="h-[100dvh] w-screen flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Mobile Top Header Bar */}
+      {!focusMode && (
       <header
         className="md:hidden h-12 px-3 border-b flex items-center justify-between gap-2 shrink-0"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
@@ -187,17 +190,20 @@ const WorkspaceShell: React.FC = () => {
           </button>
         </div>
       </header>
+      )}
 
       {/* Desktop Sidebar */}
-      <div className="hidden md:flex h-full shrink-0">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
-        />
-      </div>
+      {!focusMode && (
+        <div className="hidden md:flex h-full shrink-0 transition-all duration-200">
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+          />
+        </div>
+      )}
 
       {/* Mobile Slide-Over Drawer Sidebar */}
-      {mobileMenuOpen && (
+      {!focusMode && mobileMenuOpen && (
         <div
           className="md:hidden fixed inset-0 z-50 flex"
           onMouseDown={() => setMobileMenuOpen(false)}
@@ -227,7 +233,7 @@ const WorkspaceShell: React.FC = () => {
         </div>
 
         {/* Fibery Multi-Panel Split View (Desktop / Tablet) */}
-        {secondaryRoute && (
+        {!focusMode && secondaryRoute && (
           <div
             className="hidden lg:flex w-1/2 min-w-[340px] max-w-[55%] h-full border-l relative flex-col overflow-hidden"
             style={{ borderColor: 'var(--border-strong)' }}
@@ -251,6 +257,7 @@ const WorkspaceShell: React.FC = () => {
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
+      {!focusMode && (
       <nav
         className="md:hidden shrink-0 border-t grid grid-cols-5 px-1 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
@@ -314,18 +321,39 @@ const WorkspaceShell: React.FC = () => {
           </button>
         ))}
       </nav>
+      )}
 
       {/* Mobile Quick Capture FAB (positioned above bottom navigation bar) */}
-      <button
-        type="button"
-        onClick={() => setQuickCaptureOpen(true)}
-        aria-label="Captura rápida"
-        title="Captura rápida (Alt+Shift+N)"
-        className="md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-        style={{ background: 'var(--accent)' }}
-      >
-        <Plus size={22} />
-      </button>
+      {!focusMode && (
+        <button
+          type="button"
+          onClick={() => setQuickCaptureOpen(true)}
+          aria-label="Captura rápida"
+          title="Captura rápida (Alt+Shift+N)"
+          className="md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
+        >
+          <Plus size={22} />
+        </button>
+      )}
+
+      {/* Floating Exit Focus Mode Button (Zen Mode) */}
+      {focusMode && (
+        <button
+          type="button"
+          onClick={() => setFocusMode(false)}
+          title="Sair do Modo Foco (Esc ou Ctrl+\\)"
+          className="fixed top-3.5 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium backdrop-blur-md opacity-45 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
+          style={{
+            background: 'color-mix(in srgb, var(--bg-elevated) 80%, transparent)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <Minimize2 size={13} />
+          <span>Sair do Foco</span>
+        </button>
+      )}
 
       <SearchModal />
       <QuickCaptureModal />

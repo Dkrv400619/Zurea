@@ -22,9 +22,31 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('zurea-appearance-v1');
+          if (!raw) return;
+          var ap = JSON.parse(raw);
+          var root = document.documentElement;
+          var theme = ap.theme || 'pure';
+          var isDark = theme === 'graphite' || theme === 'amoled';
+          root.dataset.theme = theme;
+          if (ap.accentColor) root.dataset.accent = ap.accentColor;
+          if (ap.uiDensity) root.dataset.density = ap.uiDensity;
+          if (isDark) root.classList.add('dark');
+          if (theme === 'amoled') root.classList.add('dark-deep');
+          if (ap.uiDensity === 'compact') root.classList.add('density-compact');
+          if (ap.themeColor) {
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', ap.themeColor);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -120,6 +120,7 @@ export interface DatabaseStoreState extends DatabaseSliceData {
   // Databases & Schema
   createDatabase: (spaceId: string, name: string, color?: string) => Database;
   updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon'>>) => void;
+  duplicateDatabase: (id: string) => Database | null;
   deleteDatabase: (id: string) => void;
   addField: (databaseId: string, field: Omit<FieldDefinition, 'id'>) => FieldDefinition;
   updateField: (databaseId: string, fieldId: string, patch: Partial<FieldDefinition>) => void;
@@ -249,6 +250,140 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
         databases: s.databases.map((d) => (d.id === id ? { ...d, ...patch } : d)),
       }));
     });
+  },
+
+  duplicateDatabase: (id) => {
+    const s = get();
+    const orig = s.databases.find((d) => d.id === id);
+    if (!orig) return null;
+
+    const now = new Date().toISOString();
+    const newDbId = uid('db');
+    const fieldIdMap = new Map<string, string>();
+    for (const f of orig.fields) {
+      fieldIdMap.set(f.id, uid('f'));
+    }
+
+    const clonedFields: FieldDefinition[] = orig.fields.map((f) => ({
+      ...f,
+      id: fieldIdMap.get(f.id)!,
+      options: f.options ? f.options.map((o) => ({ ...o })) : undefined,
+      // Keep external relation targetDatabaseId, remap self-relation to newDbId, detach reverseFieldId to avoid corrupting external DB
+      targetDatabaseId:
+        f.type === 'relation'
+          ? f.targetDatabaseId === orig.id
+            ? newDbId
+            : f.targetDatabaseId
+          : undefined,
+      reverseFieldId: undefined,
+      rollupConfig: f.rollupConfig
+        ? {
+            ...f.rollupConfig,
+            relationPropertyId:
+              fieldIdMap.get(f.rollupConfig.relationPropertyId) ??
+              f.rollupConfig.relationPropertyId,
+          }
+        : undefined,
+    }));
+
+    const clonedTemplates: EntityTemplate[] = (orig.templates ?? []).map((tpl) => {
+      const remappedProps: Record<string, FieldValue> = {};
+      for (const [k, v] of Object.entries(tpl.defaultProperties ?? {})) {
+        const mappedKey = fieldIdMap.get(k) ?? k;
+        remappedProps[mappedKey] = Array.isArray(v) ? [...v] : v;
+      }
+      return {
+        ...tpl,
+        id: uid('dtpl'),
+        defaultProperties: remappedProps,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    const clonedAutomations: AutomationRule[] = (orig.automations ?? []).map((r) => ({
+      ...r,
+      id: uid('auto'),
+      triggerFieldId: r.triggerFieldId ? (fieldIdMap.get(r.triggerFieldId) ?? r.triggerFieldId) : undefined,
+      actionFieldId: r.actionFieldId ? (fieldIdMap.get(r.actionFieldId) ?? r.actionFieldId) : undefined,
+    }));
+
+    const clonedButtons: ActionButton[] = (orig.buttons ?? []).map((b) => ({
+      ...b,
+      id: uid('btn'),
+      targetFieldId: b.targetFieldId ? (fieldIdMap.get(b.targetFieldId) ?? b.targetFieldId) : undefined,
+    }));
+
+    const newDb: Database = {
+      ...orig,
+      id: newDbId,
+      name: `${orig.name} (cópia)`,
+      fields: clonedFields,
+      templates: clonedTemplates,
+      automations: clonedAutomations,
+      buttons: clonedButtons,
+      createdAt: now,
+    };
+
+    const origEntities = s.entities.filter((e) => e.databaseId === orig.id && !e.deletedAt);
+    const entityIdMap = new Map<string, string>();
+    for (const ent of origEntities) {
+      entityIdMap.set(ent.id, uid('ent'));
+    }
+
+    const clonedEntities: Entity[] = origEntities.map((ent) => {
+      const nextValues: Record<string, FieldValue> = {};
+      for (const [k, v] of Object.entries(ent.values ?? {})) {
+        const mappedKey = fieldIdMap.get(k) ?? k;
+        if (Array.isArray(v)) {
+          nextValues[mappedKey] = v.map((item) => entityIdMap.get(item) ?? item);
+        } else {
+          nextValues[mappedKey] = v;
+        }
+      }
+      return {
+        ...ent,
+        id: entityIdMap.get(ent.id)!,
+        databaseId: newDbId,
+        values: nextValues,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: undefined,
+      };
+    });
+
+    const origViews = s.views.filter((v) => v.databaseId === orig.id);
+    const clonedViews: DatabaseView[] = origViews.map((v) => ({
+      ...v,
+      id: uid('view'),
+      databaseId: newDbId,
+      name: origViews.length === 1 ? `${newDb.name}` : `${v.name} (cópia)`,
+      groupByFieldId: v.groupByFieldId ? (fieldIdMap.get(v.groupByFieldId) ?? v.groupByFieldId) : undefined,
+      dateFieldId: v.dateFieldId ? (fieldIdMap.get(v.dateFieldId) ?? v.dateFieldId) : undefined,
+      startDateFieldId: v.startDateFieldId ? (fieldIdMap.get(v.startDateFieldId) ?? v.startDateFieldId) : undefined,
+      endDateFieldId: v.endDateFieldId ? (fieldIdMap.get(v.endDateFieldId) ?? v.endDateFieldId) : undefined,
+      sortFieldId: v.sortFieldId ? (fieldIdMap.get(v.sortFieldId) ?? v.sortFieldId) : undefined,
+      filterFieldId: v.filterFieldId ? (fieldIdMap.get(v.filterFieldId) ?? v.filterFieldId) : undefined,
+      hiddenFieldIds: v.hiddenFieldIds
+        ? v.hiddenFieldIds.map((fid) => fieldIdMap.get(fid) ?? fid)
+        : undefined,
+      createdAt: now,
+    }));
+
+    commitWorkspaceMutation(() => {
+      set((cur) => ({
+        databases: [...cur.databases, newDb],
+        entities: [...cur.entities, ...clonedEntities],
+        views: [...cur.views, ...clonedViews],
+      }));
+    });
+
+    useNavigationStore.getState().setRoute(
+      clonedViews[0]
+        ? { page: 'view', id: clonedViews[0].id }
+        : { page: 'database', id: newDb.id, tab: 'fields' }
+    );
+    return newDb;
   },
 
   deleteDatabase: (id) => {

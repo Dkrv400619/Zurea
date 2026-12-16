@@ -3,7 +3,6 @@ import {
   Star,
   Trash2,
   Maximize2,
-  Minimize2,
   Lock,
   FileText,
   Database as DbIcon,
@@ -25,7 +24,14 @@ import {
   CalendarCheck,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   X,
+  Type,
+  Smile,
+  MoveVertical,
+  Sparkles,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import {
@@ -41,9 +47,22 @@ import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
 import { getBacklinksForTitle, htmlToMarkdown, stripHtml } from '../utils/backlinks';
 import { sanitizeHtml } from '../core/security/sanitize';
-import { CoverBanner, CoverPickerPopover } from './NotionMediaPickers';
+import { CoverPickerPopover } from './NotionMediaPickers';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
-import { Space, WorkspaceState } from '../types/workspace';
+import {
+  AppearanceFontFamily,
+  DocumentCover,
+  PageWidthMode,
+  Space,
+  WorkspaceState,
+} from '../types/workspace';
+import {
+  EDITORIAL_COVERS,
+  getEditorFontMetrics,
+  getFontFamilyStack,
+  getPageWidthMax,
+  resolveAppearance,
+} from '../utils/appearance';
 
 const EMOJI_CHOICES = ['🚀', '📄', '📝', '📖', '💡', '🎯', '📌', '⚡', '🧠', '📋', '🔥', '✅'];
 
@@ -53,6 +72,8 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 }) => {
   const setRoute = useNavigationStore((s) => s.setRoute);
   const openInSplit = useNavigationStore((s) => s.openInSplit);
+  const focusMode = useNavigationStore((s) => s.focusMode);
+  const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
   const doc = useKnowledgeStore(
     (s) => s.documents.find((d) => d.id === documentId && !d.deletedAt) ?? null
   );
@@ -62,6 +83,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     s.favorites.some((f) => f.kind === 'document' && f.id === documentId)
   );
   const createDocument = useKnowledgeStore((s) => s.createDocument);
+  const duplicateDocument = useKnowledgeStore((s) => s.duplicateDocument);
   const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
   const importMarkdownDocument = useKnowledgeStore((s) => s.importMarkdownDocument);
   const updateDocument = useKnowledgeStore((s) => s.updateDocument);
@@ -72,18 +94,24 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
   const entities = useDatabaseStore((s) => s.entities);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
-  const defaultWideDocs = useWorkspaceSyncStore((s) => Boolean(s.settings?.defaultWideDocs));
+  const theme = useWorkspaceSyncStore((s) => s.theme);
+  const settings = useWorkspaceSyncStore((s) => s.settings);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
   const { showConfirm } = useDialog();
 
-  const [wide, setWide] = useState(() => defaultWideDocs);
   const [showToc, setShowToc] = useState(false);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [editorialCoverOpen, setEditorialCoverOpen] = useState(false);
+  const [repositioningCover, setRepositioningCover] = useState(false);
+  const [pagePrefsOpen, setPagePrefsOpen] = useState(false);
+  const [propsExpanded, setPropsExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
+
+  const globalAppearance = useMemo(() => resolveAppearance(theme, settings), [theme, settings]);
 
   // Extract headings for Table of Contents (always called before any early return)
   const headings = useMemo(() => {
@@ -94,6 +122,17 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       level: Number(m[1]),
       text: m[2].replace(/<[^>]+>/g, '').trim(),
     }));
+  }, [doc?.content]);
+
+  // Word count & reading time for Zen Focus Mode footer
+  const { wordCount, readingMinutes } = useMemo(() => {
+    if (!doc) return { wordCount: 0, readingMinutes: 1 };
+    const plain = stripHtml(doc.content).trim();
+    const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+    return {
+      wordCount: words,
+      readingMinutes: Math.max(1, Math.ceil(words / 200)),
+    };
   }, [doc?.content]);
 
   if (!initialized) return null;
@@ -171,11 +210,45 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     e.target.value = '';
   };
 
+  const effectiveFontFamily: AppearanceFontFamily =
+    doc.displayPrefs?.fontFamily ?? globalAppearance.fontFamily;
+  const effectiveFontSize: 'sm' | 'md' | 'lg' =
+    doc.displayPrefs?.fontSize ?? globalAppearance.fontSize;
+  const effectivePageWidth: PageWidthMode =
+    doc.displayPrefs?.pageWidth ?? globalAppearance.pageWidth;
+  const hasPageOverride = Boolean(
+    doc.displayPrefs?.fontFamily || doc.displayPrefs?.fontSize || doc.displayPrefs?.pageWidth
+  );
+  const editorFontMetrics = getEditorFontMetrics(effectiveFontSize);
+  const editorFontStack = getFontFamilyStack(effectiveFontFamily);
+
+  // Resolve editorial cover (supports new doc.cover and legacy doc.coverUrl)
+  const activeCover: DocumentCover | null = doc.cover
+    ? doc.cover
+    : doc.coverUrl
+      ? {
+          type: doc.coverUrl.startsWith('linear-gradient')
+            ? 'gradient'
+            : doc.coverUrl.startsWith('#')
+              ? 'solid'
+              : 'image',
+          value: doc.coverUrl,
+          positionY: 50,
+        }
+      : null;
+
+  const filledProperties = (doc.properties ?? []).filter((p) => {
+    if (p.value === null || p.value === undefined || p.value === '') return false;
+    if (Array.isArray(p.value) && p.value.length === 0) return false;
+    return true;
+  });
+
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-canvas)]">
-      {/* Top Bar */}
+    <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative">
+      {/* Top Bar (hidden in Zen Focus Mode) */}
+      {!focusMode && (
       <header
-        className="h-11 px-4 flex items-center justify-between border-b shrink-0 text-[13px]"
+        className="h-11 px-3 sm:px-4 flex items-center justify-between border-b shrink-0 text-[13px]"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
@@ -305,6 +378,13 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             <FilePlus2 size={15} />
           </button>
           <button
+            onClick={() => duplicateDocument(doc.id)}
+            title="Duplicar nota"
+            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Copy size={14} />
+          </button>
+          <button
             onClick={() => {
               const currentlyVisible = mermaidOpen ?? Boolean(doc.mermaidCode?.trim());
               if (!currentlyVisible && !doc.mermaidCode?.trim()) {
@@ -369,12 +449,166 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           >
             <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
           </button>
+          {/* Page Appearance Popover Trigger */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setPagePrefsOpen((o) => !o)}
+              title="Aparência da página (Tipografia, tamanho e largura)"
+              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+                pagePrefsOpen || hasPageOverride ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <Type size={15} />
+            </button>
+
+            {pagePrefsOpen && (
+              <div
+                data-zurea-popover="open"
+                className="fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-[268px] max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3.5"
+                style={{
+                  background: 'var(--toolbar-bg)',
+                  borderColor: 'var(--toolbar-border)',
+                  boxShadow: 'var(--shadow-float)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Aparência da página
+                  </span>
+                  {hasPageOverride && (
+                    <button
+                      type="button"
+                      onClick={() => updateDocument(doc.id, { displayPrefs: undefined })}
+                      className="text-[11px] font-medium hover:underline cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Herdar global
+                    </button>
+                  )}
+                </div>
+
+                {/* Typography */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Tipografia</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                    {(
+                      [
+                        { id: 'sans', label: 'Sans', sample: 'Ag' },
+                        { id: 'serif', label: 'Serif', sample: 'Ag' },
+                        { id: 'mono', label: 'Mono', sample: 'Ag' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = effectiveFontFamily === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updateDocument(doc.id, {
+                              displayPrefs: { ...doc.displayPrefs, fontFamily: opt.id },
+                            })
+                          }
+                          className={`py-1.5 px-2 rounded-lg text-center transition-all cursor-pointer ${
+                            active
+                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                        >
+                          <div
+                            className="text-[14px] leading-tight"
+                            style={{ fontFamily: getFontFamilyStack(opt.id) }}
+                          >
+                            {opt.sample}
+                          </div>
+                          <div className="text-[10.5px] mt-0.5">{opt.label}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Font Size */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Tamanho da fonte</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                    {(
+                      [
+                        { id: 'sm', label: 'Pequeno' },
+                        { id: 'md', label: 'Padrão' },
+                        { id: 'lg', label: 'Grande' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = effectiveFontSize === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updateDocument(doc.id, {
+                              displayPrefs: { ...doc.displayPrefs, fontSize: opt.id },
+                            })
+                          }
+                          className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                            active
+                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Page Width */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Largura de leitura</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                    {(
+                      [
+                        { id: 'narrow', label: 'Estreita' },
+                        { id: 'standard', label: 'Padrão' },
+                        { id: 'full', label: 'Total' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = effectivePageWidth === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            updateDocument(doc.id, {
+                              displayPrefs: { ...doc.displayPrefs, pageWidth: opt.id },
+                            })
+                          }
+                          className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                            active
+                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
-            onClick={() => setWide((w) => !w)}
-            title={wide ? 'Largura padrão' : 'Largura expandida'}
+            type="button"
+            onClick={() => toggleFocusMode()}
+            title="Modo Foco (Ctrl+\)"
             className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
-            {wide ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            <Maximize2 size={15} />
           </button>
           <button
             onClick={() => deleteDocument(doc.id)}
@@ -385,100 +619,373 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           </button>
         </div>
       </header>
+      )}
 
       {/* Main Editor Canvas + optional TOC sidebar */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto">
-          {doc.coverUrl && (
-            <CoverBanner
-              coverUrl={doc.coverUrl}
-              heightClass="h-36 sm:h-44"
-              onChangeCover={() => setCoverPickerOpen(true)}
-              onRemoveCover={() => updateDocument(doc.id, { coverUrl: undefined })}
-            />
-          )}
-          <div className="px-4 sm:px-10 py-5 sm:py-8">
-          <div className={`mx-auto transition-all ${wide ? 'max-w-5xl' : 'max-w-3xl'}`}>
-            {!doc.coverUrl && (
-              <div className="mb-1 opacity-60 hover:opacity-100 transition-opacity">
-                <button
-                  type="button"
-                  onClick={() => setCoverPickerOpen(true)}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <ImageIcon size={13} />
-                  Adicionar capa
-                </button>
-              </div>
-            )}
-            {/* Title + Emoji Picker */}
-            <div className="flex items-center gap-3 mb-4 relative">
-              <button
-                type="button"
-                onClick={() => setEmojiOpen((o) => !o)}
-                title="Alterar ícone"
-                className="text-3xl leading-none p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-              >
-                {doc.icon || '📄'}
-              </button>
-              {emojiOpen && (
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          {/* Editorial Cover Banner */}
+          {activeCover && (
+            <div className="relative w-full h-36 sm:h-48 group overflow-hidden shrink-0">
+              {activeCover.type === 'image' ? (
+                <img
+                  src={activeCover.value}
+                  alt="Capa da nota"
+                  className="w-full h-full object-cover select-none"
+                  style={{ objectPosition: `50% ${activeCover.positionY ?? 50}%` }}
+                />
+              ) : (
                 <div
-                  className="absolute top-12 left-0 z-20 p-2 rounded-xl border grid grid-cols-6 gap-1"
-                  style={{
-                    background: 'var(--toolbar-bg)',
-                    borderColor: 'var(--toolbar-border)',
-                    boxShadow: 'var(--shadow-float)',
-                  }}
-                >
-                  {EMOJI_CHOICES.map((em) => (
+                  className="w-full h-full"
+                  style={{ background: activeCover.value }}
+                />
+              )}
+
+              {!focusMode && (
+                <div className="absolute bottom-3 right-3 sm:right-6 flex flex-wrap items-center gap-1.5 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    onClick={() => setEditorialCoverOpen((o) => !o)}
+                    className="px-2.5 py-1 rounded-lg text-[11.5px] font-medium backdrop-blur-md border cursor-pointer shadow-xs"
+                    style={{
+                      background: 'color-mix(in srgb, var(--bg-elevated) 85%, transparent)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    Trocar capa
+                  </button>
+                  {activeCover.type === 'image' && (
                     <button
-                      key={em}
                       type="button"
-                      onClick={() => {
-                        updateDocument(doc.id, { icon: em });
-                        setEmojiOpen(false);
+                      onClick={() => setRepositioningCover((r) => !r)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium backdrop-blur-md border cursor-pointer shadow-xs ${
+                        repositioningCover ? 'ring-1 ring-[var(--accent)]' : ''
+                      }`}
+                      style={{
+                        background: 'color-mix(in srgb, var(--bg-elevated) 85%, transparent)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
                       }}
-                      className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[var(--bg-hover)] text-lg cursor-pointer"
                     >
-                      {em}
+                      <MoveVertical size={12} />
+                      Reposicionar
                     </button>
-                  ))}
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRepositioningCover(false);
+                      updateDocument(doc.id, { cover: undefined, coverUrl: undefined });
+                    }}
+                    className="px-2.5 py-1 rounded-lg text-[11.5px] font-medium backdrop-blur-md border cursor-pointer shadow-xs hover:text-red-500"
+                    style={{
+                      background: 'color-mix(in srgb, var(--bg-elevated) 85%, transparent)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Remover
+                  </button>
                 </div>
               )}
-              <input
-                type="text"
-                value={doc.title}
-                onChange={(e) => updateDocument(doc.id, { title: e.target.value })}
-                placeholder="Untitled"
-                className="flex-1 min-w-0 text-3xl sm:text-[34px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-              />
-            </div>
 
-            {/* Notion-style Note Properties */}
-            <DocumentPropertiesPanel
-              properties={doc.properties ?? []}
-              updatedAt={doc.updatedAt}
-              onChange={(properties) => updateDocument(doc.id, { properties })}
-              inheritableSources={inheritableSources}
-              spaceName={space?.name}
-              onSaveAsSpaceDefault={
-                space
-                  ? () => {
-                      const schema = (doc.properties ?? []).map((p) => ({
-                        ...p,
-                        value:
-                          p.type === 'multi-select'
-                            ? []
-                            : p.type === 'checkbox'
-                              ? false
-                              : null,
-                        inheritedFrom: undefined,
-                      }));
-                      updateSpace(space.id, { defaultProperties: schema });
-                    }
-                  : undefined
-              }
-            />
+              {/* Vertical Reposition Slider Overlay */}
+              {!focusMode && repositioningCover && activeCover.type === 'image' && (
+                <div
+                  className="absolute inset-x-0 top-3 flex justify-center px-4"
+                  data-zurea-popover="open"
+                >
+                  <div
+                    className="inline-flex items-center gap-3 px-3.5 py-2 rounded-full border backdrop-blur-md shadow-md"
+                    style={{
+                      background: 'color-mix(in srgb, var(--bg-elevated) 90%, transparent)',
+                      borderColor: 'var(--border-strong)',
+                    }}
+                  >
+                    <span className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                      Posição vertical: {activeCover.positionY ?? 50}%
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={activeCover.positionY ?? 50}
+                      onChange={(e) =>
+                        updateDocument(doc.id, {
+                          cover: {
+                            ...activeCover,
+                            positionY: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="w-32 accent-[var(--accent)] cursor-pointer"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setRepositioningCover(false)}
+                      className="text-[11.5px] font-semibold cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Concluir
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Editorial Cover Quick Popover (Offline Gradients & Solids + Full Gallery) */}
+          {editorialCoverOpen && !focusMode && (
+            <div
+              data-zurea-popover="open"
+              className="mx-auto mt-3 px-4 sm:px-10"
+              style={{ maxWidth: getPageWidthMax(effectivePageWidth) }}
+            >
+              <div
+                className="p-3.5 rounded-2xl border space-y-3"
+                style={{
+                  background: 'var(--bg-elevated)',
+                  borderColor: 'var(--border-subtle)',
+                  boxShadow: 'var(--shadow-float)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <Sparkles size={13} style={{ color: 'var(--accent)' }} />
+                    Capas Editoriais (100% offline)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditorialCoverOpen(false);
+                        setCoverPickerOpen(true);
+                      }}
+                      className="text-[11.5px] font-medium hover:underline cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Imagem / Galeria completa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditorialCoverOpen(false)}
+                      className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
+                  {EDITORIAL_COVERS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      title={preset.name}
+                      onClick={() => {
+                        updateDocument(doc.id, { cover: preset.cover, coverUrl: undefined });
+                        setEditorialCoverOpen(false);
+                      }}
+                      className="h-10 rounded-lg border transition-transform hover:scale-105 cursor-pointer"
+                      style={{
+                        background: preset.cover.value,
+                        borderColor: 'var(--border-subtle)',
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`px-4 sm:px-10 transition-all ${
+              focusMode ? 'py-14 sm:py-20 pb-24' : 'py-5 sm:py-9'
+            }`}
+          >
+            <div
+              className="mx-auto transition-[max-width] duration-200"
+              style={{
+                maxWidth: getPageWidthMax(effectivePageWidth),
+                ['--editor-font-family' as string]: editorFontStack,
+                ['--editor-font-size' as string]: editorFontMetrics.fontSize,
+                ['--editor-line-height' as string]: editorFontMetrics.lineHeight,
+              }}
+            >
+              {/* Discreet Hover Actions above Title */}
+              {!focusMode && (
+                <div className="group/title-actions mb-1.5 flex items-center gap-2 opacity-70 sm:opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    onClick={() => setEmojiOpen((o) => !o)}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
+                  >
+                    <Smile size={13} />
+                    {doc.icon ? 'Alterar ícone' : 'Adicionar ícone'}
+                  </button>
+                  {!activeCover && (
+                    <button
+                      type="button"
+                      onClick={() => setEditorialCoverOpen((o) => !o)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
+                    >
+                      <ImageIcon size={13} />
+                      Adicionar capa
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Title + Emoji Picker */}
+              <div className="flex items-center gap-3 mb-3 relative">
+                {!focusMode && (
+                  <button
+                    type="button"
+                    onClick={() => setEmojiOpen((o) => !o)}
+                    title="Alterar ícone"
+                    className="text-3xl leading-none p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+                  >
+                    {doc.icon || '📄'}
+                  </button>
+                )}
+                {emojiOpen && !focusMode && (
+                  <div
+                    data-zurea-popover="open"
+                    className="absolute top-12 left-0 z-20 p-2 rounded-xl border grid grid-cols-6 gap-1"
+                    style={{
+                      background: 'var(--toolbar-bg)',
+                      borderColor: 'var(--toolbar-border)',
+                      boxShadow: 'var(--shadow-float)',
+                    }}
+                  >
+                    {EMOJI_CHOICES.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => {
+                          updateDocument(doc.id, { icon: em });
+                          setEmojiOpen(false);
+                        }}
+                        className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[var(--bg-hover)] text-lg cursor-pointer"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={doc.title}
+                  onChange={(e) => updateDocument(doc.id, { title: e.target.value })}
+                  placeholder="Sem título"
+                  style={{ fontFamily: editorFontStack }}
+                  className="flex-1 min-w-0 text-3xl sm:text-[36px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+              </div>
+
+              {/* Compact Editorial Metadata Strip + Collapsible Properties */}
+              {!focusMode && (
+                <div className="mb-6">
+                  <div
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pb-3 border-b text-[12px] text-[var(--text-muted)]"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    {space ? (
+                      <button
+                        type="button"
+                        onClick={() => setRoute({ page: 'space', id: space.id, parentDocId: null })}
+                        className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+                      >
+                        <span>{space.icon ?? '📁'}</span>
+                        <span>{space.name}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <Lock size={11} /> Privado
+                      </span>
+                    )}
+
+                    <span className="opacity-40">·</span>
+
+                    <span className="inline-flex items-center gap-1">
+                      <Clock size={11.5} />
+                      {formatRelativeDate(doc.updatedAt)}
+                    </span>
+
+                    <span className="opacity-40">·</span>
+
+                    <span className="inline-flex items-center gap-1">
+                      <Link2 size={11.5} />
+                      {backlinks.length} {backlinks.length === 1 ? 'backlink' : 'backlinks'}
+                    </span>
+
+                    {filledProperties.slice(0, 3).map((prop) => {
+                      const textVal = Array.isArray(prop.value)
+                        ? prop.value.join(', ')
+                        : typeof prop.value === 'boolean'
+                          ? prop.value
+                            ? 'Sim'
+                            : 'Não'
+                          : String(prop.value);
+                      return (
+                        <span
+                          key={prop.id}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px]"
+                          style={{
+                            background: 'var(--bg-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          <span className="opacity-70">{prop.name}:</span>
+                          <span className="font-medium truncate max-w-[120px]">{textVal}</span>
+                        </span>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      onClick={() => setPropsExpanded((v) => !v)}
+                      className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] transition-colors cursor-pointer"
+                    >
+                      {propsExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      <span>
+                        {propsExpanded
+                          ? 'Ocultar propriedades'
+                          : `Mostrar detalhes${(doc.properties?.length ?? 0) > 0 ? ` (${doc.properties!.length})` : ''}`}
+                      </span>
+                    </button>
+                  </div>
+
+                  {propsExpanded && (
+                    <div className="pt-3">
+                      <DocumentPropertiesPanel
+                        properties={doc.properties ?? []}
+                        updatedAt={doc.updatedAt}
+                        onChange={(properties) => updateDocument(doc.id, { properties })}
+                        inheritableSources={inheritableSources}
+                        spaceName={space?.name}
+                        onSaveAsSpaceDefault={
+                          space
+                            ? () => {
+                                const schema = (doc.properties ?? []).map((p) => ({
+                                  ...p,
+                                  value:
+                                    p.type === 'multi-select'
+                                      ? []
+                                      : p.type === 'checkbox'
+                                        ? false
+                                        : null,
+                                  inheritedFrom: undefined,
+                                }));
+                                updateSpace(space.id, { defaultProperties: schema });
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
 
             {/* Nested Sub-documents */}
             {childDocs.length > 0 && (
@@ -617,7 +1124,8 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               }
             />
 
-            {/* Backlinks Footer (Fibery "Referenced X times" + Obsidian Backlinks) */}
+            {/* Backlinks Footer (hidden in Zen Focus Mode) */}
+            {!focusMode && (
             <div className="mt-8 pt-5 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
               <div className="flex items-center gap-2 text-[12.5px] font-semibold text-[var(--text-secondary)] mb-3">
                 <Link2 size={14} />
@@ -652,12 +1160,13 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 </div>
               )}
             </div>
+            )}
           </div>
           </div>
         </div>
 
-        {/* Optional Table of Contents Sidebar */}
-        {showToc && (
+        {/* Optional Table of Contents Sidebar (hidden in Focus Mode) */}
+        {showToc && !focusMode && (
           <aside
             className="w-56 shrink-0 border-l p-4 overflow-y-auto hidden md:block"
             style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
@@ -686,10 +1195,47 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
         )}
       </div>
 
+      {/* Minimalist Zen Focus Mode Footer */}
+      {focusMode && (
+        <div
+          className="fixed bottom-3 inset-x-0 flex justify-center pointer-events-none z-30"
+          aria-live="polite"
+        >
+          <div
+            className="px-3.5 py-1 rounded-full text-[11.5px] tracking-wide backdrop-blur-sm select-none"
+            style={{
+              background: 'color-mix(in srgb, var(--bg-canvas) 75%, transparent)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'} · {readingMinutes} min
+          </div>
+        </div>
+      )}
+
       {coverPickerOpen && (
         <CoverPickerPopover
-          currentCover={doc.coverUrl}
-          onSelect={(coverUrl) => updateDocument(doc.id, { coverUrl })}
+          currentCover={activeCover?.value ?? doc.coverUrl}
+          onSelect={(coverUrl) => {
+            if (!coverUrl) {
+              updateDocument(doc.id, { cover: undefined, coverUrl: undefined });
+            } else if (coverUrl.startsWith('linear-gradient')) {
+              updateDocument(doc.id, {
+                cover: { type: 'gradient', value: coverUrl, positionY: 50 },
+                coverUrl: undefined,
+              });
+            } else if (coverUrl.startsWith('#')) {
+              updateDocument(doc.id, {
+                cover: { type: 'solid', value: coverUrl, positionY: 50 },
+                coverUrl: undefined,
+              });
+            } else {
+              updateDocument(doc.id, {
+                cover: { type: 'image', value: coverUrl, positionY: 50 },
+                coverUrl,
+              });
+            }
+          }}
           onClose={() => setCoverPickerOpen(false)}
         />
       )}

@@ -116,6 +116,8 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
         | 'title'
         | 'icon'
         | 'coverUrl'
+        | 'cover'
+        | 'displayPrefs'
         | 'properties'
         | 'childViewMode'
         | 'cardPreview'
@@ -406,7 +408,16 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
     const copy: DocumentItem = {
       ...orig,
       id: uid('doc'),
-      title: `${orig.title} (copy)`,
+      title: `${orig.title || 'Sem título'} (cópia)`,
+      properties: orig.properties
+        ? orig.properties.map((p) => ({
+            ...p,
+            id: uid('dprop'),
+            value: Array.isArray(p.value) ? [...p.value] : p.value,
+            options: p.options ? p.options.map((o) => ({ ...o })) : undefined,
+          }))
+        : undefined,
+      versions: [],
       createdAt: now,
       updatedAt: now,
       deletedAt: undefined,

@@ -244,3 +244,22 @@ export async function deleteAttachmentBlob(id: string): Promise<void> {
   const db = await getAttachDb();
   await db.delete(STORE_BLOBS, id);
 }
+
+export async function listAllAttachmentBlobs(): Promise<StoredAttachmentBlob[]> {
+  try {
+    const db = await getAttachDb();
+    return (await db.getAll(STORE_BLOBS)) as StoredAttachmentBlob[];
+  } catch {
+    return [];
+  }
+}
+
+export async function restoreAttachmentBlob(
+  record: Omit<StoredAttachmentBlob, 'syncStatus'>
+): Promise<void> {
+  const db = await getAttachDb();
+  await db.put(STORE_BLOBS, {
+    ...record,
+    syncStatus: 'local' as const,
+  });
+}

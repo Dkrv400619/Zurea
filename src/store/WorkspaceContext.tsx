@@ -26,6 +26,7 @@ import { configureAttachmentSyncAuth, flushPendingAttachments } from './attachme
 import { useNavigationStore } from './stores/useNavigationStore';
 import { useKnowledgeStore } from './stores/useKnowledgeStore';
 import { useDatabaseStore } from './stores/useDatabaseStore';
+import { applyAppearanceToDom, resolveAppearance } from '../utils/appearance';
 import {
   clearWorkspaceSyncTimers,
   ServerBackupItem,
@@ -54,6 +55,8 @@ interface WorkspaceContextValue {
   setWorkspaceName: (name: string) => void;
   updateSettings: (patch: Partial<WorkspaceSettings>) => void;
   exportWorkspace: () => void;
+  exportFullBackup: () => Promise<{ fileName: string; attachmentsCount: number; sizeBytes: number } | null>;
+  importFullBackup: (file: File) => Promise<{ attachmentsRestored: number }>;
   exportObsidianVault: () => Promise<void>;
   importObsidianVault: (
     input: File | FileList
@@ -92,6 +95,7 @@ interface WorkspaceContextValue {
     >
   ) => void;
   reorderSpaces: (sourceSpaceId: string, targetSpaceId: string) => void;
+  duplicateSpace: (spaceId: string) => Space | null;
   deleteSpace: (spaceId: string) => void;
   installTemplate: (templateId: TemplateId) => void;
   createUserTemplate: (tpl: Omit<UserTemplate, 'id' | 'createdAt' | 'updatedAt'>) => UserTemplate;
@@ -119,6 +123,8 @@ interface WorkspaceContextValue {
         | 'title'
         | 'icon'
         | 'coverUrl'
+        | 'cover'
+        | 'displayPrefs'
         | 'properties'
         | 'childViewMode'
         | 'cardPreview'
@@ -137,6 +143,7 @@ interface WorkspaceContextValue {
   // Databases, Schema, Automations & Buttons
   createDatabase: (spaceId: string, name: string, color?: string) => Database;
   updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon'>>) => void;
+  duplicateDatabase: (id: string) => Database | null;
   deleteDatabase: (id: string) => void;
   addField: (databaseId: string, field: Omit<FieldDefinition, 'id'>) => FieldDefinition;
   updateField: (databaseId: string, fieldId: string, patch: Partial<FieldDefinition>) => void;
@@ -315,74 +322,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [user, accessToken, refreshSession, initialized]);
 
-  // 4. Theme, Accent, Density & Font CSS variables
+  // 4. Theme, Accent, Density & Font CSS variables (semantic data-theme / data-accent / data-density)
   useEffect(() => {
     if (!initialized) return;
-    const root = document.documentElement;
-    const isDarkAny = theme === 'dark' || theme === 'dark-deep';
-    root.classList.toggle('dark', isDarkAny);
-    root.classList.toggle('dark-deep', theme === 'dark-deep');
-    root.classList.toggle('theme-neutral', settings?.visualTheme === 'neutral');
-    root.classList.toggle('density-compact', settings?.uiDensity === 'compact');
-    root.classList.toggle('density-comfortable', settings?.uiDensity === 'comfortable');
-    root.classList.toggle('radius-sharp', settings?.borderRadius === 'sharp');
-    root.classList.toggle('radius-round', settings?.borderRadius === 'round');
-    root.classList.toggle('reduce-motion', Boolean(settings?.reduceMotion));
-
-    const ff = settings?.fontFamily ?? 'inter';
-    const fontMap: Record<string, string> = {
-      inter: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
-      system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
-      serif: "Georgia, 'Cambria', 'Times New Roman', serif",
-      mono: "'JetBrains Mono', 'Fira Code', Consolas, monospace",
-    };
-    root.style.setProperty('--app-font-family', fontMap[ff] ?? fontMap.inter);
-
-    const accent = settings?.accentColor || (isDarkAny ? '#d97a2b' : '#c86d20');
-    const cleanHex = accent.replace('#', '');
-    const fullHex =
-      cleanHex.length === 3
-        ? cleanHex
-            .split('')
-            .map((c) => c + c)
-            .join('')
-        : cleanHex;
-    const num = parseInt(fullHex, 16);
-    if (!Number.isNaN(num) && fullHex.length === 6) {
-      const r = (num >> 16) & 255;
-      const g = (num >> 8) & 255;
-      const b = num & 255;
-      const mix = (target: number, ratio: number) => {
-        const mr = Math.round(r + (target - r) * ratio);
-        const mg = Math.round(g + (target - g) * ratio);
-        const mb = Math.round(b + (target - b) * ratio);
-        return `rgb(${mr}, ${mg}, ${mb})`;
-      };
-      root.style.setProperty('--accent', accent);
-      root.style.setProperty('--accent-hover', isDarkAny ? mix(255, 0.14) : mix(0, 0.14));
-      root.style.setProperty(
-        '--accent-soft',
-        `rgba(${r}, ${g}, ${b}, ${isDarkAny ? 0.22 : 0.13})`
-      );
-      root.style.setProperty(
-        '--bg-active',
-        `rgba(${r}, ${g}, ${b}, ${isDarkAny ? 0.22 : 0.13})`
-      );
-      root.style.setProperty('--text-active', isDarkAny ? mix(255, 0.34) : mix(0, 0.22));
-    } else {
-      root.style.setProperty('--accent', accent);
-    }
-
-    const fontSize =
-      settings?.editorFontSize === 'sm'
-        ? '13.5px'
-        : settings?.editorFontSize === 'lg'
-          ? '17px'
-          : '15px';
-    root.style.setProperty('--editor-font-size', fontSize);
+    const appearance = resolveAppearance(theme, settings);
+    applyAppearanceToDom(appearance, {
+      borderRadius: settings?.borderRadius,
+      reduceMotion: settings?.reduceMotion,
+    });
   }, [
     initialized,
     theme,
+    settings?.appearance,
     settings?.visualTheme,
     settings?.uiDensity,
     settings?.borderRadius,
@@ -390,15 +341,33 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     settings?.fontFamily,
     settings?.accentColor,
     settings?.editorFontSize,
+    settings?.defaultWideDocs,
   ]);
 
-  // 5. Global Ctrl+K (Search), Alt+D (Daily Note), Alt+Shift+N (Quick Capture), and Ctrl+Z/Y
+  // 5. Global Ctrl+K (Search), Ctrl+\ (Focus Mode), Esc (Exit Focus Mode), Alt+D (Daily Note), Alt+Shift+N (Quick Capture), and Ctrl+Z/Y
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         useNavigationStore.getState().toggleSearchOpen();
         return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key === '\\' || e.code === 'Backslash')) {
+        e.preventDefault();
+        useNavigationStore.getState().toggleFocusMode();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        const nav = useNavigationStore.getState();
+        if (nav.focusMode && !nav.searchOpen && !nav.quickCaptureOpen) {
+          const hasOpenDialog = Boolean(document.querySelector('[role="dialog"], [data-zurea-popover="open"]'));
+          if (!hasOpenDialog) {
+            nav.setFocusMode(false);
+            return;
+          }
+        }
       }
 
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
@@ -515,6 +484,8 @@ export function useWorkspace(): WorkspaceContextValue {
     setWorkspaceName: sync.setWorkspaceName,
     updateSettings: sync.updateSettings,
     exportWorkspace: sync.exportWorkspace,
+    exportFullBackup: sync.exportFullBackup,
+    importFullBackup: sync.importFullBackup,
     exportObsidianVault: sync.exportObsidianVault,
     importObsidianVault: sync.importObsidianVault,
     importWorkspace: sync.importWorkspace,
@@ -531,6 +502,7 @@ export function useWorkspace(): WorkspaceContextValue {
     renameSpace: knowledge.renameSpace,
     updateSpace: knowledge.updateSpace,
     reorderSpaces: knowledge.reorderSpaces,
+    duplicateSpace: sync.duplicateSpace,
     deleteSpace: sync.deleteSpace,
     installTemplate: sync.installTemplate,
     createUserTemplate: knowledge.createUserTemplate,
@@ -557,6 +529,7 @@ export function useWorkspace(): WorkspaceContextValue {
 
     createDatabase: dbStore.createDatabase,
     updateDatabase: dbStore.updateDatabase,
+    duplicateDatabase: dbStore.duplicateDatabase,
     deleteDatabase: dbStore.deleteDatabase,
     addField: dbStore.addField,
     updateField: dbStore.updateField,

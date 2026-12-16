@@ -19,6 +19,7 @@ import {
   MousePointerClick,
   ListChecks,
   Layers,
+  Copy,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useDialog } from '../store/DialogContext';
@@ -79,6 +80,7 @@ export const DatabaseSchemaPage: React.FC<{
     state,
     setRoute,
     updateDatabase,
+    duplicateDatabase,
     deleteDatabase,
     addField,
     updateField,
@@ -310,6 +312,16 @@ export const DatabaseSchemaPage: React.FC<{
           >
             <ExternalLink size={13} />
             {t('openView')}
+          </button>
+
+          <button
+            onClick={() => duplicateDatabase(db.id)}
+            title="Duplicar banco de dados com registros e views"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium border hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <Copy size={13} />
+            Duplicar
           </button>
 
           <button
