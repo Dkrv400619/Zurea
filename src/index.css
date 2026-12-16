@@ -703,10 +703,179 @@ input {
 }
 
 .zurea-editor mark {
-  background-color: #fef08a;
-  color: #1f1d1b;
-  border-radius: 3px;
-  padding: 0 3px;
+  background-color: var(--hl-yellow);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0.04em 0.22em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* =====================================================================
+   Calibrated Highlight Tokens (Light & Dark Adaptive)
+   ===================================================================== */
+:root,
+html[data-theme='pure'],
+html[data-theme='warm-paper'] {
+  --hl-yellow: rgba(250, 204, 21, 0.34);
+  --hl-green: rgba(52, 211, 153, 0.28);
+  --hl-blue: rgba(96, 165, 250, 0.26);
+  --hl-pink: rgba(244, 114, 182, 0.26);
+  --hl-purple: rgba(167, 139, 250, 0.26);
+  --hl-orange: rgba(251, 146, 60, 0.28);
+
+  --callout-info-bg: rgba(59, 130, 246, 0.07);
+  --callout-info-border: #3b82f6;
+  --callout-tip-bg: rgba(16, 185, 129, 0.08);
+  --callout-tip-border: #10b981;
+  --callout-warning-bg: rgba(245, 158, 11, 0.09);
+  --callout-warning-border: #d97706;
+  --callout-danger-bg: rgba(225, 29, 72, 0.07);
+  --callout-danger-border: #e11d48;
+  --callout-note-bg: rgba(100, 116, 139, 0.08);
+  --callout-note-border: #64748b;
+  --callout-law-bg: rgba(99, 102, 241, 0.08);
+  --callout-law-border: #6366f1;
+}
+
+html.dark,
+html[data-theme='graphite'],
+html[data-theme='amoled'] {
+  --hl-yellow: rgba(250, 204, 21, 0.24);
+  --hl-green: rgba(52, 211, 153, 0.22);
+  --hl-blue: rgba(96, 165, 250, 0.24);
+  --hl-pink: rgba(244, 114, 182, 0.24);
+  --hl-purple: rgba(167, 139, 250, 0.25);
+  --hl-orange: rgba(251, 146, 60, 0.25);
+
+  --callout-info-bg: rgba(96, 165, 250, 0.11);
+  --callout-info-border: #60a5fa;
+  --callout-tip-bg: rgba(52, 211, 153, 0.11);
+  --callout-tip-border: #34d399;
+  --callout-warning-bg: rgba(251, 191, 36, 0.11);
+  --callout-warning-border: #fbbf24;
+  --callout-danger-bg: rgba(251, 113, 133, 0.12);
+  --callout-danger-border: #fb7185;
+  --callout-note-bg: rgba(148, 163, 184, 0.1);
+  --callout-note-border: #94a3b8;
+  --callout-law-bg: rgba(129, 140, 248, 0.12);
+  --callout-law-border: #818cf8;
+}
+
+/* =====================================================================
+   Editorial Callout Variants (3px left accent border, low-noise surface)
+   ===================================================================== */
+.zurea-callout {
+  border-left: 3px solid var(--callout-info-border);
+  background: var(--callout-info-bg);
+}
+.zurea-callout .zurea-callout-icon,
+.zurea-callout .zurea-callout-title {
+  color: var(--callout-info-border);
+}
+
+.zurea-callout-tip {
+  border-left-color: var(--callout-tip-border);
+  background: var(--callout-tip-bg);
+}
+.zurea-callout-tip .zurea-callout-icon,
+.zurea-callout-tip .zurea-callout-title {
+  color: var(--callout-tip-border);
+}
+
+.zurea-callout-warning {
+  border-left-color: var(--callout-warning-border);
+  background: var(--callout-warning-bg);
+}
+.zurea-callout-warning .zurea-callout-icon,
+.zurea-callout-warning .zurea-callout-title {
+  color: var(--callout-warning-border);
+}
+
+.zurea-callout-danger {
+  border-left-color: var(--callout-danger-border);
+  background: var(--callout-danger-bg);
+}
+.zurea-callout-danger .zurea-callout-icon,
+.zurea-callout-danger .zurea-callout-title {
+  color: var(--callout-danger-border);
+}
+
+.zurea-callout-note {
+  border-left-color: var(--callout-note-border);
+  background: var(--callout-note-bg);
+}
+.zurea-callout-note .zurea-callout-icon,
+.zurea-callout-note .zurea-callout-title {
+  color: var(--callout-note-border);
+}
+
+.zurea-callout-law {
+  border-left-width: 4px;
+  border-left-color: var(--callout-law-border);
+  background: var(--callout-law-bg);
+}
+.zurea-callout-law .zurea-callout-icon,
+.zurea-callout-law .zurea-callout-title {
+  color: var(--callout-law-border);
+}
+
+.zurea-callout-content > :first-child {
+  margin-top: 0;
+}
+.zurea-callout-content > :last-child {
+  margin-bottom: 0;
+}
+
+/* =====================================================================
+   Structured Collapsible Toggle Block (toggleSummary + toggleContent)
+   ===================================================================== */
+.zurea-toggle-summary {
+  font-weight: 600;
+  padding: 0.25rem 0.25rem 0.25rem 0.15rem;
+  min-height: 1.75rem;
+  color: var(--text-primary);
+}
+
+.zurea-toggle-content {
+  margin-top: 0.25rem;
+  margin-left: 0.15rem;
+  padding-left: 0.9rem;
+  border-left: 1.5px solid var(--border-subtle);
+}
+
+.zurea-toggle-content > :first-child {
+  margin-top: 0;
+}
+
+.zurea-toggle-content > :last-child {
+  margin-bottom: 0;
+}
+
+.zurea-toggle-block[data-open='false'] .zurea-toggle-content {
+  display: none;
+}
+
+/* =====================================================================
+   Print-friendly Editorial Blocks
+   ===================================================================== */
+@media print {
+  .zurea-callout {
+    break-inside: avoid;
+    border: 1px solid #d1d5db;
+    border-left-width: 3px;
+    padding: 0.65rem 0.9rem;
+  }
+  .zurea-toggle-block[data-open='false'] .zurea-toggle-content {
+    display: block !important;
+  }
+  .zurea-page-card,
+  .zurea-page-card-static {
+    break-inside: avoid;
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 0.5rem 0.75rem;
+  }
 }
 
 /* Task List (Checkboxes) */

@@ -66,6 +66,14 @@ import {
   GripVertical,
   MessageSquare,
   SquarePen,
+  FilePlus2,
+  CreditCard,
+  Lightbulb,
+  AlertTriangle,
+  Scale,
+  BookOpen,
+  Search,
+  X,
 } from 'lucide-react';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
@@ -81,16 +89,17 @@ import {
 import {
   AttachmentNode,
   BlockEquationNode,
-  CalloutNode,
   CollapsibleHeadingExtension,
   ColumnNode,
   ColumnsNode,
   CommentMark,
   EmbedNode,
   FontSizeExtension,
-  ToggleBlockNode,
   normalizeEmbedUrl,
 } from './editor/customNodes';
+import { CalloutNode } from './editor/calloutNode';
+import { ToggleBlockNode, ToggleContentNode, ToggleSummaryNode } from './editor/toggleNode';
+import { PageCardNode } from './editor/pageCardNode';
 import {
   WikiLinkNode,
   WikiLinkTargetType,
@@ -119,6 +128,24 @@ interface SlashItem {
   icon: React.ReactNode;
   command: () => void;
 }
+
+const EDITORIAL_HIGHLIGHTS = [
+  { id: 'hl-yellow', name: 'Amarelo', color: 'var(--hl-yellow)' },
+  { id: 'hl-green', name: 'Verde', color: 'var(--hl-green)' },
+  { id: 'hl-blue', name: 'Azul', color: 'var(--hl-blue)' },
+  { id: 'hl-pink', name: 'Rosa', color: 'var(--hl-pink)' },
+  { id: 'hl-purple', name: 'Roxo', color: 'var(--hl-purple)' },
+  { id: 'hl-orange', name: 'Laranja', color: 'var(--hl-orange)' },
+];
+
+const EDITORIAL_TEXT_COLORS = [
+  { id: 'tc-slate', name: 'Cinza suave', color: '#64748b' },
+  { id: 'tc-indigo', name: 'Índigo', color: '#6366f1' },
+  { id: 'tc-emerald', name: 'Esmeralda', color: '#10b981' },
+  { id: 'tc-amber', name: 'Âmbar', color: '#d97706' },
+  { id: 'tc-rose', name: 'Terracota / Rosa', color: '#e11d48' },
+  { id: 'tc-violet', name: 'Violeta', color: '#8b5cf6' },
+];
 
 const TEXT_COLORS: { name: string; color: string | null; swatch: string }[] = [
   { name: 'Default text', color: null, swatch: 'var(--text-primary)' },
@@ -193,6 +220,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   }>({ open: false, query: '', top: 0, left: 0, from: 0 });
   const [wikiIndex, setWikiIndex] = useState(0);
   const [bubblePopover, setBubblePopover] = useState<'heading' | 'size' | 'color' | 'highlight' | null>(null);
+  const [pageCardPickerOpen, setPageCardPickerOpen] = useState(false);
+  const [pageCardQuery, setPageCardQuery] = useState('');
+  const lastHighlightColorRef = useRef<string>('var(--hl-yellow)');
 
   // Left-gutter Drag Handle + Block Action Menu state
   interface HoveredBlockInfo {
@@ -254,7 +284,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       ColumnsNode,
       BlockEquationNode,
       EmbedNode,
+      ToggleSummaryNode,
+      ToggleContentNode,
       ToggleBlockNode,
+      PageCardNode,
       AttachmentNode,
       CollapsibleHeadingExtension,
       CommentMark,
@@ -583,11 +616,83 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       } else if (e.altKey && e.key === 'ArrowDown') {
         e.preventDefault();
         moveCurrentBlock('down');
+      } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'h') {
+        if (editor.isFocused) {
+          e.preventDefault();
+          const color = lastHighlightColorRef.current || 'var(--hl-yellow)';
+          editor.chain().focus().toggleHighlight({ color }).run();
+        }
       }
     };
     window.addEventListener('keydown', onAltMove);
     return () => window.removeEventListener('keydown', onAltMove);
   }, [editor, moveCurrentBlock]);
+
+  const convertSelectionToSubpage = useCallback(() => {
+    if (!editor) return;
+    const { from, to } = editor.state.selection;
+    if (from === to) return;
+    const selectedText = editor.state.doc.textBetween(from, to, ' ').trim();
+    if (!selectedText) return;
+    const currentDoc = useKnowledgeStore.getState().documents.find((d) => d.id === docKey);
+    const created = createDocument(
+      currentDoc?.spaceId ?? null,
+      selectedText,
+      '📄',
+      currentDoc?.id ?? null,
+      { navigate: false }
+    );
+    editor
+      .chain()
+      .focus()
+      .deleteRange({ from, to })
+      .insertContent({
+        type: 'wikiLink',
+        attrs: {
+          targetId: created.id,
+          targetType: 'document',
+          fallbackLabel: created.title,
+          label: created.title,
+          alias: null,
+        },
+      })
+      .run();
+  }, [editor, docKey, createDocument]);
+
+  const insertNewSubpageCard = useCallback(async () => {
+    if (!editor) return;
+    const title = await showPrompt({
+      title: 'Nova subpágina (Cartão)',
+      message: 'Digite o título da subpágina que será criada e exibida como cartão:',
+      placeholder: 'Ex: Resumo de Direito Constitucional',
+      confirmLabel: 'Criar e inserir',
+    });
+    if (!title?.trim()) return;
+    const currentDoc = useKnowledgeStore.getState().documents.find((d) => d.id === docKey);
+    const created = createDocument(
+      currentDoc?.spaceId ?? null,
+      title.trim(),
+      '📄',
+      currentDoc?.id ?? null,
+      { navigate: false }
+    );
+    editor
+      .chain()
+      .focus()
+      .insertContent([
+        {
+          type: 'pageCard',
+          attrs: {
+            targetId: created.id,
+            targetType: 'document',
+            fallbackTitle: created.title,
+            cardStyle: 'detailed',
+          },
+        },
+        { type: 'paragraph' },
+      ])
+      .run();
+  }, [editor, docKey, createDocument, showPrompt]);
 
   const promptAndEmbed = useCallback(
     async (providerKey: string, label: string, placeholderUrl: string) => {
@@ -661,8 +766,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {
         id: 'callout',
         group: 'Blocks',
-        label: 'Callout',
-        keywords: 'aviso destaque box',
+        label: 'Callout (Informação)',
+        keywords: 'aviso destaque box callout info nota',
         icon: <MessageSquareQuote size={15} />,
         command: () =>
           editor
@@ -671,8 +776,88 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             .insertContent([
               {
                 type: 'callout',
-                attrs: { icon: '💡' },
-                content: [{ type: 'paragraph', content: [{ type: 'text', text: '💡 Destaque importante...' }] }],
+                attrs: { variant: 'info', icon: 'info' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-tip',
+        group: 'Blocks',
+        label: 'Callout — Dica / Insight',
+        keywords: 'dica tip insight callout verde',
+        icon: <Lightbulb size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'tip', icon: 'tip' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-warning',
+        group: 'Blocks',
+        label: 'Callout — Atenção',
+        keywords: 'atencao warning alerta cuidado callout',
+        icon: <AlertTriangle size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'warning', icon: 'warning' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-note',
+        group: 'Blocks',
+        label: 'Callout — Resumo / Nota',
+        keywords: 'resumo note citacao callout',
+        icon: <BookOpen size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'note', icon: 'note' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-law',
+        group: 'Blocks',
+        label: 'Callout — Norma / Artigo',
+        keywords: 'norma lei artigo law jurisprudencia callout',
+        icon: <Scale size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'law', icon: 'law' },
+                content: [{ type: 'paragraph' }],
               },
               { type: 'paragraph' },
             ])
@@ -681,8 +866,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {
         id: 'toggle-block',
         group: 'Blocks',
-        label: 'Toggle (Bloco Expansível)',
-        keywords: 'expandir recolher acordeao toggle collapse',
+        label: 'Toggle / Seção Recolhível',
+        keywords: 'expandir recolher recolhivel detalhes acordeao toggle collapse',
         icon: <ChevronRight size={15} />,
         command: () =>
           editor
@@ -691,12 +876,36 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             .insertContent([
               {
                 type: 'toggleBlock',
-                attrs: { title: 'Clique na seta para expandir / recolher', open: true },
-                content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Escreva o conteúdo ocultável aqui...' }] }],
+                attrs: { open: true },
+                content: [
+                  { type: 'toggleSummary', content: [{ type: 'text', text: 'Título da seção recolhível' }] },
+                  { type: 'toggleContent', content: [{ type: 'paragraph' }] },
+                ],
               },
               { type: 'paragraph' },
             ])
             .run(),
+      },
+      {
+        id: 'page-card-new',
+        group: 'Blocks',
+        label: 'Cartão de Subpágina (Criar nova)',
+        keywords: 'subpagina cartao card pagina moc craft',
+        icon: <CreditCard size={15} />,
+        command: () => {
+          insertNewSubpageCard();
+        },
+      },
+      {
+        id: 'page-card-existing',
+        group: 'Blocks',
+        label: 'Cartão de Página Existente',
+        keywords: 'vincular cartao card link subpagina entidade',
+        icon: <FilePlus2 size={15} />,
+        command: () => {
+          setPageCardQuery('');
+          setPageCardPickerOpen(true);
+        },
       },
       {
         id: 'cols-2',
@@ -1665,8 +1874,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + blockMenu.size })
         .insertContentAt(blockMenu.pos, {
           type: 'toggleBlock',
-          attrs: { title: txt || 'Bloco expansível', open: true },
-          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Conteúdo interno...' }] }],
+          attrs: { open: true },
+          content: [
+            { type: 'toggleSummary', content: [{ type: 'text', text: txt || 'Seção recolhível' }] },
+            { type: 'toggleContent', content: [{ type: 'paragraph' }] },
+          ],
         })
         .run();
     }
@@ -2006,17 +2218,23 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       <div>
       <BubbleMenu
         editor={editor}
+        shouldShow={({ editor: ed, state }) => {
+          if (typeof window !== 'undefined' && window.innerWidth < 768) return false;
+          if (state.selection.empty) return false;
+          if (ed.isActive('codeBlock')) return false;
+          return true;
+        }}
         tippyOptions={{ duration: 120, placement: 'top', maxWidth: 'none', zIndex: 40 }}
       >
         <div
-          className="w-max max-w-[92vw] flex flex-wrap items-center gap-0.5 px-1.5 py-1 rounded-lg border"
+          className="w-max max-w-[92vw] flex flex-wrap items-center gap-0.5 px-1.5 py-1 rounded-xl border backdrop-blur-md"
           style={{
-            background: 'var(--toolbar-bg)',
+            background: 'color-mix(in srgb, var(--toolbar-bg) 86%, transparent)',
             borderColor: 'var(--toolbar-border)',
             boxShadow: 'var(--shadow-float)',
           }}
         >
-          {/* Hover Heading / Style Dropdown (P, H1, H2, H3, H4, Strong + Títulos Personalizados) */}
+          {/* Hover "Transformar em" Dropdown */}
           <div
             className="relative"
             onMouseEnter={() => setBubblePopover('heading')}
@@ -2026,8 +2244,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setBubblePopover((p) => (p === 'heading' ? null : 'heading'))}
-              className={`${btnClass(editor.isActive('heading'))} inline-flex items-center gap-0.5 text-[12px] font-bold px-1.5`}
-              title="Estilos de Título (passe o mouse para H1, H2, H3, H4, P, Strong e Personalizados)"
+              className={`${btnClass(editor.isActive('heading'))} inline-flex items-center gap-0.5 text-[12px] font-semibold px-2`}
+              title="Transformar bloco em..."
             >
               <span>
                 {editor.isActive('heading', { level: 1 })
@@ -2038,7 +2256,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                       ? 'H3'
                       : editor.isActive('heading', { level: 4 })
                         ? 'H4'
-                        : 'P'}
+                        : editor.isActive('blockquote')
+                          ? 'Citação'
+                          : editor.isActive('callout')
+                            ? 'Callout'
+                            : editor.isActive('toggleBlock')
+                              ? 'Toggle'
+                              : 'Texto'}
               </span>
               <ChevronDown size={11} />
             </button>
@@ -2046,13 +2270,16 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             {bubblePopover === 'heading' && (
               <div className="absolute left-0 top-full pt-1.5 z-50">
                 <div
-                  className="p-1.5 rounded-xl border w-52 space-y-0.5 max-h-72 overflow-y-auto"
+                  className="p-1.5 rounded-xl border w-56 space-y-0.5 max-h-80 overflow-y-auto backdrop-blur-md"
                   style={{
-                    background: 'var(--toolbar-bg)',
+                    background: 'color-mix(in srgb, var(--toolbar-bg) 94%, transparent)',
                     borderColor: 'var(--toolbar-border)',
                     boxShadow: 'var(--shadow-float)',
                   }}
                 >
+                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Transformar em
+                  </div>
                   <button
                     type="button"
                     onMouseDown={(e) => {
@@ -2062,10 +2289,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                     }}
                     className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    <span>Texto normal</span>
+                    <span>Parágrafo</span>
                     <span className="text-[10.5px] font-mono text-[var(--text-muted)]">P</span>
                   </button>
-                  {([1, 2, 3, 4] as const).map((lvl) => (
+                  {([1, 2, 3] as const).map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
@@ -2082,24 +2309,109 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                     >
                       <span
                         className="font-bold"
-                        style={{ fontSize: lvl === 1 ? '15px' : lvl === 2 ? '14px' : lvl === 3 ? '13px' : '12px' }}
+                        style={{ fontSize: lvl === 1 ? '14.5px' : lvl === 2 ? '13.5px' : '12.5px' }}
                       >
                         Título {lvl}
                       </span>
                       <span className="text-[10.5px] font-mono text-[var(--text-muted)]">H{lvl}</span>
                     </button>
                   ))}
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
                   <button
                     type="button"
                     onMouseDown={(e) => {
                       e.preventDefault();
-                      editor.chain().focus().toggleBold().run();
+                      editor.chain().focus().toggleBulletList().run();
                       setBubblePopover(null);
                     }}
-                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[12.5px] font-bold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    <span>Negrito Forte</span>
-                    <span className="text-[10.5px] font-mono text-[var(--text-muted)]">Strong</span>
+                    <List size={13} className="text-[var(--text-muted)]" /> Lista com marcadores
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().toggleTaskList().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <CheckSquare size={13} className="text-[var(--text-muted)]" /> Lista de tarefas
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().toggleBlockquote().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Quote size={13} className="text-[var(--text-muted)]" /> Citação
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      const { from, to } = editor.state.selection;
+                      const txt = editor.state.doc.textBetween(from, to, ' ').trim();
+                      editor
+                        .chain()
+                        .focus()
+                        .insertContent({
+                          type: 'callout',
+                          attrs: { variant: 'info', icon: 'info' },
+                          content: [
+                            { type: 'paragraph', content: txt ? [{ type: 'text', text: txt }] : [] },
+                          ],
+                        })
+                        .run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <MessageSquareQuote size={13} className="text-[var(--text-muted)]" /> Callout
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      const { from, to } = editor.state.selection;
+                      const txt = editor.state.doc.textBetween(from, to, ' ').trim();
+                      editor
+                        .chain()
+                        .focus()
+                        .insertContent({
+                          type: 'toggleBlock',
+                          attrs: { open: true },
+                          content: [
+                            {
+                              type: 'toggleSummary',
+                              content: [{ type: 'text', text: txt || 'Seção recolhível' }],
+                            },
+                            { type: 'toggleContent', content: [{ type: 'paragraph' }] },
+                          ],
+                        })
+                        .run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <ChevronRight size={13} className="text-[var(--text-muted)]" /> Seção recolhível (Toggle)
+                  </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor.chain().focus().toggleCodeBlock().run();
+                      setBubblePopover(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <FileCode2 size={13} className="text-[var(--text-muted)]" /> Bloco de código
                   </button>
 
                   {customHeadings.length > 0 && (
@@ -2311,7 +2623,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             )}
           </div>
 
-          {/* Hover Highlight Color Picker */}
+          {/* Unified Calibrated Highlight & Text Color Popover */}
           <div
             className="relative"
             onMouseEnter={() => setBubblePopover('highlight')}
@@ -2321,56 +2633,97 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                if (highlightPalette[0]) {
-                  editor.chain().focus().toggleHighlight({ color: highlightPalette[0].color }).run();
-                }
+                const color = lastHighlightColorRef.current || 'var(--hl-yellow)';
+                editor.chain().focus().toggleHighlight({ color }).run();
               }}
               className={btnClass(editor.isActive('highlight'))}
-              title="Destacar (passe o mouse para mais cores)"
+              title="Marca-texto (Ctrl+Shift+H) • Passe o mouse para cores"
             >
               <Highlighter size={14} />
             </button>
             {bubblePopover === 'highlight' && (
               <div className="absolute left-1/2 -translate-x-1/2 top-full pt-1.5 z-50">
                 <div
-                  className="p-2 rounded-xl border w-48 space-y-2"
+                  className="p-2.5 rounded-xl border w-56 space-y-2.5 backdrop-blur-md"
                   style={{
-                    background: 'var(--toolbar-bg)',
+                    background: 'color-mix(in srgb, var(--toolbar-bg) 95%, transparent)',
                     borderColor: 'var(--toolbar-border)',
                     boxShadow: 'var(--shadow-float)',
                   }}
                 >
-                  <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Cor de destaque
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Marca-texto
+                    </span>
                     <button
                       type="button"
-                      title="Remover destaque"
                       onMouseDown={(e) => {
                         e.preventDefault();
                         editor.chain().focus().unsetHighlight().run();
                         setBubblePopover(null);
                       }}
-                      className="w-7 h-7 rounded-md border flex items-center justify-center text-[11px] text-[var(--text-muted)] hover:scale-105 transition-transform cursor-pointer"
-                      style={{ borderColor: 'var(--border-strong)' }}
+                      className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
                     >
-                      ✕
+                      Limpar
                     </button>
-                    {highlightPalette.map((hl) => (
+                  </div>
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {EDITORIAL_HIGHLIGHTS.map((hl) => (
                       <button
                         key={hl.id}
                         type="button"
                         title={hl.name}
                         onMouseDown={(e) => {
                           e.preventDefault();
+                          lastHighlightColorRef.current = hl.color;
                           editor.chain().focus().setHighlight({ color: hl.color }).run();
                           setBubblePopover(null);
                         }}
-                        className="w-7 h-7 rounded-md border border-black/15 hover:scale-105 transition-transform cursor-pointer"
+                        className="w-7 h-7 rounded-full border border-black/15 dark:border-white/15 hover:scale-110 transition-transform cursor-pointer"
                         style={{ background: hl.color }}
                       />
                     ))}
+                  </div>
+
+                  <div className="border-t pt-2 space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        Cor do texto
+                      </span>
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          editor.chain().focus().unsetColor().run();
+                          setBubblePopover(null);
+                        }}
+                        className="text-[10.5px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+                      >
+                        Remover cor
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1.5">
+                      {EDITORIAL_TEXT_COLORS.map((tc) => (
+                        <button
+                          key={tc.id}
+                          type="button"
+                          title={tc.name}
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            editor.chain().focus().setColor(tc.color).run();
+                            setBubblePopover(null);
+                          }}
+                          className="w-7 h-7 rounded-full border flex items-center justify-center text-[12px] font-bold hover:scale-110 transition-transform cursor-pointer"
+                          style={{
+                            color: tc.color,
+                            borderColor: 'var(--border-subtle)',
+                            background: 'var(--bg-canvas)',
+                          }}
+                        >
+                          A
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2379,43 +2732,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
           <button
             type="button"
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            className={btnClass(editor.isActive('blockquote'))}
-            title="Citação"
-          >
-            <Quote size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleTaskList().run()}
-            className={btnClass(editor.isActive('taskList'))}
-            title="Checklist"
-          >
-            <CheckSquare size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={btnClass(editor.isActive('bulletList'))}
-            title="Lista"
-          >
-            <List size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            className={btnClass(editor.isActive('orderedList'))}
-            title="Lista numerada"
-          >
-            <ListOrdered size={14} />
-          </button>
-          <button
-            type="button"
             onClick={setLink}
             className={btnClass(editor.isActive('link'))}
-            title="Link"
+            title="Inserir link externo"
           >
             <Link2 size={14} />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={convertSelectionToSubpage}
+            className={btnClass(false)}
+            title="Transformar seleção em Subpágina / Link [[...]]"
+          >
+            <FilePlus2 size={14} />
           </button>
           <button
             type="button"
@@ -2645,6 +2975,120 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           </div>
         </div>
       )}
+
+      {/* PageCard Existing Target Picker Modal */}
+      {pageCardPickerOpen && (() => {
+        const docs = useKnowledgeStore.getState().documents.filter((d) => !d.deletedAt && d.id !== docKey);
+        const ents = useDatabaseStore.getState().entities.filter((e) => !e.deletedAt);
+        const spaces = useKnowledgeStore.getState().spaces;
+        const dbs = useDatabaseStore.getState().databases;
+        const q = normalizeWikiLookup(pageCardQuery);
+        const candidates = [
+          ...docs.map((d) => ({
+            id: d.id,
+            type: 'document' as const,
+            title: d.title || 'Sem título',
+            icon: d.icon || '📄',
+            badge: d.spaceId ? spaces.find((s) => s.id === d.spaceId)?.name ?? 'Espaço' : 'Privado',
+          })),
+          ...ents.map((e) => ({
+            id: e.id,
+            type: 'entity' as const,
+            title: e.name || 'Sem nome',
+            icon: e.icon || '🗂️',
+            badge: dbs.find((b) => b.id === e.databaseId)?.name ?? 'Base',
+          })),
+        ].filter((item) => !q || normalizeWikiLookup(item.title).includes(q));
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-center justify-center p-4"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setPageCardPickerOpen(false);
+            }}
+          >
+            <div
+              className="w-full max-w-md rounded-2xl border overflow-hidden"
+              style={{
+                background: 'var(--bg-elevated)',
+                borderColor: 'var(--border-strong)',
+                boxShadow: 'var(--shadow-float)',
+              }}
+            >
+              <div
+                className="flex items-center gap-2 px-3.5 py-2.5 border-b"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Search size={15} className="text-[var(--text-muted)] shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={pageCardQuery}
+                  onChange={(e) => setPageCardQuery(e.target.value)}
+                  placeholder="Buscar página ou entidade para inserir cartão..."
+                  className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPageCardPickerOpen(false)}
+                  className="p-1 rounded-md text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
+                {candidates.length === 0 ? (
+                  <div className="px-3 py-6 text-center text-[12.5px] text-[var(--text-muted)]">
+                    Nenhuma página ou entidade encontrada.
+                  </div>
+                ) : (
+                  candidates.slice(0, 30).map((item) => (
+                    <button
+                      key={`${item.type}-${item.id}`}
+                      type="button"
+                      onClick={() => {
+                        editor
+                          .chain()
+                          .focus()
+                          .insertContent([
+                            {
+                              type: 'pageCard',
+                              attrs: {
+                                targetId: item.id,
+                                targetType: item.type,
+                                fallbackTitle: item.title,
+                                cardStyle: 'detailed',
+                              },
+                            },
+                            { type: 'paragraph' },
+                          ])
+                          .run();
+                        setPageCardPickerOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-[15px] shrink-0">{item.icon}</span>
+                        <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                          {item.title}
+                        </span>
+                      </div>
+                      <span
+                        className="text-[10.5px] px-2 py-0.5 rounded-full shrink-0"
+                        style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                      >
+                        {item.badge}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Mobile formatting toolbar positioned above virtual keyboard via visualViewport */}
       <MobileEditorToolbar

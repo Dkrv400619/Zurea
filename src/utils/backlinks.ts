@@ -55,7 +55,7 @@ export function extractStructuredWikiLinks(html: string): ExtractedWikiLink[] {
 
   // 1. Priority: parse <span ... data-wiki-link ...>...</span> nodes
   const spanRegex = /<span\b([^>]*\bdata-wiki-link\b[^>]*)>([\s\S]*?)<\/span>/gi;
-  const remainingHtml = html.replace(spanRegex, (_, rawAttrs: string, innerHtml: string) => {
+  let remainingHtml = html.replace(spanRegex, (_, rawAttrs: string, innerHtml: string) => {
     const targetId = getAttrFromTag(rawAttrs, 'data-target-id') || null;
     const rawType = getAttrFromTag(rawAttrs, 'data-target-type');
     const targetType: 'document' | 'entity' = rawType === 'entity' ? 'entity' : 'document';
@@ -76,6 +76,32 @@ export function extractStructuredWikiLinks(html: string): ExtractedWikiLink[] {
           targetType,
           label: rawLabel,
           alias,
+        });
+      }
+    }
+    return ' ';
+  });
+
+  // 1b. Parse <div ... data-page-card ...>...</div> Craft-style subpage cards
+  const pageCardRegex = /<div\b([^>]*\bdata-page-card\b[^>]*)>([\s\S]*?)<\/div>/gi;
+  remainingHtml = remainingHtml.replace(pageCardRegex, (_, rawAttrs: string, innerHtml: string) => {
+    const targetId = getAttrFromTag(rawAttrs, 'data-target-id') || null;
+    const rawType = getAttrFromTag(rawAttrs, 'data-target-type');
+    const targetType: 'document' | 'entity' = rawType === 'entity' ? 'entity' : 'document';
+    const rawLabel =
+      getAttrFromTag(rawAttrs, 'data-fallback-title') || stripHtml(innerHtml).trim();
+
+    if (targetId || rawLabel) {
+      const dedupeKey = targetId
+        ? `id:${targetType}:${targetId}`
+        : `lbl:${rawLabel.toLowerCase()}`;
+      if (!seenKeys.has(dedupeKey)) {
+        seenKeys.add(dedupeKey);
+        results.push({
+          targetId,
+          targetType,
+          label: rawLabel,
+          alias: null,
         });
       }
     }

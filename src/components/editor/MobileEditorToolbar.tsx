@@ -6,13 +6,16 @@ import {
   Heading1,
   Heading2,
   Heading3,
+  Highlighter,
   Image as ImageIcon,
   Italic,
   KeyboardOff,
   Link2,
   List,
+  MessageSquareQuote,
   Paperclip,
   Redo2,
+  ChevronRight,
   Undo2,
 } from 'lucide-react';
 
@@ -183,6 +186,70 @@ export const MobileEditorToolbar: React.FC<MobileEditorToolbarProps> = ({
           aria-label="Itálico"
         >
           <Italic size={18} />
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventBlur}
+          onClick={() =>
+            editor.chain().focus().toggleHighlight({ color: 'var(--hl-yellow)' }).run()
+          }
+          className={btnClass(editor.isActive('highlight'))}
+          aria-label="Marca-texto"
+          title="Marca-texto"
+        >
+          <Highlighter size={17} />
+        </button>
+
+        <div className="w-px h-6 shrink-0 mx-0.5" style={{ background: 'var(--border-subtle)' }} />
+
+        <button
+          type="button"
+          onMouseDown={preventBlur}
+          onClick={() =>
+            editor
+              .chain()
+              .focus()
+              .insertContent([
+                {
+                  type: 'callout',
+                  attrs: { variant: 'info', icon: 'info' },
+                  content: [{ type: 'paragraph' }],
+                },
+                { type: 'paragraph' },
+              ])
+              .run()
+          }
+          className={btnClass(editor.isActive('callout'))}
+          aria-label="Inserir Callout"
+          title="Callout"
+        >
+          <MessageSquareQuote size={17} />
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventBlur}
+          onClick={() =>
+            editor
+              .chain()
+              .focus()
+              .insertContent([
+                {
+                  type: 'toggleBlock',
+                  attrs: { open: true },
+                  content: [
+                    { type: 'toggleSummary', content: [{ type: 'text', text: 'Seção recolhível' }] },
+                    { type: 'toggleContent', content: [{ type: 'paragraph' }] },
+                  ],
+                },
+                { type: 'paragraph' },
+              ])
+              .run()
+          }
+          className={btnClass(editor.isActive('toggleBlock'))}
+          aria-label="Inserir Toggle"
+          title="Seção recolhível (Toggle)"
+        >
+          <ChevronRight size={18} />
         </button>
 
         <div className="w-px h-6 shrink-0 mx-0.5" style={{ background: 'var(--border-subtle)' }} />
