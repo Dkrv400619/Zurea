@@ -18,16 +18,60 @@ export interface CalloutVariantMeta {
   id: CalloutVariant;
   label: string;
   defaultIcon: string;
+  colorVar: string;
+  bgVar: string;
   lucide: React.FC<{ size?: number; className?: string }>;
 }
 
 export const CALLOUT_VARIANTS: CalloutVariantMeta[] = [
-  { id: 'info', label: 'Informação', defaultIcon: 'info', lucide: Info },
-  { id: 'tip', label: 'Dica / Insight', defaultIcon: 'tip', lucide: Lightbulb },
-  { id: 'warning', label: 'Atenção', defaultIcon: 'warning', lucide: AlertTriangle },
-  { id: 'danger', label: 'Crítico / Alerta', defaultIcon: 'danger', lucide: ShieldAlert },
-  { id: 'note', label: 'Resumo / Nota', defaultIcon: 'note', lucide: BookOpen },
-  { id: 'law', label: 'Norma / Artigo', defaultIcon: 'law', lucide: Scale },
+  {
+    id: 'info',
+    label: 'Informação',
+    defaultIcon: 'info',
+    colorVar: 'var(--callout-info-border)',
+    bgVar: 'var(--callout-info-bg)',
+    lucide: Info,
+  },
+  {
+    id: 'tip',
+    label: 'Dica / Insight',
+    defaultIcon: 'tip',
+    colorVar: 'var(--callout-tip-border)',
+    bgVar: 'var(--callout-tip-bg)',
+    lucide: Lightbulb,
+  },
+  {
+    id: 'warning',
+    label: 'Atenção',
+    defaultIcon: 'warning',
+    colorVar: 'var(--callout-warning-border)',
+    bgVar: 'var(--callout-warning-bg)',
+    lucide: AlertTriangle,
+  },
+  {
+    id: 'danger',
+    label: 'Crítico / Alerta',
+    defaultIcon: 'danger',
+    colorVar: 'var(--callout-danger-border)',
+    bgVar: 'var(--callout-danger-bg)',
+    lucide: ShieldAlert,
+  },
+  {
+    id: 'note',
+    label: 'Resumo / Nota',
+    defaultIcon: 'note',
+    colorVar: 'var(--callout-note-border)',
+    bgVar: 'var(--callout-note-bg)',
+    lucide: BookOpen,
+  },
+  {
+    id: 'law',
+    label: 'Norma / Artigo',
+    defaultIcon: 'law',
+    colorVar: 'var(--callout-law-border)',
+    bgVar: 'var(--callout-law-bg)',
+    lucide: Scale,
+  },
 ];
 
 const QUICK_EMOJIS = ['💡', '📌', '⚠️', '🚨', '📖', '⚖️', '✅', '🧠'];
@@ -117,13 +161,26 @@ const CalloutNodeView: React.FC<NodeViewProps> = ({
                         updateAttributes({ variant: v.id, icon: v.id });
                         setPickerOpen(false);
                       }}
-                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11.5px] text-left transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
-                          : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                      className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11.5px] text-left transition-colors cursor-pointer border ${
+                        active ? 'font-semibold' : 'border-transparent hover:bg-[var(--bg-hover)]'
                       }`}
+                      style={
+                        active
+                          ? {
+                              background: v.bgVar,
+                              borderColor: v.colorVar,
+                              color: v.colorVar,
+                            }
+                          : { color: 'var(--text-primary)' }
+                      }
                     >
-                      <IconC size={13} />
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ background: v.colorVar }}
+                      />
+                      <span style={{ color: v.colorVar }} className="shrink-0 flex items-center">
+                        <IconC size={13} />
+                      </span>
                       <span className="truncate">{v.label}</span>
                     </button>
                   );

@@ -70,6 +70,7 @@ import {
   CreditCard,
   Lightbulb,
   AlertTriangle,
+  ShieldAlert,
   Scale,
   BookOpen,
   Search,
@@ -766,9 +767,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {
         id: 'callout',
         group: 'Blocks',
-        label: 'Callout (Informação)',
+        label: 'Callout — Informação',
         keywords: 'aviso destaque box callout info nota',
-        icon: <MessageSquareQuote size={15} />,
+        icon: <MessageSquareQuote size={15} style={{ color: 'var(--callout-info-border)' }} />,
         command: () =>
           editor
             .chain()
@@ -788,7 +789,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         group: 'Blocks',
         label: 'Callout — Dica / Insight',
         keywords: 'dica tip insight callout verde',
-        icon: <Lightbulb size={15} />,
+        icon: <Lightbulb size={15} style={{ color: 'var(--callout-tip-border)' }} />,
         command: () =>
           editor
             .chain()
@@ -807,8 +808,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         id: 'callout-warning',
         group: 'Blocks',
         label: 'Callout — Atenção',
-        keywords: 'atencao warning alerta cuidado callout',
-        icon: <AlertTriangle size={15} />,
+        keywords: 'atencao warning alerta cuidado callout amarelo',
+        icon: <AlertTriangle size={15} style={{ color: 'var(--callout-warning-border)' }} />,
         command: () =>
           editor
             .chain()
@@ -824,11 +825,31 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             .run(),
       },
       {
+        id: 'callout-danger',
+        group: 'Blocks',
+        label: 'Callout — Crítico / Alerta',
+        keywords: 'critico danger perigo erro alerta vermelho callout',
+        icon: <ShieldAlert size={15} style={{ color: 'var(--callout-danger-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'danger', icon: 'danger' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
         id: 'callout-note',
         group: 'Blocks',
         label: 'Callout — Resumo / Nota',
-        keywords: 'resumo note citacao callout',
-        icon: <BookOpen size={15} />,
+        keywords: 'resumo note citacao cinza callout',
+        icon: <BookOpen size={15} style={{ color: 'var(--callout-note-border)' }} />,
         command: () =>
           editor
             .chain()
@@ -847,8 +868,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         id: 'callout-law',
         group: 'Blocks',
         label: 'Callout — Norma / Artigo',
-        keywords: 'norma lei artigo law jurisprudencia callout',
-        icon: <Scale size={15} />,
+        keywords: 'norma lei artigo law jurisprudencia roxo indigo callout',
+        icon: <Scale size={15} style={{ color: 'var(--callout-law-border)' }} />,
         command: () =>
           editor
             .chain()

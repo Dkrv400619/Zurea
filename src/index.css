@@ -540,13 +540,10 @@ input {
   color: var(--text-secondary);
 }
 
-/* Callout block */
+/* Callout block base layout (variant colors defined below) */
 .zurea-editor .zurea-callout {
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-subtle);
-  border-left: 3px solid var(--accent);
-  border-radius: 10px;
-  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  padding: 0.75rem 0.95rem;
   margin: 0.75rem 0;
 }
 
@@ -724,17 +721,17 @@ html[data-theme='warm-paper'] {
   --hl-purple: rgba(167, 139, 250, 0.26);
   --hl-orange: rgba(251, 146, 60, 0.28);
 
-  --callout-info-bg: rgba(59, 130, 246, 0.07);
-  --callout-info-border: #3b82f6;
-  --callout-tip-bg: rgba(16, 185, 129, 0.08);
-  --callout-tip-border: #10b981;
-  --callout-warning-bg: rgba(245, 158, 11, 0.09);
+  --callout-info-bg: rgba(37, 99, 235, 0.08);
+  --callout-info-border: #2563eb;
+  --callout-tip-bg: rgba(5, 150, 105, 0.09);
+  --callout-tip-border: #059669;
+  --callout-warning-bg: rgba(217, 119, 6, 0.1);
   --callout-warning-border: #d97706;
-  --callout-danger-bg: rgba(225, 29, 72, 0.07);
-  --callout-danger-border: #e11d48;
-  --callout-note-bg: rgba(100, 116, 139, 0.08);
+  --callout-danger-bg: rgba(220, 38, 38, 0.08);
+  --callout-danger-border: #dc2626;
+  --callout-note-bg: rgba(100, 116, 139, 0.09);
   --callout-note-border: #64748b;
-  --callout-law-bg: rgba(99, 102, 241, 0.08);
+  --callout-law-bg: rgba(99, 102, 241, 0.09);
   --callout-law-border: #6366f1;
 }
 
@@ -748,24 +745,27 @@ html[data-theme='amoled'] {
   --hl-purple: rgba(167, 139, 250, 0.25);
   --hl-orange: rgba(251, 146, 60, 0.25);
 
-  --callout-info-bg: rgba(96, 165, 250, 0.11);
+  --callout-info-bg: rgba(96, 165, 250, 0.13);
   --callout-info-border: #60a5fa;
-  --callout-tip-bg: rgba(52, 211, 153, 0.11);
+  --callout-tip-bg: rgba(52, 211, 153, 0.13);
   --callout-tip-border: #34d399;
-  --callout-warning-bg: rgba(251, 191, 36, 0.11);
+  --callout-warning-bg: rgba(251, 191, 36, 0.13);
   --callout-warning-border: #fbbf24;
-  --callout-danger-bg: rgba(251, 113, 133, 0.12);
-  --callout-danger-border: #fb7185;
-  --callout-note-bg: rgba(148, 163, 184, 0.1);
+  --callout-danger-bg: rgba(248, 113, 113, 0.14);
+  --callout-danger-border: #f87171;
+  --callout-note-bg: rgba(148, 163, 184, 0.12);
   --callout-note-border: #94a3b8;
-  --callout-law-bg: rgba(129, 140, 248, 0.12);
-  --callout-law-border: #818cf8;
+  --callout-law-bg: rgba(167, 139, 250, 0.14);
+  --callout-law-border: #a78bfa;
 }
 
 /* =====================================================================
    Editorial Callout Variants (3px left accent border, low-noise surface)
    ===================================================================== */
-.zurea-callout {
+.zurea-callout,
+.zurea-editor .zurea-callout,
+.zurea-editor .zurea-callout.zurea-callout-info {
+  border: 1px solid color-mix(in srgb, var(--callout-info-border) 22%, transparent);
   border-left: 3px solid var(--callout-info-border);
   background: var(--callout-info-bg);
 }
@@ -774,8 +774,10 @@ html[data-theme='amoled'] {
   color: var(--callout-info-border);
 }
 
-.zurea-callout-tip {
-  border-left-color: var(--callout-tip-border);
+.zurea-callout-tip,
+.zurea-editor .zurea-callout.zurea-callout-tip {
+  border: 1px solid color-mix(in srgb, var(--callout-tip-border) 24%, transparent);
+  border-left: 3px solid var(--callout-tip-border);
   background: var(--callout-tip-bg);
 }
 .zurea-callout-tip .zurea-callout-icon,
@@ -783,8 +785,10 @@ html[data-theme='amoled'] {
   color: var(--callout-tip-border);
 }
 
-.zurea-callout-warning {
-  border-left-color: var(--callout-warning-border);
+.zurea-callout-warning,
+.zurea-editor .zurea-callout.zurea-callout-warning {
+  border: 1px solid color-mix(in srgb, var(--callout-warning-border) 26%, transparent);
+  border-left: 3px solid var(--callout-warning-border);
   background: var(--callout-warning-bg);
 }
 .zurea-callout-warning .zurea-callout-icon,
@@ -792,8 +796,10 @@ html[data-theme='amoled'] {
   color: var(--callout-warning-border);
 }
 
-.zurea-callout-danger {
-  border-left-color: var(--callout-danger-border);
+.zurea-callout-danger,
+.zurea-editor .zurea-callout.zurea-callout-danger {
+  border: 1px solid color-mix(in srgb, var(--callout-danger-border) 26%, transparent);
+  border-left: 3px solid var(--callout-danger-border);
   background: var(--callout-danger-bg);
 }
 .zurea-callout-danger .zurea-callout-icon,
@@ -801,8 +807,10 @@ html[data-theme='amoled'] {
   color: var(--callout-danger-border);
 }
 
-.zurea-callout-note {
-  border-left-color: var(--callout-note-border);
+.zurea-callout-note,
+.zurea-editor .zurea-callout.zurea-callout-note {
+  border: 1px solid color-mix(in srgb, var(--callout-note-border) 24%, transparent);
+  border-left: 3px solid var(--callout-note-border);
   background: var(--callout-note-bg);
 }
 .zurea-callout-note .zurea-callout-icon,
@@ -810,9 +818,10 @@ html[data-theme='amoled'] {
   color: var(--callout-note-border);
 }
 
-.zurea-callout-law {
-  border-left-width: 4px;
-  border-left-color: var(--callout-law-border);
+.zurea-callout-law,
+.zurea-editor .zurea-callout.zurea-callout-law {
+  border: 1px solid color-mix(in srgb, var(--callout-law-border) 26%, transparent);
+  border-left: 4px solid var(--callout-law-border);
   background: var(--callout-law-bg);
 }
 .zurea-callout-law .zurea-callout-icon,
