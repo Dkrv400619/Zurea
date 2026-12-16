@@ -34,6 +34,16 @@ export async function exportObsidianVaultZip(state: WorkspaceState): Promise<voi
   // Root README index
   const activeDocs = state.documents.filter((d) => !d.deletedAt);
   const activeEntities = state.entities.filter((e) => !e.deletedAt);
+  const docTitleById = new Map(activeDocs.map((d) => [d.id, d.title || 'Untitled']));
+  const entNameById = new Map(activeEntities.map((e) => [e.id, e.name || 'Untitled']));
+  const resolveLiveTitle = (
+    targetId: string,
+    targetType: 'document' | 'entity',
+    fallbackLabel: string
+  ) =>
+    targetType === 'entity'
+      ? entNameById.get(targetId) ?? fallbackLabel
+      : docTitleById.get(targetId) ?? fallbackLabel;
 
   const readmeLines = [
     `# ${state.workspaceName} — Obsidian Vault`,
@@ -73,7 +83,7 @@ export async function exportObsidianVaultZip(state: WorkspaceState): Promise<voi
       '',
     ].join('\n');
 
-    let body = htmlToMarkdown(doc.title || 'Untitled', doc.content);
+    let body = htmlToMarkdown(doc.title || 'Untitled', doc.content, resolveLiveTitle);
     if (doc.mermaidCode?.trim()) {
       body += `\n\n## Diagrama Mermaid\n\n\`\`\`mermaid\n${doc.mermaidCode.trim()}\n\`\`\`\n`;
     }
@@ -135,7 +145,7 @@ export async function exportObsidianVaultZip(state: WorkspaceState): Promise<voi
 
       fmLines.push('---', '');
 
-      let body = htmlToMarkdown(ent.name, ent.content);
+      let body = htmlToMarkdown(ent.name, ent.content, resolveLiveTitle);
       if (relationSections.length > 0) {
         body += `\n\n## Relações\n\n${relationSections.join('\n\n')}\n`;
       }
@@ -272,6 +282,28 @@ function buildVaultImport(entries: RawVaultEntry[], existingSpaces: Space[]): Im
   const firstSegments = new Set(paths.map((p) => p.split('/')[0]));
   const stripRoot = firstSegments.size === 1 && paths.every((p) => p.includes('/'));
 
+  const pendingMdDocs: Array<{
+    id: string;
+    spaceId: string | null;
+    title: string;
+    icon: string;
+    cleanedBody: string;
+    mermaidCode?: string;
+    isPrivate: boolean;
+    isDailyNote: boolean;
+    dailyDate?: string;
+    createdAt: string;
+    updatedAt: string;
+  }> = [];
+  const docByNormTitle = new Map<string, { id: string; title: string }>();
+
+  const normalizeKey = (s: string) =>
+    s
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+
   entries.forEach((entry, idx) => {
     let rel = paths[idx];
     if (stripRoot) {
@@ -295,14 +327,18 @@ function buildVaultImport(entries: RawVaultEntry[], existingSpaces: Space[]): Im
       const space = isPrivate ? null : getOrCreateSpace(meta.space || topFolder);
 
       // Remove duplicate leading H1 if it matches title
-      const cleanedBody = body.replace(new RegExp(`^#\\s+${baseTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\n+`, 'i'), '');
+      const cleanedBody = body.replace(
+        new RegExp(`^#\\s+${baseTitle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\n+`, 'i'),
+        ''
+      );
 
-      newDocs.push({
-        id: uid('doc'),
+      const id = uid('doc');
+      pendingMdDocs.push({
+        id,
         spaceId: space ? space.id : null,
         title: baseTitle,
         icon: isDaily ? '📅' : '📝',
-        content: markdownToHtml(cleanedBody),
+        cleanedBody,
         mermaidCode,
         isPrivate,
         isDailyNote: isDaily,
@@ -310,6 +346,15 @@ function buildVaultImport(entries: RawVaultEntry[], existingSpaces: Space[]): Im
         createdAt: meta.created || now,
         updatedAt: meta.updated || now,
       });
+
+      const normTitle = normalizeKey(baseTitle);
+      if (normTitle && !docByNormTitle.has(normTitle)) {
+        docByNormTitle.set(normTitle, { id, title: baseTitle });
+      }
+      const normFile = normalizeKey(fileName.replace(/\.md$/i, ''));
+      if (normFile && !docByNormTitle.has(normFile)) {
+        docByNormTitle.set(normFile, { id, title: baseTitle });
+      }
     } else if (lowerFile.endsWith('.canvas')) {
       try {
         const parsed = JSON.parse(entry.content) as {
@@ -350,6 +395,29 @@ function buildVaultImport(entries: RawVaultEntry[], existingSpaces: Space[]): Im
       }
     }
   });
+
+  // Pass 2: convert Markdown -> HTML resolving [[Wiki-links]] to WikiLinkNode targetIds
+  const resolveImportedWikiTarget = (rawTarget: string) => {
+    const match = docByNormTitle.get(normalizeKey(rawTarget));
+    if (!match) return null;
+    return { id: match.id, type: 'document' as const, title: match.title };
+  };
+
+  for (const item of pendingMdDocs) {
+    newDocs.push({
+      id: item.id,
+      spaceId: item.spaceId,
+      title: item.title,
+      icon: item.icon,
+      content: markdownToHtml(item.cleanedBody, resolveImportedWikiTarget),
+      mermaidCode: item.mermaidCode,
+      isPrivate: item.isPrivate,
+      isDailyNote: item.isDailyNote,
+      dailyDate: item.dailyDate,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    });
+  }
 
   return { spaces: newSpaces, documents: newDocs, whiteboards: newWhiteboards };
 }

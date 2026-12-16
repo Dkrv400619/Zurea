@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { AppRoute, Entity, Space } from '../types/workspace';
-import { extractWikiLinks } from '../utils/backlinks';
+import { extractStructuredWikiLinks } from '../utils/backlinks';
 
 type GraphLayoutMode = 'force' | 'clusters' | 'hierarchy' | 'radial';
 type ColorByMode = 'space' | 'kind' | 'status';
@@ -373,8 +373,10 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
           }
         }
       }
-      for (const linkTitle of extractWikiLinks(ent.content)) {
-        const targetNid = titleToNodeId.get(linkTitle);
+      for (const link of extractStructuredWikiLinks(ent.content)) {
+        const targetNid = link.targetId
+          ? `${link.targetType === 'entity' ? 'ent' : 'doc'}:${link.targetId}`
+          : titleToNodeId.get(link.label.trim().toLowerCase());
         if (targetNid) addEdge(`ent:${ent.id}`, targetNid, 'wikilink');
       }
     }
@@ -384,8 +386,10 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
       } else if (doc.spaceId) {
         addEdge(`space:${doc.spaceId}`, `doc:${doc.id}`, 'hierarchy');
       }
-      for (const linkTitle of extractWikiLinks(doc.content)) {
-        const targetNid = titleToNodeId.get(linkTitle);
+      for (const link of extractStructuredWikiLinks(doc.content)) {
+        const targetNid = link.targetId
+          ? `${link.targetType === 'entity' ? 'ent' : 'doc'}:${link.targetId}`
+          : titleToNodeId.get(link.label.trim().toLowerCase());
         if (targetNid) addEdge(`doc:${doc.id}`, targetNid, 'wikilink');
       }
     }

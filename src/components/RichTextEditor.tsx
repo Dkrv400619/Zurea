@@ -91,6 +91,11 @@ import {
   ToggleBlockNode,
   normalizeEmbedUrl,
 } from './editor/customNodes';
+import {
+  WikiLinkNode,
+  WikiLinkTargetType,
+  normalizeWikiLookup,
+} from './editor/wikiLinkNode';
 import { BlockActionMenu } from './editor/BlockActionMenu';
 import { InlineCommentsPopover } from './editor/InlineCommentsPopover';
 import { saveAttachmentBlob } from '../store/attachmentsDb';
@@ -251,6 +256,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       AttachmentNode,
       CollapsibleHeadingExtension,
       CommentMark,
+      WikiLinkNode,
       Placeholder.configure({ placeholder }),
     ],
     content,
@@ -318,42 +324,118 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docKey, editor]);
 
-  const wikiCandidates = useMemo(() => {
+  interface WikiCandidateItem {
+    id: string;
+    title: string;
+    targetType: WikiLinkTargetType;
+    badge: string;
+    icon: string;
+    isCreate?: boolean;
+  }
+
+  const wikiCandidates = useMemo((): WikiCandidateItem[] => {
     if (!wikiState.open) return [];
-    const { documents } = useKnowledgeStore.getState();
+    const { documents, spaces } = useKnowledgeStore.getState();
     const { entities, databases } = useDatabaseStore.getState();
-    const q = wikiState.query.trim().toLowerCase();
-    const list: { id: string; title: string; kind: string; icon: string }[] = [];
+    const spaceById = new Map(spaces.map((sp) => [sp.id, sp]));
+    const dbById = new Map(databases.map((db) => [db.id, db]));
+
+    const rawQuery = wikiState.query.split('|')[0].trim();
+    const q = normalizeWikiLookup(rawQuery);
+    const list: WikiCandidateItem[] = [];
+    let hasExactMatch = false;
+
     for (const d of documents) {
       if (d.deletedAt) continue;
-      if (!q || d.title.toLowerCase().includes(q)) {
-        list.push({ id: d.id, title: d.title, kind: 'Document', icon: d.icon || '📄' });
+      const normTitle = normalizeWikiLookup(d.title || '');
+      if (q && normTitle === q) hasExactMatch = true;
+      if (!q || normTitle.includes(q)) {
+        const sp = d.spaceId ? spaceById.get(d.spaceId) : null;
+        list.push({
+          id: d.id,
+          title: d.title || 'Sem título',
+          targetType: 'document',
+          badge: sp ? sp.name : d.isPrivate ? 'Privado' : 'Documento',
+          icon: d.icon || '📄',
+        });
       }
     }
+
     for (const e of entities) {
       if (e.deletedAt) continue;
-      if (!q || e.name.toLowerCase().includes(q)) {
-        const db = databases.find((x) => x.id === e.databaseId);
-        list.push({ id: e.id, title: e.name, kind: db?.name ?? 'Entity', icon: '🔷' });
+      const normName = normalizeWikiLookup(e.name || '');
+      if (q && normName === q) hasExactMatch = true;
+      if (!q || normName.includes(q)) {
+        const db = dbById.get(e.databaseId);
+        list.push({
+          id: e.id,
+          title: e.name,
+          targetType: 'entity',
+          badge: db?.name ?? 'Entidade',
+          icon: e.icon || '🔷',
+        });
       }
     }
-    return list.slice(0, 10);
+
+    const trimmedList = list.slice(0, 10);
+    if (rawQuery && !hasExactMatch) {
+      trimmedList.push({
+        id: '__create_wiki_doc__',
+        title: rawQuery,
+        targetType: 'document',
+        badge: 'Nova página',
+        icon: '➕',
+        isCreate: true,
+      });
+    }
+    return trimmedList;
   }, [wikiState.open, wikiState.query]);
 
   const insertWikiLink = useCallback(
-    (title: string) => {
+    (item: WikiCandidateItem) => {
       if (!editor) return;
       const from = wikiState.from;
       const to = editor.state.selection.from;
+      const aliasPart = wikiState.query.includes('|')
+        ? wikiState.query.split('|').slice(1).join('|').trim() || null
+        : null;
+
+      let targetId = item.id;
+      let targetType: WikiLinkTargetType = item.targetType;
+      let label = item.title;
+
+      if (item.isCreate) {
+        const knowledge = useKnowledgeStore.getState();
+        const curDoc = knowledge.documents.find((d) => d.id === docKey);
+        const targetSpaceId = curDoc ? curDoc.spaceId : null;
+        const created = createDocument(targetSpaceId, item.title, '📄', null, {
+          navigate: false,
+        });
+        targetId = created.id;
+        targetType = 'document';
+        label = created.title;
+      }
+
       editor
         .chain()
         .focus()
         .deleteRange({ from, to })
-        .insertContent(`<code>[[${title}]]</code> `)
+        .insertContent([
+          {
+            type: 'wikiLink',
+            attrs: {
+              targetId,
+              targetType,
+              label,
+              alias: aliasPart,
+            },
+          },
+          { type: 'text', text: ' ' },
+        ])
         .run();
       setWikiState((p) => ({ ...p, open: false }));
     },
-    [editor, wikiState.from]
+    [editor, wikiState.from, wikiState.query, docKey, createDocument]
   );
 
   const runSlash = useCallback(
@@ -1108,7 +1190,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           );
         } else if (e.key === 'Enter' && wikiCandidates[wikiIndex]) {
           e.preventDefault();
-          insertWikiLink(wikiCandidates[wikiIndex].title);
+          insertWikiLink(wikiCandidates[wikiIndex]);
         }
         return;
       }
@@ -2451,11 +2533,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <div className="max-h-60 overflow-y-auto px-1">
             {wikiCandidates.map((item, idx) => (
               <button
-                key={item.id}
+                key={`${item.targetType}-${item.id}`}
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  insertWikiLink(item.title);
+                  insertWikiLink(item);
                 }}
                 onMouseEnter={() => setWikiIndex(idx)}
                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
@@ -2465,10 +2547,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 }`}
               >
                 <span className="flex items-center gap-2 min-w-0">
-                  <span>{item.icon}</span>
-                  <span className="text-[13px] font-medium truncate">{item.title}</span>
+                  <span className="shrink-0">{item.icon}</span>
+                  <span className="text-[13px] font-medium truncate">
+                    {item.isCreate ? `+ Criar página "${item.title}"` : item.title}
+                  </span>
                 </span>
-                <span className="text-[11px] text-[var(--text-muted)] shrink-0">{item.kind}</span>
+                <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0 max-w-[96px] truncate">
+                  {item.badge}
+                </span>
               </button>
             ))}
           </div>

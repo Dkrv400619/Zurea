@@ -61,7 +61,8 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
     spaceId: string | null,
     title?: string,
     icon?: string,
-    parentId?: string | null
+    parentId?: string | null,
+    options?: { navigate?: boolean }
   ) => DocumentItem;
   moveDocument: (docId: string, targetSpaceId: string | null, targetParentId: string | null) => void;
   duplicateDocument: (docId: string) => DocumentItem | null;
@@ -229,7 +230,13 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
     return doc;
   },
 
-  createDocument: (spaceId, title = 'New document', icon = '📄', parentId = null) => {
+  createDocument: (
+    spaceId,
+    title = 'New document',
+    icon = '📄',
+    parentId = null,
+    options
+  ) => {
     const now = new Date().toISOString();
     const docId = uid('doc');
 
@@ -311,7 +318,9 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
       });
     });
 
-    useNavigationStore.getState().setRoute({ page: 'document', id: baseDoc.id });
+    if (options?.navigate !== false) {
+      useNavigationStore.getState().setRoute({ page: 'document', id: baseDoc.id });
+    }
     return baseDoc;
   },
 

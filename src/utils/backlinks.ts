@@ -9,21 +9,112 @@ export interface BacklinkRef {
   route: AppRoute;
 }
 
+export interface ExtractedWikiLink {
+  targetId: string | null;
+  targetType: 'document' | 'entity';
+  label: string;
+  alias?: string | null;
+}
+
+export type WikiTargetResolver = (
+  rawTarget: string
+) => { id: string; type: 'document' | 'entity'; title: string } | null;
+
+function decodeHtmlAttr(val: string): string {
+  return val
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+function escapeAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getAttrFromTag(tagAttrs: string, name: string): string | null {
+  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'i');
+  const m = tagAttrs.match(re);
+  if (!m) return null;
+  return decodeHtmlAttr(m[1] ?? m[2] ?? '');
+}
+
 /**
- * Extracts all [[Title]] wiki-links from HTML or plain text.
+ * Extracts structured wiki-links prioritizing `<span data-wiki-link ...>` nodes
+ * (preserving targetId, targetType, label, alias) with automatic fallback to legacy `[[...]]` text.
+ */
+export function extractStructuredWikiLinks(html: string): ExtractedWikiLink[] {
+  if (!html) return [];
+  const results: ExtractedWikiLink[] = [];
+  const seenKeys = new Set<string>();
+
+  // 1. Priority: parse <span ... data-wiki-link ...>...</span> nodes
+  const spanRegex = /<span\b([^>]*\bdata-wiki-link\b[^>]*)>([\s\S]*?)<\/span>/gi;
+  const remainingHtml = html.replace(spanRegex, (_, rawAttrs: string, innerHtml: string) => {
+    const targetId = getAttrFromTag(rawAttrs, 'data-target-id') || null;
+    const rawType = getAttrFromTag(rawAttrs, 'data-target-type');
+    const targetType: 'document' | 'entity' = rawType === 'entity' ? 'entity' : 'document';
+    const alias = getAttrFromTag(rawAttrs, 'data-alias') || null;
+    const rawLabel =
+      getAttrFromTag(rawAttrs, 'data-label') ||
+      stripHtml(innerHtml).replace(/^\[\[|\]\]$/g, '').split('|')[0].split('#')[0].trim();
+
+    if (targetId || rawLabel) {
+      const dedupeKey = targetId
+        ? `id:${targetType}:${targetId}`
+        : `lbl:${rawLabel.toLowerCase()}`;
+      if (!seenKeys.has(dedupeKey)) {
+        seenKeys.add(dedupeKey);
+        results.push({
+          targetId,
+          targetType,
+          label: rawLabel,
+          alias,
+        });
+      }
+    }
+    return ' ';
+  });
+
+  // 2. Fallback: legacy [[Title]] / [[Title|Alias]] / [[Title#Heading]] in remaining text
+  const text = stripHtml(remainingHtml);
+  const legacyRegex = /\[\[([^\]]+)\]\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = legacyRegex.exec(text)) !== null) {
+    const [targetPart, aliasPart] = m[1].split('|');
+    const raw = (targetPart || '').split('#')[0].trim();
+    if (!raw) continue;
+    const dedupeKey = `lbl:${raw.toLowerCase()}`;
+    if (!seenKeys.has(dedupeKey)) {
+      seenKeys.add(dedupeKey);
+      results.push({
+        targetId: null,
+        targetType: 'document',
+        label: raw,
+        alias: aliasPart?.trim() || null,
+      });
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Extracts all [[Title]] wiki-link labels (normalized lowercase) from HTML or plain text.
  */
 export function extractWikiLinks(html: string): string[] {
-  if (!html) return [];
-  const text = stripHtml(html);
-  const matches = new Set<string>();
-  const regex = /\[\[([^\]]+)\]\]/g;
-  let m: RegExpExecArray | null;
-  while ((m = regex.exec(text)) !== null) {
-    // Support Obsidian [[Target|Alias]] and [[Target#Heading]]
-    const raw = m[1].split('|')[0].split('#')[0].trim();
-    if (raw) matches.add(raw.toLowerCase());
+  const structured = extractStructuredWikiLinks(html);
+  const set = new Set<string>();
+  for (const item of structured) {
+    const norm = item.label.trim().toLowerCase();
+    if (norm) set.add(norm);
   }
-  return Array.from(matches);
+  return Array.from(set);
 }
 
 export function stripHtml(html: string): string {
@@ -37,16 +128,21 @@ export function stripHtml(html: string): string {
     .trim();
 }
 
-// Memoized inverted index: documentsRef -> entitiesRef -> Map<normalizedTargetTitle, BacklinkRef[]>
+interface InvertedBacklinksIndex {
+  byId: Map<string, BacklinkRef[]>;
+  byTitle: Map<string, BacklinkRef[]>;
+}
+
+// Memoized inverted index: documentsRef -> entitiesRef -> { byId, byTitle }
 const backlinksCache = new WeakMap<
   DocumentItem[],
-  WeakMap<Entity[], Map<string, BacklinkRef[]>>
+  WeakMap<Entity[], InvertedBacklinksIndex>
 >();
 
 function getInvertedBacklinksMap(
   documents: DocumentItem[],
   entities: Entity[]
-): Map<string, BacklinkRef[]> {
+): InvertedBacklinksIndex {
   let entityLevel = backlinksCache.get(documents);
   if (entityLevel) {
     const cached = entityLevel.get(entities);
@@ -56,19 +152,21 @@ function getInvertedBacklinksMap(
     backlinksCache.set(documents, entityLevel);
   }
 
-  const inverted = new Map<string, BacklinkRef[]>();
-  const addRef = (targetNorm: string, ref: BacklinkRef) => {
-    const list = inverted.get(targetNorm);
+  const byId = new Map<string, BacklinkRef[]>();
+  const byTitle = new Map<string, BacklinkRef[]>();
+
+  const pushTo = (map: Map<string, BacklinkRef[]>, key: string, ref: BacklinkRef) => {
+    const list = map.get(key);
     if (list) {
       list.push(ref);
     } else {
-      inverted.set(targetNorm, [ref]);
+      map.set(key, [ref]);
     }
   };
 
   for (const doc of documents) {
     if (doc.deletedAt || !doc.content) continue;
-    const links = extractWikiLinks(doc.content);
+    const links = extractStructuredWikiLinks(doc.content);
     if (links.length === 0) continue;
     const plain = stripHtml(doc.content);
     const ref: BacklinkRef = {
@@ -79,14 +177,19 @@ function getInvertedBacklinksMap(
       snippet: plain.slice(0, 140),
       route: { page: 'document', id: doc.id },
     };
-    for (const targetNorm of links) {
-      addRef(targetNorm, ref);
+    for (const link of links) {
+      if (link.targetId) {
+        pushTo(byId, link.targetId, ref);
+      } else {
+        const norm = link.label.trim().toLowerCase();
+        if (norm) pushTo(byTitle, norm, ref);
+      }
     }
   }
 
   for (const ent of entities) {
     if (ent.deletedAt || !ent.content) continue;
-    const links = extractWikiLinks(ent.content);
+    const links = extractStructuredWikiLinks(ent.content);
     if (links.length === 0) continue;
     const plain = stripHtml(ent.content);
     const ref: BacklinkRef = {
@@ -97,19 +200,24 @@ function getInvertedBacklinksMap(
       snippet: plain.slice(0, 140),
       route: { page: 'entity', id: ent.id },
     };
-    for (const targetNorm of links) {
-      addRef(targetNorm, ref);
+    for (const link of links) {
+      if (link.targetId) {
+        pushTo(byId, link.targetId, ref);
+      } else {
+        const norm = link.label.trim().toLowerCase();
+        if (norm) pushTo(byTitle, norm, ref);
+      }
     }
   }
 
-  entityLevel.set(entities, inverted);
-  return inverted;
+  const index: InvertedBacklinksIndex = { byId, byTitle };
+  entityLevel.set(entities, index);
+  return index;
 }
 
 /**
- * Computes all bi-directional backlinks pointing to a given title (Document or Entity),
- * combining Obsidian [[wiki-links]] and Fibery's "Referenced X times".
- * Uses a WeakMap-memoized inverted index keyed by (state.documents, state.entities) references.
+ * Computes all bi-directional backlinks pointing to a given Document or Entity,
+ * resolving ID-bound WikiLinkNodes first (survives renames) with legacy [[title]] fallback.
  */
 export function getBacklinksForTitle(
   targetTitle: string,
@@ -117,19 +225,54 @@ export function getBacklinksForTitle(
   state: WorkspaceState
 ): BacklinkRef[] {
   const normalized = targetTitle.trim().toLowerCase();
-  if (!normalized) return [];
+  const { byId, byTitle } = getInvertedBacklinksMap(state.documents, state.entities);
 
-  const inverted = getInvertedBacklinksMap(state.documents, state.entities);
-  const matches = inverted.get(normalized);
-  if (!matches || matches.length === 0) return [];
-  return matches.filter((ref) => ref.sourceId !== excludeId);
+  const seenSources = new Set<string>();
+  const combined: BacklinkRef[] = [];
+
+  const collect = (list: BacklinkRef[] | undefined) => {
+    if (!list) return;
+    for (const ref of list) {
+      if (ref.sourceId === excludeId || seenSources.has(ref.sourceId)) continue;
+      seenSources.add(ref.sourceId);
+      combined.push(ref);
+    }
+  };
+
+  if (excludeId) collect(byId.get(excludeId));
+  if (normalized) collect(byTitle.get(normalized));
+  return combined;
 }
 
 /**
  * Simple HTML -> Markdown converter for Obsidian/Notion interoperability.
+ * Converts `<span data-wiki-link ...>` back to standard Obsidian `[[Title]]` / `[[Title|Alias]]`.
  */
-export function htmlToMarkdown(title: string, html: string): string {
-  let md = html
+export function htmlToMarkdown(
+  title: string,
+  html: string,
+  resolveTitle?: (targetId: string, targetType: 'document' | 'entity', fallbackLabel: string) => string
+): string {
+  const withWikiMd = html.replace(
+    /<span\b([^>]*\bdata-wiki-link\b[^>]*)>([\s\S]*?)<\/span>/gi,
+    (_, rawAttrs: string, innerHtml: string) => {
+      const targetId = getAttrFromTag(rawAttrs, 'data-target-id') || null;
+      const targetType: 'document' | 'entity' =
+        getAttrFromTag(rawAttrs, 'data-target-type') === 'entity' ? 'entity' : 'document';
+      const alias = getAttrFromTag(rawAttrs, 'data-alias') || null;
+      const fallbackLabel =
+        getAttrFromTag(rawAttrs, 'data-label') ||
+        stripHtml(innerHtml).replace(/^\[\[|\]\]$/g, '').split('|')[0].trim() ||
+        'Untitled';
+      const finalTitle =
+        targetId && resolveTitle
+          ? resolveTitle(targetId, targetType, fallbackLabel)
+          : fallbackLabel;
+      return alias ? `[[${finalTitle}|${alias}]]` : `[[${finalTitle}]]`;
+    }
+  );
+
+  let md = withWikiMd
     .replace(/<h1[^>]*>(.*?)<\/h1>/gi, '# $1\n\n')
     .replace(/<h2[^>]*>(.*?)<\/h2>/gi, '## $1\n\n')
     .replace(/<h3[^>]*>(.*?)<\/h3>/gi, '### $1\n\n')
@@ -161,7 +304,8 @@ export function htmlToMarkdown(title: string, html: string): string {
  * headings (H1-H6), blockquotes, tables, horizontal rules, ==highlights==, ~~strikethrough~~,
  * **bold**, *italic*, `code`, [links](url), and [[Wiki-links]].
  */
-export function markdownToHtml(md: string): string {
+export function markdownToHtml(md: string, resolveWikiTarget?: WikiTargetResolver): string {
+  const renderInline = (raw: string) => inlineMd(raw, resolveWikiTarget);
   const lines = md.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
   const out: string[] = [];
 
@@ -200,7 +344,7 @@ export function markdownToHtml(md: string): string {
     const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
     if (headingMatch) {
       const level = Math.min(3, headingMatch[1].length);
-      out.push(`<h${level}>${inlineMd(headingMatch[2].trim())}</h${level}>`);
+      out.push(`<h${level}>${renderInline(headingMatch[2].trim())}</h${level}>`);
       i++;
       continue;
     }
@@ -230,13 +374,13 @@ export function markdownToHtml(md: string): string {
         const rest = quoteLines
           .slice(1)
           .filter((l) => l.trim() !== '')
-          .map((l) => `<p>${inlineMd(l)}</p>`)
+          .map((l) => `<p>${renderInline(l)}</p>`)
           .join('');
         out.push(`<blockquote><p><strong>${icon} ${escapeHtml(title)}</strong></p>${rest}</blockquote>`);
       } else {
         const inner = quoteLines
           .filter((l) => l.trim() !== '')
-          .map((l) => `<p>${inlineMd(l)}</p>`)
+          .map((l) => `<p>${renderInline(l)}</p>`)
           .join('');
         out.push(`<blockquote>${inner || '<p></p>'}</blockquote>`);
       }
@@ -252,7 +396,7 @@ export function markdownToHtml(md: string): string {
         items.push(
           `<li data-type="taskItem" data-checked="${checked}"><label><input type="checkbox"${
             checked ? ' checked' : ''
-          }><span></span></label><div><p>${inlineMd(m[2])}</p></div></li>`
+          }><span></span></label><div><p>${renderInline(m[2])}</p></div></li>`
         );
         i++;
       }
@@ -269,7 +413,7 @@ export function markdownToHtml(md: string): string {
         !/^[-*+]\s+\[([ xX])\]\s+/.test(lines[i].trim())
       ) {
         const text = lines[i].trim().replace(/^[-*+]\s+/, '');
-        items.push(`<li><p>${inlineMd(text)}</p></li>`);
+        items.push(`<li><p>${renderInline(text)}</p></li>`);
         i++;
       }
       out.push(`<ul>${items.join('')}</ul>`);
@@ -281,7 +425,7 @@ export function markdownToHtml(md: string): string {
       const items: string[] = [];
       while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
         const text = lines[i].trim().replace(/^\d+[.)]\s+/, '');
-        items.push(`<li><p>${inlineMd(text)}</p></li>`);
+        items.push(`<li><p>${renderInline(text)}</p></li>`);
         i++;
       }
       out.push(`<ol>${items.join('')}</ol>`);
@@ -303,7 +447,7 @@ export function markdownToHtml(md: string): string {
           .split('|')
           .map((c) => c.trim());
         const pairs = cols
-          .map((val, idx) => (headers[idx] ? `<strong>${escapeHtml(headers[idx])}:</strong> ${inlineMd(val)}` : inlineMd(val)))
+          .map((val, idx) => (headers[idx] ? `<strong>${escapeHtml(headers[idx])}:</strong> ${renderInline(val)}` : renderInline(val)))
           .join(' · ');
         tableItems.push(`<li><p>${pairs}</p></li>`);
         i++;
@@ -329,7 +473,7 @@ export function markdownToHtml(md: string): string {
       paraLines.push(lines[i].trim());
       i++;
     }
-    out.push(`<p>${inlineMd(paraLines.join(' '))}</p>`);
+    out.push(`<p>${renderInline(paraLines.join(' '))}</p>`);
   }
 
   return out.join('\n') || '<p></p>';
@@ -342,7 +486,7 @@ function escapeHtml(str: string): string {
     .replace(/>/g, '&gt;');
 }
 
-function inlineMd(raw: string): string {
+function inlineMd(raw: string, resolveWikiTarget?: WikiTargetResolver): string {
   // Protect inline code spans first
   const codePlaceholders: string[] = [];
   let text = escapeHtml(raw).replace(/`([^`]+)`/g, (_, code) => {
@@ -354,8 +498,20 @@ function inlineMd(raw: string): string {
   // Obsidian embeds ![[file]] -> clean badge
   text = text.replace(/!\[\[([^\]]+)\]\]/g, (_, target) => `<code>📎 ${target}</code>`);
 
-  // Obsidian [[Wiki-links]] -> preserve cleanly as code pill so backlinks & graph connect
-  text = text.replace(/\[\[([^\]]+)\]\]/g, (_, target) => `<code>[[${target}]]</code>`);
+  // Obsidian [[Wiki-links]] -> convert directly to WikiLinkNode HTML span (with targetId when resolved)
+  text = text.replace(/\[\[([^\]]+)\]\]/g, (_, rawInner: string) => {
+    const [targetPart, aliasPart] = rawInner.split('|');
+    const cleanTarget = (targetPart || '').split('#')[0].trim();
+    const alias = aliasPart?.trim() || null;
+    if (!cleanTarget) return '';
+    const resolved = resolveWikiTarget ? resolveWikiTarget(cleanTarget) : null;
+    const label = resolved?.title || cleanTarget;
+    const targetType = resolved?.type || 'document';
+    const idAttr = resolved?.id ? ` data-target-id="${escapeAttr(resolved.id)}"` : '';
+    const aliasAttr = alias ? ` data-alias="${escapeAttr(alias)}"` : '';
+    const visible = alias ? `[[${escapeHtml(label)}|${escapeHtml(alias)}]]` : `[[${escapeHtml(label)}]]`;
+    return `<span data-wiki-link=""${idAttr} data-target-type="${targetType}" data-label="${escapeAttr(label)}"${aliasAttr} class="zurea-wiki-link">${visible}</span>`;
+  });
 
   // Markdown links [label](url)
   text = text.replace(
