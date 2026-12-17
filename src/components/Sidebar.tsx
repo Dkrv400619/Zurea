@@ -854,20 +854,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   className="flex-1 min-w-0 px-1 py-0.5 text-[12.5px] rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none border border-[var(--accent)]"
                 />
-              ) : (
-                <button
-                  onClick={(e) => {
-                    if (e.shiftKey) openInSplit({ page: 'document', id: doc.id });
-                    else setRoute({ page: 'document', id: doc.id });
-                    onNavigateMobile?.();
-                  }}
-                  title={`${doc.title || 'Untitled'} (Documento)`}
-                  className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
-                >
-                  <span className="text-[13px] leading-none shrink-0">{doc.icon || '📄'}</span>
-                  <span className="truncate">{doc.title || 'Untitled'}</span>
-                </button>
-              )}
+              ) : (() => {
+                const docSealed = isItemLockedAndSealed(doc, state.spaces, isVaultUnlocked);
+                return (
+                  <button
+                    onClick={(e) => {
+                      if (docSealed) {
+                        openUnlockModal('Desbloqueie o cofre para abrir esta nota protegida.', () => {
+                          setRoute({ page: 'document', id: doc.id });
+                        });
+                        return;
+                      }
+                      if (e.shiftKey) openInSplit({ page: 'document', id: doc.id });
+                      else setRoute({ page: 'document', id: doc.id });
+                      onNavigateMobile?.();
+                    }}
+                    title={
+                      docSealed
+                        ? 'Nota protegida no Cofre'
+                        : `${doc.title || 'Untitled'} (Documento)`
+                    }
+                    className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+                  >
+                    {docSealed ? (
+                      <Lock size={12.5} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                    ) : (
+                      <span className="text-[13px] leading-none shrink-0">{doc.icon || '📄'}</span>
+                    )}
+                    <span className="truncate">
+                      {docSealed ? 'Nota bloqueada' : doc.title || 'Untitled'}
+                    </span>
+                    {doc.isLocked && isVaultUnlocked && (
+                      <Unlock size={10.5} className="text-emerald-500 shrink-0" />
+                    )}
+                  </button>
+                );
+              })()}
 
               {!isRenamingThis && (
                 <>
@@ -2865,12 +2887,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={async () => {
                           setContextMenu(null);
                           try {
-                            await toggleSpaceLocked(sp.id, !sp.isLocked);
-                            showToast(
-                              !sp.isLocked
-                                ? 'Espaço protegido no Cofre 🔒'
-                                : 'Espaço removido do Cofre'
-                            );
+                            const nextLocked = !sp.isLocked;
+                            const done = await toggleSpaceLocked(sp.id, nextLocked);
+                            if (done) {
+                              if (nextLocked) {
+                                setExpandedSpaces((prev) => ({ ...prev, [sp.id]: false }));
+                              }
+                              showToast(
+                                nextLocked
+                                  ? 'Espaço protegido e trancado no Cofre 🔒'
+                                  : 'Espaço removido do Cofre'
+                              );
+                            }
                           } catch (err) {
                             showToast((err as Error).message || 'Ative o Cofre nas Configurações primeiro.');
                           }
@@ -3237,10 +3265,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={async () => {
                   setContextMenu(null);
                   try {
-                    await toggleDocumentLocked(doc.id, !doc.isLocked);
-                    showToast(
-                      !doc.isLocked ? 'Nota protegida no Cofre 🔒' : 'Nota removida do Cofre'
-                    );
+                    const nextLocked = !doc.isLocked;
+                    const done = await toggleDocumentLocked(doc.id, nextLocked);
+                    if (done) {
+                      showToast(
+                        nextLocked
+                          ? 'Nota protegida e trancada no Cofre 🔒'
+                          : 'Nota removida do Cofre'
+                      );
+                    }
                   } catch (err) {
                     showToast((err as Error).message || 'Ative o Cofre nas Configurações primeiro.');
                   }
