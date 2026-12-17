@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, ShieldCheck, User, X } from 'lucide-react';
+import { Check, ClockAlert, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, RefreshCw, ShieldCheck, User, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
+import { useServerStatusStore } from '../../core/http/serverStatus';
 import { ZureaLogo } from '../ZureaLogo';
 import { toAppFailure } from '../../core/errors/AppFailure';
 import {
@@ -19,8 +20,15 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
     forgotPassword,
     resetPassword,
     changePassword,
+    continueOffline,
     user,
   } = useAuth();
+
+  const serverStatus = useServerStatusStore((s) => s.status);
+  const serverHost = useServerStatusStore((s) => s.serverHost);
+  const checkServerHealth = useServerStatusStore((s) => s.checkServerHealth);
+  const isServerDown = serverStatus !== 'online';
+  const isCheckingServer = serverStatus === 'checking';
 
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'change-password'>(authModalMode);
   const [name, setName] = useState('');
@@ -231,6 +239,56 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
             >
               Criar conta
             </button>
+          </div>
+        )}
+
+        {isServerDown && (
+          <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[12px] space-y-2.5">
+            <div className="flex items-start gap-2 text-amber-700 dark:text-amber-300">
+              {serverStatus === 'timeout' ? (
+                <ClockAlert size={16} className="shrink-0 mt-0.5" />
+              ) : (
+                <WifiOff size={16} className="shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0 leading-relaxed">
+                <p className="font-semibold">
+                  {serverStatus === 'browser-offline'
+                    ? 'Dispositivo sem internet'
+                    : serverStatus === 'timeout'
+                    ? `Servidor ${serverHost} demorou para responder`
+                    : `Não foi possível conectar ao servidor ${serverHost}`}
+                </p>
+                <p className="opacity-85 mt-0.5">
+                  Verifique sua conexão, o <strong>Tailscale</strong> ou se o servidor Debian está ligado. Suas notas salvas localmente continuam disponíveis.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                disabled={isCheckingServer}
+                onClick={async () => {
+                  setErrorMsg(null);
+                  const ok = await checkServerHealth();
+                  if (ok) {
+                    setSuccessMsg('Conexão restabelecida! Você já pode entrar na sua conta.');
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 border border-amber-500/30 cursor-pointer disabled:opacity-60 transition-colors"
+              >
+                <RefreshCw size={12} className={isCheckingServer ? 'animate-spin' : ''} />
+                {isCheckingServer ? 'Verificando...' : 'Tentar reconectar'}
+              </button>
+              {required && (
+                <button
+                  type="button"
+                  onClick={continueOffline}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border border-[var(--border-strong)] cursor-pointer transition-colors"
+                >
+                  Continuar em Modo Offline (Local)
+                </button>
+              )}
+            </div>
           </div>
         )}
 

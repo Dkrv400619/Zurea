@@ -5,6 +5,7 @@ import {
   ValidationFailure,
   toAppFailure,
 } from '../errors/AppFailure';
+import { useServerStatusStore } from './serverStatus';
 
 export interface HttpRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -87,11 +88,23 @@ export async function httpBinaryRequest(
         }
       }
 
+      if (res.status < 500) {
+        useServerStatusStore.getState().reportServerSuccess();
+      } else {
+        useServerStatusStore.getState().reportServerFailure(
+          new NetworkFailure(`HTTP ${res.status} on ${method} ${path}`, undefined, res.status)
+        );
+      }
+
       return res;
     } catch (err) {
       window.clearTimeout(timer);
       signal?.removeEventListener('abort', onAbort);
-      throw err;
+      const failure = toAppFailure(err);
+      if (failure.code === 'NETWORK_ERROR' || failure.code === 'TIMEOUT') {
+        useServerStatusStore.getState().reportServerFailure(failure);
+      }
+      throw failure;
     }
   }
 
@@ -173,7 +186,12 @@ export async function httpRequest<T>(
         : await res.text().catch(() => '');
 
       if (res.ok) {
+        useServerStatusStore.getState().reportServerSuccess();
         return payload as T;
+      }
+
+      if (res.status < 500) {
+        useServerStatusStore.getState().reportServerSuccess();
       }
 
       const serverMsg =
@@ -245,6 +263,13 @@ export async function httpRequest<T>(
         const delay = baseDelayMs * Math.pow(2, attempt) + jitter;
         await sleep(delay);
         continue;
+      }
+      if (
+        failure.code === 'NETWORK_ERROR' ||
+        failure.code === 'TIMEOUT' ||
+        (failure.statusCode !== undefined && failure.statusCode >= 500)
+      ) {
+        useServerStatusStore.getState().reportServerFailure(failure);
       }
       throw failure;
     }

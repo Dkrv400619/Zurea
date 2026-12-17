@@ -23,6 +23,12 @@ import {
 } from '../types/workspace';
 import { useAuth } from './AuthContext';
 import { configureAttachmentSyncAuth, flushPendingAttachments } from './attachmentsDb';
+import {
+  configureHistorySyncAuth,
+  flushPendingDailyVersions,
+  runHistoryMaintenance,
+  startHistoryMidnightWatcher,
+} from './historyDb';
 import { useNavigationStore } from './stores/useNavigationStore';
 import { useKnowledgeStore } from './stores/useKnowledgeStore';
 import { useDatabaseStore } from './stores/useDatabaseStore';
@@ -249,10 +255,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
 
-  // 1. Initial IndexedDB load
+  // 1. Initial IndexedDB load + history retention maintenance
   useEffect(() => {
     useWorkspaceSyncStore.getState().loadInitial();
+    void runHistoryMaintenance();
+    const stopMidnightWatcher = startHistoryMidnightWatcher();
     return () => {
+      stopMidnightWatcher();
       clearWorkspaceSyncTimers();
     };
   }, []);
@@ -280,11 +289,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (!user || !accessToken) {
       configureAttachmentSyncAuth(null);
+      configureHistorySyncAuth(null);
       useWorkspaceSyncStore.getState().setOfflineStatus();
       return;
     }
 
     configureAttachmentSyncAuth({
+      getAccessToken: () => accessToken,
+      onUnauthorized: refreshSession,
+    });
+    configureHistorySyncAuth({
       getAccessToken: () => accessToken,
       onUnauthorized: refreshSession,
     });
@@ -295,6 +309,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       await useWorkspaceSyncStore.getState().pullAndSyncOnLogin();
       if (!cancelled) {
         flushPendingAttachments().catch(() => {});
+        flushPendingDailyVersions().catch(() => {});
       }
     };
     bootSync();
@@ -302,6 +317,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const onOnline = () => {
       useWorkspaceSyncStore.getState().pullIfNewer();
       flushPendingAttachments().catch(() => {});
+      flushPendingDailyVersions().catch(() => {});
     };
     const onVisible = () => {
       if (document.visibilityState === 'visible') {

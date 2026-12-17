@@ -86,4 +86,19 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_attachments_user_sha ON attachments(user_id, sha256);
+
+  CREATE TABLE IF NOT EXISTS document_daily_versions (
+    user_id TEXT NOT NULL,
+    document_id TEXT NOT NULL,
+    date_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    word_count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, document_id, date_key),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_doc_daily_versions_date ON document_daily_versions(user_id, date_key);
 `);

@@ -10,6 +10,7 @@ import { useDatabaseStore } from './store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from './store/stores/useWorkspaceSyncStore';
 import { isRouteValid } from './utils/navMeta';
 import { NavigationChrome } from './components/NavigationChrome';
+import { ServerOfflineBanner } from './components/ServerOfflineBanner';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
@@ -227,9 +228,9 @@ const WorkspaceShell: React.FC = () => {
           className="md:hidden fixed inset-0 z-50 flex"
           onMouseDown={() => setMobileMenuOpen(false)}
         >
-          <div className="fixed inset-0 bg-black/50 backdrop-blur-[1px]" />
+          <div className="zurea-backdrop-enter fixed inset-0 bg-black/50 backdrop-blur-[2px]" />
           <div
-            className="relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col"
+            className="zurea-drawer-enter relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col"
             onMouseDown={(e) => e.stopPropagation()}
           >
             <Sidebar
@@ -241,16 +242,22 @@ const WorkspaceShell: React.FC = () => {
         </div>
       )}
 
-      {/* Right Workspace Area: Optional TabBar + Back/Forward/Breadcrumbs + Main Content */}
+      {/* Right Workspace Area: Offline Banner + Optional TabBar + Back/Forward/Breadcrumbs + Main Content */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <ServerOfflineBanner />
         <NavigationChrome />
 
         {/* Main Content + Split Panel */}
         <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 h-full overflow-hidden">
-          <ErrorBoundary fallbackTitle="Erro ao exibir esta página">
+          <ErrorBoundary
+            fallbackTitle="Erro ao exibir esta página"
+            resetKey={JSON.stringify(route)}
+          >
             <Suspense fallback={<LoadingState message="Carregando módulo..." />}>
-              {renderRoute(route, false)}
+              <div key={JSON.stringify(route)} className="h-full w-full zurea-page-enter">
+                {renderRoute(route, false)}
+              </div>
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -258,20 +265,25 @@ const WorkspaceShell: React.FC = () => {
         {/* Fibery Multi-Panel Split View (Desktop / Tablet) */}
         {!focusMode && secondaryRoute && (
           <div
-            className="hidden lg:flex w-1/2 min-w-[340px] max-w-[55%] h-full border-l relative flex-col overflow-hidden"
+            className="zurea-page-enter hidden lg:flex w-1/2 min-w-[340px] max-w-[55%] h-full border-l relative flex-col overflow-hidden"
             style={{ borderColor: 'var(--border-strong)' }}
           >
             <button
               onClick={() => setSecondaryRoute(null)}
               title="Fechar painel lateral"
-              className="absolute top-2 right-2 z-30 p-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer shadow-xs"
+              className="absolute top-2 right-2 z-30 p-1 rounded-md bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer shadow-xs transition-colors"
             >
               <X size={14} />
             </button>
             <div className="flex-1 min-h-0 overflow-hidden">
-              <ErrorBoundary fallbackTitle="Erro no painel lateral">
+              <ErrorBoundary
+                fallbackTitle="Erro no painel lateral"
+                resetKey={JSON.stringify(secondaryRoute)}
+              >
                 <Suspense fallback={<LoadingState message="Carregando painel..." />}>
-                  {renderRoute(secondaryRoute, true)}
+                  <div key={JSON.stringify(secondaryRoute)} className="h-full w-full zurea-page-enter">
+                    {renderRoute(secondaryRoute, true)}
+                  </div>
                 </Suspense>
               </ErrorBoundary>
             </div>
@@ -388,9 +400,9 @@ const WorkspaceShell: React.FC = () => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-16 md:bottom-5 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 shadow-xl flex items-center gap-3"
+          className="zurea-toast-enter fixed bottom-[4.75rem] md:bottom-5 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 shadow-xl flex items-center gap-3 backdrop-blur-md"
           style={{
-            background: 'var(--bg-elevated)',
+            background: 'color-mix(in srgb, var(--bg-elevated) 95%, transparent)',
             borderColor: 'var(--border-strong)',
           }}
         >

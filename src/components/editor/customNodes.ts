@@ -408,14 +408,21 @@ export const CollapsibleHeadingExtension = Extension.create({
                       (view) => {
                         const btn = document.createElement('button');
                         btn.type = 'button';
+                        btn.tabIndex = -1;
                         btn.className = `zurea-heading-toggle-btn ${isCollapsed ? 'is-collapsed' : ''}`;
                         btn.contentEditable = 'false';
+                        btn.setAttribute('data-toggle-control', 'true');
                         btn.title = isCollapsed ? 'Expandir seção' : 'Recolher seção';
                         btn.setAttribute('aria-label', isCollapsed ? 'Expandir seção' : 'Recolher seção');
                         btn.textContent = isCollapsed ? '▸' : '▾';
-                        btn.addEventListener('mousedown', (e) => {
+                        let lastToggleTs = 0;
+                        const handleToggle = (e: Event) => {
                           e.preventDefault();
                           e.stopPropagation();
+                          const now = Date.now();
+                          if (now - lastToggleTs < 260) return;
+                          lastToggleTs = now;
+                          const wasFocused = view.hasFocus();
                           const curNode = view.state.doc.nodeAt(nodeStart);
                           if (!curNode || curNode.type.name !== 'heading') return;
                           const tr = view.state.tr.setNodeMarkup(nodeStart, undefined, {
@@ -423,6 +430,16 @@ export const CollapsibleHeadingExtension = Extension.create({
                             collapsed: !curNode.attrs.collapsed,
                           });
                           view.dispatch(tr);
+                          if (!wasFocused) {
+                            (view.dom as HTMLElement).blur();
+                            window.requestAnimationFrame(() => (view.dom as HTMLElement).blur());
+                          }
+                        };
+                        btn.addEventListener('touchstart', handleToggle, { passive: false });
+                        btn.addEventListener('mousedown', handleToggle);
+                        btn.addEventListener('click', (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
                         });
                         return btn;
                       },

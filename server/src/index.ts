@@ -10,6 +10,10 @@ import './db.js';
 import { authRouter } from './routes/auth.js';
 import { workspaceRouter } from './routes/workspace.js';
 import { attachmentsRouter } from './routes/attachments.js';
+import {
+  documentVersionsRouter,
+  pruneExpiredServerDailyVersions,
+} from './routes/documentVersions.js';
 
 const app = express();
 
@@ -94,7 +98,15 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api', documentVersionsRouter);
 app.use('/api', workspaceRouter);
+
+// Automatic 15-day retention cleanup on boot and every 6 hours
+pruneExpiredServerDailyVersions();
+const HISTORY_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+setInterval(() => {
+  pruneExpiredServerDailyVersions();
+}, HISTORY_PRUNE_INTERVAL_MS).unref?.();
 
 // Serve built frontend in production (unified PC + Mobile deployment)
 const distDir = path.resolve(process.cwd(), '..', 'dist');

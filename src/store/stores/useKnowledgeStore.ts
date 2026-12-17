@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import {
   DocProperty,
+  DocumentEditLogAction,
+  DocumentEditLogEntry,
   DocumentItem,
   DocumentVersion,
   FavoriteRef,
@@ -15,6 +17,59 @@ import { pickDefaultIcon } from '../../utils/iconLibrary';
 import { markdownToHtml } from '../../utils/backlinks';
 import { commitWorkspaceMutation } from './syncBridge';
 import { useNavigationStore } from './useNavigationStore';
+
+const MAX_EDIT_LOG_ENTRIES = 40;
+const EDIT_LOG_COALESCE_MS = 5 * 60 * 1000;
+
+function countHtmlWords(html: string): number {
+  const plain = html
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+  if (!plain) return 0;
+  return plain.split(/\s+/).filter(Boolean).length;
+}
+
+function appendEditLog(
+  existing: DocumentEditLogEntry[] | undefined,
+  action: DocumentEditLogAction,
+  summary: string,
+  timestamp: string,
+  wordDelta?: number
+): DocumentEditLogEntry[] {
+  const list = [...(existing ?? [])];
+  const latest = list[0];
+  if (
+    action === 'edited' &&
+    latest &&
+    latest.action === 'edited' &&
+    Math.abs(new Date(timestamp).getTime() - new Date(latest.timestamp).getTime()) < EDIT_LOG_COALESCE_MS
+  ) {
+    const mergedDelta = (latest.wordDelta ?? 0) + (wordDelta ?? 0);
+    const deltaLabel =
+      mergedDelta > 0
+        ? ` (+${mergedDelta} pal.)`
+        : mergedDelta < 0
+          ? ` (${mergedDelta} pal.)`
+          : '';
+    list[0] = {
+      ...latest,
+      timestamp,
+      wordDelta: mergedDelta,
+      summary: `Conteúdo editado${deltaLabel}`,
+    };
+    return list;
+  }
+
+  list.unshift({
+    id: uid('log'),
+    timestamp,
+    action,
+    summary,
+    wordDelta,
+  });
+  return list.slice(0, MAX_EDIT_LOG_ENTRIES);
+}
 
 export function getLocalDateStr(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -134,6 +189,7 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
   updateDocumentContent: (id: string, content: string) => void;
   saveDocumentVersion: (docId: string, label?: string) => void;
   restoreDocumentVersion: (docId: string, versionId: string) => void;
+  deleteDocumentVersion: (docId: string, versionId: string) => void;
   deleteDocument: (id: string) => void;
   restoreDocument: (id: string) => void;
   purgeDocument: (id: string) => void;
@@ -630,7 +686,41 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
           documents: s.documents.map((d) => {
             if (d.id !== id) return d;
             const nextDoc: DocumentItem = { ...d, ...patch, updatedAt: now };
-            if (!isContentEdit) return nextDoc;
+
+            // Build concise edit log entry
+            let editLog = d.editLog;
+            if (patch.title !== undefined && patch.title !== d.title) {
+              editLog = appendEditLog(
+                editLog,
+                'renamed',
+                `Título alterado para "${patch.title || 'Sem título'}"`,
+                now
+              );
+            } else if (patch.content !== undefined && patch.content !== d.content) {
+              const delta = countHtmlWords(patch.content) - countHtmlWords(d.content);
+              const deltaLabel =
+                delta > 0 ? ` (+${delta} pal.)` : delta < 0 ? ` (${delta} pal.)` : '';
+              editLog = appendEditLog(
+                editLog,
+                'edited',
+                `Conteúdo editado${deltaLabel}`,
+                now,
+                delta
+              );
+            } else if (patch.properties !== undefined) {
+              editLog = appendEditLog(editLog, 'properties', 'Propriedades atualizadas', now);
+            } else if (patch.cover !== undefined || patch.coverUrl !== undefined) {
+              editLog = appendEditLog(
+                editLog,
+                'cover',
+                patch.cover === undefined && patch.coverUrl === undefined
+                  ? 'Capa removida'
+                  : 'Capa atualizada',
+                now
+              );
+            }
+
+            if (!isContentEdit) return { ...nextDoc, editLog };
 
             let versions: DocumentVersion[] = [...(d.versions ?? [])];
 
@@ -665,7 +755,7 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
               .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
               .slice(0, 15);
 
-            return { ...nextDoc, versions };
+            return { ...nextDoc, versions, editLog };
           }),
         }));
       },
@@ -680,6 +770,7 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
   saveDocumentVersion: (docId, label) => {
     const now = new Date().toISOString();
     const today = now.slice(0, 10);
+    const snapLabel = label?.trim() || 'Ponto de restauração';
     commitWorkspaceMutation(() => {
       set((s) => ({
         documents: s.documents.map((d) => {
@@ -692,10 +783,16 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
             content: d.content,
             properties: d.properties ? d.properties.map((p) => ({ ...p })) : undefined,
             manual: true,
-            label: label?.trim() || 'Ponto de restauração',
+            label: snapLabel,
           };
           const versions = [snap, ...(d.versions ?? [])].slice(0, 15);
-          return { ...d, versions };
+          const editLog = appendEditLog(
+            d.editLog,
+            'snapshot',
+            `Versão manual salva: "${snapLabel}"`,
+            now
+          );
+          return { ...d, versions, editLog, updatedAt: now };
         }),
       }));
     });
@@ -721,6 +818,18 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
             label: 'Backup antes de restaurar',
           };
           const versions = [backupSnap, ...(d.versions ?? [])].slice(0, 15);
+          const restoredDate = new Date(target.savedAt).toLocaleString('pt-BR', {
+            day: '2-digit',
+            month: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          const editLog = appendEditLog(
+            d.editLog,
+            'restored',
+            `Restaurada para versão de ${restoredDate}`,
+            now
+          );
           return {
             ...d,
             title: target.title,
@@ -730,6 +839,23 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
               : d.properties,
             updatedAt: now,
             versions,
+            editLog,
+          };
+        }),
+      }));
+    });
+  },
+
+  deleteDocumentVersion: (docId, versionId) => {
+    const now = new Date().toISOString();
+    commitWorkspaceMutation(() => {
+      set((s) => ({
+        documents: s.documents.map((d) => {
+          if (d.id !== docId) return d;
+          return {
+            ...d,
+            versions: (d.versions ?? []).filter((v) => v.id !== versionId),
+            updatedAt: now,
           };
         }),
       }));

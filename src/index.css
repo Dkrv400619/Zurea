@@ -944,3 +944,150 @@ body,
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* =====================================================================
+   Micro-interactions, Transitions, Scrollbars & Selection Polish
+   ===================================================================== */
+::selection {
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+[contenteditable='true']:focus-visible {
+  outline: none;
+}
+
+/* Subtle adaptive scrollbars across all 4 themes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-muted) 32%, transparent) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-muted) 52%, transparent);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Entrance Keyframes */
+@keyframes zureaFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes zureaModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes zureaPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes zureaBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes zureaDrawerLeftIn {
+  from {
+    opacity: 0.4;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes zureaToastIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.zurea-page-enter {
+  animation: zureaFadeSlideUp 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.zurea-modal-enter {
+  animation: zureaModalIn 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.zurea-popover-enter {
+  animation: zureaPopoverIn 135ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.zurea-backdrop-enter {
+  animation: zureaBackdropIn 150ms ease-out both;
+}
+
+.zurea-drawer-enter {
+  animation: zureaDrawerLeftIn 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.zurea-toast-enter {
+  animation: zureaToastIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zurea-page-enter,
+  .zurea-modal-enter,
+  .zurea-popover-enter,
+  .zurea-backdrop-enter,
+  .zurea-drawer-enter,
+  .zurea-toast-enter {
+    animation: none !important;
+  }
+}

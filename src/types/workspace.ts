@@ -237,6 +237,23 @@ export interface DocumentVersion {
   label?: string;
 }
 
+export type DocumentEditLogAction =
+  | 'created'
+  | 'edited'
+  | 'renamed'
+  | 'properties'
+  | 'cover'
+  | 'snapshot'
+  | 'restored';
+
+export interface DocumentEditLogEntry {
+  id: string;
+  timestamp: string; // ISO timestamp
+  action: DocumentEditLogAction;
+  summary: string;
+  wordDelta?: number;
+}
+
 export interface DocumentItem {
   id: string;
   spaceId: string | null; // null => Personal / Private
@@ -248,6 +265,7 @@ export interface DocumentItem {
   displayPrefs?: DocumentDisplayPrefs;
   properties?: DocProperty[];
   versions?: DocumentVersion[];
+  editLog?: DocumentEditLogEntry[];
   childViewMode?: SpaceViewMode;
   cardPreview?: 'cover' | 'content' | 'none';
   cardSize?: 'small' | 'medium' | 'large';

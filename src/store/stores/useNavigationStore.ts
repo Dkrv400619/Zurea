@@ -299,6 +299,7 @@ export interface NavigationStoreState {
   secondaryRoute: AppRoute | null;
   searchOpen: boolean;
   quickCaptureOpen: boolean;
+  historyDrawerOpen: boolean;
   focusMode: boolean;
 
   // Browser/Obsidian-style tabs & per-tab history (local per device)
@@ -330,6 +331,7 @@ export interface NavigationStoreState {
   setSearchOpen: (open: boolean) => void;
   toggleSearchOpen: () => void;
   setQuickCaptureOpen: (open: boolean) => void;
+  setHistoryDrawerOpen: (open: boolean) => void;
   toggleQuickCapture: () => void;
   setFocusMode: (open: boolean) => void;
   toggleFocusMode: () => void;
@@ -342,6 +344,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   secondaryRoute: null,
   searchOpen: false,
   quickCaptureOpen: false,
+  historyDrawerOpen: false,
   focusMode: false,
 
   tabs: initial.tabs,
@@ -692,6 +695,7 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
   toggleSearchOpen: () => set((s) => ({ searchOpen: !s.searchOpen })),
 
   setQuickCaptureOpen: (open) => set({ quickCaptureOpen: open }),
+  setHistoryDrawerOpen: (open) => set({ historyDrawerOpen: open }),
 
   toggleQuickCapture: () => set((s) => ({ quickCaptureOpen: !s.quickCaptureOpen })),
 

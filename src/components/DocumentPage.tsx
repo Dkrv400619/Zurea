@@ -20,7 +20,6 @@ import {
   LayoutGrid,
   History,
   RotateCcw,
-  BookmarkPlus,
   CalendarCheck,
   ChevronLeft,
   ChevronRight,
@@ -35,6 +34,8 @@ import {
   Printer,
   FileCode2,
   ClipboardCopy,
+  MoreHorizontal,
+  Check,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import {
@@ -44,7 +45,6 @@ import {
 } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
-import { useDialog } from '../store/DialogContext';
 import { RichTextEditor } from './RichTextEditor';
 import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
@@ -54,9 +54,14 @@ import {
   sanitizeFileName,
   serializeDocumentToMarkdown,
 } from '../core/export/markdownSerializer';
-import { sanitizeHtml } from '../core/security/sanitize';
 import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
+import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
+import {
+  flushDocumentEditCapture,
+  registerOpenDocument,
+  scheduleDocumentEditCapture,
+} from '../core/history/historyTracker';
 import {
   AppearanceFontFamily,
   DocumentCover,
@@ -82,6 +87,8 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const openInSplit = useNavigationStore((s) => s.openInSplit);
   const focusMode = useNavigationStore((s) => s.focusMode);
   const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
+  const globalHistoryOpen = useNavigationStore((s) => s.historyDrawerOpen);
+  const setGlobalHistoryOpen = useNavigationStore((s) => s.setHistoryDrawerOpen);
   const doc = useKnowledgeStore(
     (s) => s.documents.find((d) => d.id === documentId && !d.deletedAt) ?? null
   );
@@ -96,8 +103,6 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const importMarkdownDocument = useKnowledgeStore((s) => s.importMarkdownDocument);
   const updateDocument = useKnowledgeStore((s) => s.updateDocument);
   const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
-  const saveDocumentVersion = useKnowledgeStore((s) => s.saveDocumentVersion);
-  const restoreDocumentVersion = useKnowledgeStore((s) => s.restoreDocumentVersion);
   const updateSpace = useKnowledgeStore((s) => s.updateSpace);
   const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
   const entities = useDatabaseStore((s) => s.entities);
@@ -106,7 +111,6 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const settings = useWorkspaceSyncStore((s) => s.settings);
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
-  const { showConfirm } = useDialog();
 
   const [showToc, setShowToc] = useState(false);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
@@ -117,14 +121,47 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const [pagePrefsOpen, setPagePrefsOpen] = useState(false);
   const [propsExpanded, setPropsExpanded] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [pdfIncludeCover, setPdfIncludeCover] = useState(true);
   const [pdfIncludeMeta, setPdfIncludeMeta] = useState(true);
   const [pdfExpandToggles, setPdfExpandToggles] = useState(true);
   const [pdfMargin, setPdfMargin] = useState<'normal' | 'compact'>('normal');
   const [exportToast, setExportToast] = useState<string | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [localHistoryOpen, setLocalHistoryOpen] = useState(false);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
+
+  const historyOpen = isSecondary ? localHistoryOpen : globalHistoryOpen;
+  const setHistoryOpen = isSecondary ? setLocalHistoryOpen : setGlobalHistoryOpen;
+
+  // Register open document baseline & flush pending capture on switch/unmount
+  useEffect(() => {
+    if (!doc) return;
+    registerOpenDocument(doc);
+    const id = doc.id;
+    return () => {
+      void flushDocumentEditCapture(id);
+    };
+  }, [doc?.id]);
+
+  // Schedule 5s debounced history capture whenever title or content changes
+  useEffect(() => {
+    if (!doc) return;
+    scheduleDocumentEditCapture(doc);
+  }, [doc?.id, doc?.title, doc?.content]);
+
+  // Close header popovers on Escape
+  useEffect(() => {
+    if (!exportMenuOpen && !pagePrefsOpen && !moreMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setExportMenuOpen(false);
+        setPagePrefsOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [exportMenuOpen, pagePrefsOpen, moreMenuOpen]);
 
   const globalAppearance = useMemo(() => resolveAppearance(theme, settings), [theme, settings]);
 
@@ -347,60 +384,38 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       {/* Top Bar (hidden in Zen Focus Mode) */}
       {!focusMode && (
       <header
-        className="h-11 px-3 sm:px-4 flex items-center justify-between border-b shrink-0 text-[13px]"
+        className="h-10 px-3 sm:px-4 flex items-center justify-between border-b shrink-0 text-[12.5px]"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
+        {/* Left: Calm status strip (primary view already shows full breadcrumbs in NavigationChrome) */}
         <div className="flex items-center gap-2 text-[var(--text-secondary)] min-w-0">
-          {doc.isPrivate ? (
-            <span className="inline-flex items-center gap-1.5 text-[12px] px-2 py-0.5 rounded bg-[var(--bg-subtle)] shrink-0">
-              <Lock size={12} />
-              Private
+          {isSecondary ? (
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-primary)] truncate">
+              <span>{doc.icon || '📄'}</span>
+              <span className="truncate">{doc.title || 'Sem título'}</span>
             </span>
-          ) : spaceChain.length > 0 ? (
-            spaceChain.map((sp, idx) => (
-              <React.Fragment key={sp.id}>
-                {idx > 0 && <span className="text-[var(--text-muted)]">/</span>}
-                <button
-                  type="button"
-                  onClick={() => setRoute({ page: 'space', id: sp.id, parentDocId: null })}
-                  className="inline-flex items-center gap-1 text-[12.5px] shrink-0 hover:text-[var(--text-primary)] hover:underline cursor-pointer"
-                >
-                  <span>{sp.icon ?? '📁'}</span>
-                  <span className="hidden sm:inline">{sp.name}</span>
-                </button>
-              </React.Fragment>
-            ))
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-[12.5px] shrink-0">
-              <span>📁</span>
-              <span className="hidden sm:inline">Space</span>
-            </span>
-          )}
-          {parentDoc && (
             <>
-              <span className="text-[var(--text-muted)]">/</span>
-              <button
-                onClick={() =>
-                  space
-                    ? setRoute({ page: 'space', id: space.id, parentDocId: parentDoc.id })
-                    : setRoute({ page: 'document', id: parentDoc.id })
-                }
-                className="truncate max-w-[140px] hover:underline hover:text-[var(--text-primary)] cursor-pointer"
+              {doc.isPrivate && (
+                <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md bg-[var(--bg-subtle)] text-[var(--text-secondary)] shrink-0">
+                  <Lock size={11} />
+                  Privado
+                </span>
+              )}
+              <span
+                className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] truncate"
+                title={`Última edição: ${new Date(doc.updatedAt).toLocaleString('pt-BR')}`}
               >
-                {parentDoc.title}
-              </button>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/80 shrink-0" />
+                <Clock size={11.5} className="shrink-0 opacity-80" />
+                <span className="truncate">Editado {formatRelativeDate(doc.updatedAt)}</span>
+              </span>
             </>
           )}
-          <span className="text-[var(--text-muted)]">/</span>
-          <span className="truncate font-medium text-[var(--text-primary)]">
-            {doc.title || 'Untitled'}
-          </span>
-        </div>
 
-        <div className="flex items-center gap-0.5">
           {doc.isDailyNote && doc.dailyDate && (
             <div
-              className="inline-flex items-center rounded-lg border overflow-hidden mr-1"
+              className="inline-flex items-center rounded-lg border overflow-hidden ml-1 shrink-0"
               style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
             >
               <button
@@ -411,7 +426,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   })
                 }
                 title="Dia Anterior"
-                className="px-2 py-1 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer"
+                className="px-2 py-0.5 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer transition-colors"
               >
                 <ChevronLeft size={13} />
                 <span className="hidden sm:inline">Anterior</span>
@@ -424,7 +439,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   })
                 }
                 title="Ir para Hoje"
-                className="px-2 py-1 text-[11.5px] font-medium border-x text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 py-0.5 text-[11.5px] font-medium border-x text-[var(--text-primary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-1 cursor-pointer transition-colors"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <CalendarCheck size={12} style={{ color: 'var(--accent)' }} />
@@ -438,99 +453,69 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   })
                 }
                 title="Próximo Dia"
-                className="px-2 py-1 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer"
+                className="px-2 py-0.5 text-[11.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] inline-flex items-center gap-0.5 cursor-pointer transition-colors"
               >
                 <span className="hidden sm:inline">Próximo</span>
                 <ChevronRight size={13} />
               </button>
             </div>
           )}
-          <span className="hidden xl:inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] mr-1">
-            <Clock size={12} />
-            {formatRelativeDate(doc.updatedAt)}
-          </span>
+        </div>
+
+        {/* Right: Clean, decluttered primary actions + "..." overflow menu */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleFavorite({ kind: 'document', id: doc.id })}
+            title={fav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer transition-colors"
+          >
+            <Star size={14.5} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+          </button>
+
           <button
             type="button"
             onClick={() => {
-              const list = doc.versions ?? [];
-              setSelectedVersionId(list[0]?.id ?? null);
+              setExportMenuOpen(false);
+              setPagePrefsOpen(false);
+              setMoreMenuOpen(false);
               setHistoryOpen(true);
             }}
-            title="Histórico de edições e versões diárias"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] hover:bg-[var(--bg-hover)] cursor-pointer ${
+            title="Log de edição, histórico de versões e comparação (Diff)"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
               historyOpen ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium' : 'text-[var(--text-secondary)]'
             }`}
           >
             <History size={14} />
             <span className="hidden sm:inline">Histórico</span>
             {(doc.versions?.length ?? 0) > 0 && (
-              <span className="text-[10.5px] px-1 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)]">
+              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-[var(--bg-subtle)] text-[var(--text-muted)]">
                 {doc.versions!.length}
               </span>
             )}
           </button>
-          <button
-            onClick={() => createDocument(doc.spaceId, 'Sub-documento', '📄', doc.id)}
-            title="Criar sub-documento (Nested Doc)"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <FilePlus2 size={15} />
-          </button>
-          <button
-            onClick={() => duplicateDocument(doc.id)}
-            title="Duplicar nota"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Copy size={14} />
-          </button>
-          <button
-            onClick={() => {
-              const currentlyVisible = mermaidOpen ?? Boolean(doc.mermaidCode?.trim());
-              if (!currentlyVisible && !doc.mermaidCode?.trim()) {
-                updateDocument(doc.id, {
-                  mermaidCode: `flowchart LR\n  A[Espaço] --> B[Banco de Dados]\n  B --> C[Tabela / Kanban / Calendário]\n  A --> D[Documento]`,
-                });
-              }
-              setMermaidOpen(!currentlyVisible);
-            }}
-            title="Editor de Diagrama Mermaid"
-            className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
-              (mermaidOpen ?? Boolean(doc.mermaidCode?.trim()))
-                ? 'text-[var(--accent)]'
-                : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <Workflow size={15} />
-          </button>
-          <button
-            onClick={() => setShowToc((t) => !t)}
-            title="Sumário (Table of Contents)"
-            className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
-              showToc ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <ListTree size={15} />
-          </button>
+
           {/* Exportar / Imprimir Popover */}
           <div className="relative">
             <button
               type="button"
               onClick={() => {
                 setPagePrefsOpen(false);
+                setMoreMenuOpen(false);
                 setExportMenuOpen((o) => !o);
               }}
               title="Exportar / Imprimir (PDF Diagramado, Markdown, HTML Rico)"
-              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+              className={`p-1.5 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
                 exportMenuOpen ? 'text-[var(--accent)] bg-[var(--bg-hover)]' : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Printer size={14} />
+              <Printer size={14.5} />
             </button>
 
             {exportMenuOpen && (
               <div
                 data-zurea-popover="open"
-                className="fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-72 max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3"
+                className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-72 max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3"
                 style={{
                   background: 'var(--toolbar-bg)',
                   borderColor: 'var(--toolbar-border)',
@@ -653,13 +638,6 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               </div>
             )}
           </div>
-          <button
-            onClick={() => mdInputRef.current?.click()}
-            title="Importar Markdown (.md)"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Upload size={14} />
-          </button>
           <input
             ref={mdInputRef}
             type="file"
@@ -667,39 +645,28 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             onChange={handleImportMd}
             className="hidden"
           />
-          {!isSecondary && (
-            <button
-              onClick={() => openInSplit({ page: 'document', id: doc.id })}
-              title="Abrir no painel lateral (Multi-Panel)"
-              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-            >
-              <Columns2 size={15} />
-            </button>
-          )}
-          <button
-            onClick={() => toggleFavorite({ kind: 'document', id: doc.id })}
-            title={fav ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
-          </button>
+
           {/* Page Appearance Popover Trigger */}
           <div className="relative">
             <button
               type="button"
-              onClick={() => setPagePrefsOpen((o) => !o)}
+              onClick={() => {
+                setExportMenuOpen(false);
+                setMoreMenuOpen(false);
+                setPagePrefsOpen((o) => !o);
+              }}
               title="Aparência da página (Tipografia, tamanho e largura)"
-              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
-                pagePrefsOpen || hasPageOverride ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              className={`p-1.5 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
+                pagePrefsOpen || hasPageOverride ? 'text-[var(--accent)] bg-[var(--bg-hover)]' : 'text-[var(--text-secondary)]'
               }`}
             >
-              <Type size={15} />
+              <Type size={14.5} />
             </button>
 
             {pagePrefsOpen && (
               <div
                 data-zurea-popover="open"
-                className="fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-[268px] max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3.5"
+                className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-[268px] max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3.5"
                 style={{
                   background: 'var(--toolbar-bg)',
                   borderColor: 'var(--toolbar-border)',
@@ -840,17 +807,147 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             type="button"
             onClick={() => toggleFocusMode()}
             title="Modo Foco (Ctrl+\)"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer transition-colors"
           >
-            <Maximize2 size={15} />
+            <Maximize2 size={14.5} />
           </button>
-          <button
-            onClick={() => deleteDocument(doc.id)}
-            title="Mover para Lixeira"
-            className="p-1.5 rounded-md hover:bg-red-500/10 hover:text-red-500 text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Trash2 size={15} />
-          </button>
+
+          {/* Clean Overflow Menu ("Mais ações") */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setExportMenuOpen(false);
+                setPagePrefsOpen(false);
+                setMoreMenuOpen((o) => !o);
+              }}
+              title="Mais ações da página"
+              aria-label="Mais ações da página"
+              className={`p-1.5 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
+                moreMenuOpen ? 'bg-[var(--bg-hover)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+
+            {moreMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-30"
+                  onMouseDown={() => setMoreMenuOpen(false)}
+                />
+                <div
+                  data-zurea-popover="open"
+                  className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-56 p-1.5 rounded-2xl border space-y-0.5 text-[12.5px]"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      createDocument(doc.spaceId, 'Sub-documento', '📄', doc.id);
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <FilePlus2 size={14} className="text-[var(--text-secondary)]" />
+                    <span>Criar sub-documento</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      duplicateDocument(doc.id);
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <Copy size={14} className="text-[var(--text-secondary)]" />
+                    <span>Duplicar nota</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      mdInputRef.current?.click();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <Upload size={14} className="text-[var(--text-secondary)]" />
+                    <span>Importar Markdown (.md)</span>
+                  </button>
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const currentlyVisible = mermaidOpen ?? Boolean(doc.mermaidCode?.trim());
+                      if (!currentlyVisible && !doc.mermaidCode?.trim()) {
+                        updateDocument(doc.id, {
+                          mermaidCode: `flowchart LR\n  A[Espaço] --> B[Banco de Dados]\n  B --> C[Tabela / Kanban / Calendário]\n  A --> D[Documento]`,
+                        });
+                      }
+                      setMermaidOpen(!currentlyVisible);
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Workflow size={14} className="text-[var(--text-secondary)]" />
+                      <span>Diagrama Mermaid</span>
+                    </span>
+                    {(mermaidOpen ?? Boolean(doc.mermaidCode?.trim())) && (
+                      <Check size={13} style={{ color: 'var(--accent)' }} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowToc((t) => !t);
+                      setMoreMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <ListTree size={14} className="text-[var(--text-secondary)]" />
+                      <span>Sumário lateral</span>
+                    </span>
+                    {showToc && <Check size={13} style={{ color: 'var(--accent)' }} />}
+                  </button>
+                  {!isSecondary && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openInSplit({ page: 'document', id: doc.id });
+                        setMoreMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                    >
+                      <Columns2 size={14} className="text-[var(--text-secondary)]" />
+                      <span>Abrir em tela dividida</span>
+                    </button>
+                  )}
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      deleteDocument(doc.id);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
+                  >
+                    <Trash2 size={14} />
+                    <span>Mover para Lixeira</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
       )}
@@ -1493,175 +1590,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
         />
       )}
 
-      {/* Daily Version History Modal / Drawer */}
-      {historyOpen && (() => {
-        const versions = doc.versions ?? [];
-        const activeVer =
-          versions.find((v) => v.id === selectedVersionId) ?? versions[0] ?? null;
-
-        return (
-          <div
-            className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4"
-            onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setHistoryOpen(false);
-            }}
-          >
-            <div
-              className="w-full max-w-4xl h-[80vh] rounded-2xl border overflow-hidden flex flex-col"
-              style={{
-                background: 'var(--bg-canvas)',
-                borderColor: 'var(--border-strong)',
-                boxShadow: 'var(--shadow-float)',
-              }}
-            >
-              {/* Modal Header */}
-              <div
-                className="px-4 py-3 border-b flex items-center justify-between gap-2 shrink-0"
-                style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <History size={16} style={{ color: 'var(--accent)' }} />
-                  <h2 className="font-semibold text-[14.5px] text-[var(--text-primary)] truncate">
-                    Histórico de Versões — {doc.title || 'Sem título'}
-                  </h2>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => saveDocumentVersion(doc.id)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                    style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-                  >
-                    <BookmarkPlus size={13} />
-                    Salvar versão agora
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHistoryOpen(false)}
-                    className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Body: Responsive (Stacked on mobile / Side-by-side on desktop) */}
-              <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
-                {/* Version List */}
-                <aside
-                  className="w-full md:w-72 max-h-44 md:max-h-none shrink-0 border-b md:border-b-0 md:border-r overflow-y-auto p-2.5 space-y-1"
-                  style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
-                >
-                  <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    Snapshots diários & manuais ({versions.length})
-                  </div>
-                  {versions.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-[12.5px] text-[var(--text-muted)]">
-                      Nenhuma versão salva ainda. Edite a nota ou clique em &quot;Salvar versão agora&quot;.
-                    </div>
-                  ) : (
-                    versions.map((ver) => {
-                      const isSelected = activeVer?.id === ver.id;
-                      const words = stripHtml(ver.content)
-                        .split(/\s+/)
-                        .filter(Boolean).length;
-                      const dt = new Date(ver.savedAt);
-                      const dateLabel = dt.toLocaleDateString('pt-BR', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                      });
-                      const timeLabel = dt.toLocaleTimeString('pt-BR', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      });
-                      return (
-                        <button
-                          key={ver.id}
-                          type="button"
-                          onClick={() => setSelectedVersionId(ver.id)}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'bg-[var(--bg-active)] text-[var(--text-active)]'
-                              : 'hover:bg-[var(--bg-hover)] text-[var(--text-primary)]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1 text-[12.5px] font-semibold">
-                            <span>{dateLabel}</span>
-                            <span className="text-[11px] font-normal opacity-75">{timeLabel}</span>
-                          </div>
-                          <div className="flex items-center justify-between gap-1 mt-0.5 text-[11px] text-[var(--text-muted)]">
-                            <span className="truncate">
-                              {ver.manual ? ver.label || 'Manual' : 'Versão diária'}
-                            </span>
-                            <span className="shrink-0">{words} pal.</span>
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </aside>
-
-                {/* Selected Version Preview */}
-                <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-                  {activeVer ? (
-                    <>
-                      <div
-                        className="px-5 py-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
-                        style={{ borderColor: 'var(--border-subtle)' }}
-                      >
-                        <div className="min-w-0">
-                          <div className="font-bold text-[16px] text-[var(--text-primary)] truncate">
-                            {activeVer.title || 'Sem título'}
-                          </div>
-                          <div className="text-[11.5px] text-[var(--text-muted)]">
-                            Salvo em {new Date(activeVer.savedAt).toLocaleString('pt-BR')}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const ok = await showConfirm({
-                              title: 'Restaurar versão',
-                              message: `Deseja reverter esta nota para a versão de ${new Date(
-                                activeVer.savedAt
-                              ).toLocaleString('pt-BR')}? Um backup da versão atual será salvo automaticamente.`,
-                              confirmLabel: 'Restaurar versão',
-                            });
-                            if (ok) {
-                              restoreDocumentVersion(doc.id, activeVer.id);
-                              setHistoryOpen(false);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12.5px] font-medium text-white cursor-pointer"
-                          style={{ background: 'var(--accent)' }}
-                        >
-                          <RotateCcw size={13} />
-                          Restaurar esta versão
-                        </button>
-                      </div>
-
-                      <div className="flex-1 overflow-y-auto px-6 py-5">
-                        <div
-                          className="zurea-editor max-w-2xl mx-auto"
-                          style={{ paddingLeft: 0 }}
-                          dangerouslySetInnerHTML={{
-                            __html: sanitizeHtml(activeVer.content || '<p>Página vazia.</p>'),
-                          }}
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--text-muted)]">
-                      Selecione uma versão à esquerda para visualizar.
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Daily Versions (15d) & Today's Edit Log Drawer */}
+      {historyOpen && (
+        <DocumentHistoryDrawer
+          doc={doc}
+          onClose={() => setHistoryOpen(false)}
+          onRestoredToast={(msg) => showExportToast(msg)}
+        />
+      )}
     </div>
   );
 };

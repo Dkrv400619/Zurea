@@ -174,6 +174,91 @@ const BG_COLORS: { name: string; color: string | null; swatch: string }[] = [
   { name: 'Red background', color: 'rgba(239, 68, 68, 0.22)', swatch: '#F87171' },
 ];
 
+const MobileSafeTaskItem = TaskItem.extend({
+  addNodeView() {
+    return ({ node, HTMLAttributes, getPos, editor }) => {
+      let currentNode = node;
+      const listItem = document.createElement('li');
+      const checkboxWrapper = document.createElement('label');
+      const checkboxStyler = document.createElement('span');
+      const checkbox = document.createElement('input');
+      const content = document.createElement('div');
+
+      checkboxWrapper.contentEditable = 'false';
+      checkboxWrapper.setAttribute('data-toggle-control', 'true');
+      checkbox.type = 'checkbox';
+      checkbox.tabIndex = -1;
+      checkbox.checked = Boolean(currentNode.attrs.checked);
+
+      let lastToggleTs = 0;
+      const toggleChecked = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!editor.isEditable) return;
+        const now = Date.now();
+        if (now - lastToggleTs < 260) return;
+        lastToggleTs = now;
+
+        const wasFocused = editor.isFocused;
+        const pos = typeof getPos === 'function' ? getPos() : undefined;
+        if (typeof pos === 'number') {
+          const nextChecked = !currentNode.attrs.checked;
+          const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+            ...currentNode.attrs,
+            checked: nextChecked,
+          });
+          editor.view.dispatch(tr);
+        }
+
+        if (!wasFocused) {
+          const dom = editor.view.dom as HTMLElement;
+          dom.blur();
+          window.requestAnimationFrame(() => dom.blur());
+        }
+      };
+
+      checkboxWrapper.addEventListener('touchstart', toggleChecked, { passive: false });
+      checkboxWrapper.addEventListener('mousedown', toggleChecked);
+      checkboxWrapper.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+
+      Object.entries(this.options.HTMLAttributes).forEach(([key, value]) => {
+        listItem.setAttribute(key, value);
+      });
+      Object.entries(HTMLAttributes).forEach(([key, value]) => {
+        listItem.setAttribute(key, value);
+      });
+      listItem.dataset.type = 'taskItem';
+      listItem.dataset.checked = String(Boolean(currentNode.attrs.checked));
+
+      checkboxWrapper.append(checkbox, checkboxStyler);
+      listItem.append(checkboxWrapper, content);
+
+      return {
+        dom: listItem,
+        contentDOM: content,
+        update: (updatedNode) => {
+          if (updatedNode.type !== this.type) return false;
+          currentNode = updatedNode;
+          listItem.dataset.checked = String(Boolean(updatedNode.attrs.checked));
+          checkbox.checked = Boolean(updatedNode.attrs.checked);
+          return true;
+        },
+        stopEvent: (event) => {
+          const target = event.target as HTMLElement | null;
+          return Boolean(target && checkboxWrapper.contains(target));
+        },
+        ignoreMutation: (mutation) => {
+          const target = mutation.target as HTMLElement | null;
+          return Boolean(target && checkboxWrapper.contains(target));
+        },
+      };
+    };
+  },
+});
+
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   docKey,
   content,
@@ -274,7 +359,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       Highlight.configure({ multicolor: true }),
       Link.configure({ openOnClick: false }),
       TaskList,
-      TaskItem.configure({ nested: true }),
+      MobileSafeTaskItem.configure({ nested: true }),
       Table.configure({ resizable: true }),
       TableRow,
       TableHeader,
@@ -299,6 +384,30 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     editorProps: {
       attributes: {
         class: 'zurea-editor min-h-[260px] pb-20',
+      },
+      handleDOMEvents: {
+        touchstart: (_view, event) => {
+          const target = event.target as HTMLElement | null;
+          if (
+            target?.closest?.(
+              'li[data-type="taskItem"] > label, [data-toggle-control="true"], .zurea-heading-toggle-btn'
+            )
+          ) {
+            return true;
+          }
+          return false;
+        },
+        mousedown: (_view, event) => {
+          const target = event.target as HTMLElement | null;
+          if (
+            target?.closest?.(
+              'li[data-type="taskItem"] > label, [data-toggle-control="true"], .zurea-heading-toggle-btn'
+            )
+          ) {
+            return true;
+          }
+          return false;
+        },
       },
     },
     onUpdate: ({ editor: ed }) => {

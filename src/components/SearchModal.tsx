@@ -22,6 +22,7 @@ import {
   Settings,
   Maximize2,
   PanelTop,
+  History,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
@@ -89,6 +90,17 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
     const list: SearchResult[] = [];
 
     const actions: SearchResult[] = [
+      ...(useNavigationStore.getState().route.page === 'document'
+        ? [
+            {
+              id: 'cmd-doc-history',
+              label: 'Histórico da nota',
+              subtitle: 'Versões diárias (15 dias), Diff visual e Log de edições de hoje',
+              icon: <History size={15} style={{ color: 'var(--accent)' }} />,
+              action: () => useNavigationStore.getState().setHistoryDrawerOpen(true),
+            },
+          ]
+        : []),
       {
         id: 'cmd-focus-mode',
         label: focusMode ? 'Sair do Modo Foco (Ctrl+\\)' : 'Alternar Modo Foco (Ctrl+\\)',

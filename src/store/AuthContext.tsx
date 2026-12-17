@@ -87,7 +87,7 @@ function writeLocalSession(user: AuthUser | null): void {
 function isServerUnavailableError(err: unknown): boolean {
   if (err instanceof NetworkFailure) return true;
   const f = toAppFailure(err);
-  if (f.code === 'NETWORK_ERROR') return true;
+  if (f.code === 'NETWORK_ERROR' || f.code === 'TIMEOUT') return true;
   if (f.statusCode !== undefined && f.statusCode >= 500) return true;
   return false;
 }
@@ -105,6 +105,7 @@ interface AuthContextValue {
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
+  continueOffline: () => void;
   forgotPassword: (email: string) => Promise<{ message: string; devResetCode?: string }>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<string>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<string>;
@@ -392,6 +393,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [accessToken, refreshSession, user?.email, activateLocalEncryption]
   );
 
+  const continueOffline = useCallback(() => {
+    const existing = readLocalSession();
+    const offlineUser: AuthUser = existing ?? {
+      id: 'local-offline-user',
+      name: 'Modo Offline',
+      email: 'offline@zurea.local',
+    };
+    writeLocalSession(offlineUser);
+    setUser(offlineUser);
+    setAccessToken(null);
+    setAuthModalOpen(false);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -406,6 +420,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login,
       logout,
       refreshSession,
+      continueOffline,
       forgotPassword,
       resetPassword,
       changePassword,
@@ -423,6 +438,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       login,
       logout,
       refreshSession,
+      continueOffline,
       forgotPassword,
       resetPassword,
       changePassword,

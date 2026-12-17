@@ -78,19 +78,38 @@ export const ToggleContentNode = Node.create({
 
 const ToggleBlockNodeView: React.FC<NodeViewProps> = ({
   node,
+  editor,
+  getPos,
   updateAttributes,
   deleteNode,
 }) => {
   const isOpen = Boolean(node.attrs.open);
   const toggleLockRef = useRef<number>(0);
 
-  const handleToggle = (e: React.MouseEvent) => {
+  const performToggle = (e: React.SyntheticEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const now = Date.now();
-    if (now - toggleLockRef.current < 80) return;
+    if (now - toggleLockRef.current < 260) return;
     toggleLockRef.current = now;
-    updateAttributes({ open: !isOpen });
+
+    const wasFocused = editor.isFocused;
+    const pos = typeof getPos === 'function' ? getPos() : undefined;
+    if (typeof pos === 'number') {
+      const tr = editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        open: !isOpen,
+      });
+      editor.view.dispatch(tr);
+    } else {
+      updateAttributes({ open: !isOpen });
+    }
+
+    if (!wasFocused) {
+      const dom = editor.view.dom as HTMLElement;
+      dom.blur();
+      window.requestAnimationFrame(() => dom.blur());
+    }
   };
 
   return (
@@ -102,12 +121,18 @@ const ToggleBlockNodeView: React.FC<NodeViewProps> = ({
       <div className="relative flex items-start gap-1">
         <button
           type="button"
+          tabIndex={-1}
           contentEditable={false}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={handleToggle}
+          data-toggle-control="true"
+          onTouchStart={performToggle}
+          onMouseDown={performToggle}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
           aria-expanded={isOpen}
           title={isOpen ? 'Recolher seção' : 'Expandir seção'}
-          className="mt-1 w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0 cursor-pointer select-none"
+          className="mt-1 w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0 cursor-pointer select-none touch-manipulation"
         >
           <ChevronRight
             size={15}
@@ -119,9 +144,23 @@ const ToggleBlockNodeView: React.FC<NodeViewProps> = ({
 
         <button
           type="button"
+          tabIndex={-1}
           contentEditable={false}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => deleteNode()}
+          data-toggle-control="true"
+          onTouchStart={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            deleteNode();
+          }}
+          onMouseDown={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            deleteNode();
+          }}
           title="Excluir seção recolhível"
           className="mt-1 p-1 rounded-md text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 opacity-0 group-hover/toggle:opacity-100 focus:opacity-100 transition-opacity shrink-0 cursor-pointer"
         >
@@ -199,7 +238,12 @@ export const ToggleBlockNode = Node.create({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(ToggleBlockNodeView);
+    return ReactNodeViewRenderer(ToggleBlockNodeView, {
+      stopEvent: ({ event }) => {
+        const target = event.target as HTMLElement | null;
+        return Boolean(target?.closest?.('[data-toggle-control="true"]'));
+      },
+    });
   },
 
   addInputRules() {

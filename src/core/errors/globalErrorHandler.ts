@@ -10,8 +10,21 @@ export interface LoggedError {
 }
 
 const MAX_LOG_ENTRIES = 50;
+const DEDUPE_WINDOW_MS = 4000;
 const errorLogBuffer: LoggedError[] = [];
 const listeners = new Set<(failure: AppFailure) => void>();
+const logListeners = new Set<() => void>();
+let lastNotifiedKey = '';
+let lastNotifiedAt = 0;
+
+const IGNORED_NOISE_PATTERNS = [
+  /ResizeObserver loop/i,
+  /Script error\.?$/i,
+];
+
+function isIgnorableNoise(message: string): boolean {
+  return IGNORED_NOISE_PATTERNS.some((rx) => rx.test(message));
+}
 
 const SENSITIVE_PATTERNS = [
   /(password|senha|token|secret|authorization|cookie|jwt|key)\s*[:=]\s*[^\s,;}"']+/gi,
@@ -28,6 +41,12 @@ export function sanitizeForLog(input: string): string {
 
 export function reportFailure(error: unknown, context?: string, notifyUi = false): AppFailure {
   const failure = toAppFailure(error);
+
+  // Ignore benign browser layout warnings that should never alarm the user
+  if (isIgnorableNoise(failure.technicalMessage)) {
+    return failure;
+  }
+
   const entry: LoggedError = {
     id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     timestamp: new Date().toISOString(),
@@ -41,19 +60,32 @@ export function reportFailure(error: unknown, context?: string, notifyUi = false
   if (errorLogBuffer.length > MAX_LOG_ENTRIES) {
     errorLogBuffer.length = MAX_LOG_ENTRIES;
   }
+  logListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore
+    }
+  });
 
   if (import.meta.env.DEV) {
     console.warn(`[Zurea:${entry.code}]${context ? ` (${context})` : ''}`, entry.technicalMessage);
   }
 
   if (notifyUi) {
-    listeners.forEach((fn) => {
-      try {
-        fn(failure);
-      } catch {
-        // Avoid recursive error loops
-      }
-    });
+    const now = Date.now();
+    const dedupeKey = `${failure.code}:${failure.userMessage}`;
+    if (dedupeKey !== lastNotifiedKey || now - lastNotifiedAt > DEDUPE_WINDOW_MS) {
+      lastNotifiedKey = dedupeKey;
+      lastNotifiedAt = now;
+      listeners.forEach((fn) => {
+        try {
+          fn(failure);
+        } catch {
+          // Avoid recursive error loops
+        }
+      });
+    }
   }
 
   return failure;
@@ -66,8 +98,26 @@ export function subscribeGlobalFailures(listener: (failure: AppFailure) => void)
   };
 }
 
+export function subscribeErrorLogs(listener: () => void): () => void {
+  logListeners.add(listener);
+  return () => {
+    logListeners.delete(listener);
+  };
+}
+
 export function getRecentErrorLogs(): readonly LoggedError[] {
   return errorLogBuffer;
+}
+
+export function clearErrorLogs(): void {
+  errorLogBuffer.length = 0;
+  logListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore
+    }
+  });
 }
 
 let installed = false;

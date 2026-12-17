@@ -147,10 +147,20 @@ export class ConflictFailure extends AppFailure {
 export function toAppFailure(error: unknown, fallbackUserMessage?: string): AppFailure {
   if (error instanceof AppFailure) return error;
   if (error instanceof DOMException && error.name === 'AbortError') {
-    return new NetworkFailure('Request aborted/timeout', 'A requisição demorou demais. Tente novamente.', 408, error);
+    return new NetworkFailure(
+      'Request aborted/timeout (ERR_CONNECTION_TIMED_OUT)',
+      'O servidor demorou muito para responder. Verifique sua conexão, o Tailscale/VPN ou tente novamente.',
+      408,
+      error
+    );
   }
-  if (error instanceof TypeError && error.message.toLowerCase().includes('fetch')) {
-    return new NetworkFailure(error.message, undefined, undefined, error);
+  if (error instanceof TypeError && /fetch|network|failed/i.test(error.message)) {
+    return new NetworkFailure(
+      error.message,
+      'Não foi possível conectar ao servidor. O Zurea continua funcionando em modo offline com seus dados locais.',
+      undefined,
+      error
+    );
   }
   const msg = error instanceof Error ? error.message : String(error ?? 'Erro desconhecido');
   return new AppFailure({
