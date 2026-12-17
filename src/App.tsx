@@ -354,7 +354,7 @@ const WorkspaceShell: React.FC = () => {
           onClick={() => setQuickCaptureOpen(true)}
           aria-label="Captura rápida"
           title="Captura rápida (Alt+Shift+N)"
-          className="md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+          className="zurea-no-print md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
           style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
         >
           <Plus size={22} />
@@ -367,7 +367,7 @@ const WorkspaceShell: React.FC = () => {
           type="button"
           onClick={() => setFocusMode(false)}
           title="Sair do Modo Foco (Esc ou Ctrl+\\)"
-          className="fixed top-3.5 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium backdrop-blur-md opacity-45 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
+          className="zurea-no-print fixed top-3.5 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium backdrop-blur-md opacity-45 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
           style={{
             background: 'color-mix(in srgb, var(--bg-elevated) 80%, transparent)',
             borderColor: 'var(--border-subtle)',

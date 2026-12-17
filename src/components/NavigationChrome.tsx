@@ -174,7 +174,7 @@ export const NavigationChrome: React.FC = () => {
   const contextTab = tabMenu ? tabs.find((t) => t.id === tabMenu.tabId) ?? null : null;
 
   return (
-    <div className="shrink-0 flex flex-col select-none max-w-full overflow-x-hidden">
+    <div className="zurea-no-print shrink-0 flex flex-col select-none max-w-full overflow-x-hidden">
       {/* 1. Optional Obsidian/VS Code-style Tab Bar (Desktop only, auto-hidden in Focus Mode & Mobile) */}
       {showTabBar && (
         <div

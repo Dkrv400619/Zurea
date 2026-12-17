@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   Star,
   Trash2,
@@ -32,6 +32,9 @@ import {
   Smile,
   MoveVertical,
   Sparkles,
+  Printer,
+  FileCode2,
+  ClipboardCopy,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import {
@@ -45,7 +48,12 @@ import { useDialog } from '../store/DialogContext';
 import { RichTextEditor } from './RichTextEditor';
 import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
-import { getBacklinksForTitle, htmlToMarkdown, stripHtml } from '../utils/backlinks';
+import { getBacklinksForTitle, stripHtml } from '../utils/backlinks';
+import {
+  buildRichHtmlForClipboard,
+  sanitizeFileName,
+  serializeDocumentToMarkdown,
+} from '../core/export/markdownSerializer';
 import { sanitizeHtml } from '../core/security/sanitize';
 import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
@@ -108,11 +116,37 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const [repositioningCover, setRepositioningCover] = useState(false);
   const [pagePrefsOpen, setPagePrefsOpen] = useState(false);
   const [propsExpanded, setPropsExpanded] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [pdfIncludeCover, setPdfIncludeCover] = useState(true);
+  const [pdfIncludeMeta, setPdfIncludeMeta] = useState(true);
+  const [pdfExpandToggles, setPdfExpandToggles] = useState(true);
+  const [pdfMargin, setPdfMargin] = useState<'normal' | 'compact'>('normal');
+  const [exportToast, setExportToast] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
 
   const globalAppearance = useMemo(() => resolveAppearance(theme, settings), [theme, settings]);
+
+  // Keep document.title synced with current note title so Ctrl+P / Save as PDF uses the note's title as filename
+  useEffect(() => {
+    if (!doc) return;
+    const prevTitle = document.title;
+    const noteFileTitle = sanitizeFileName(doc.title || 'Sem título', 'Zurea');
+    const onBeforePrint = () => {
+      document.title = noteFileTitle;
+    };
+    const onAfterPrint = () => {
+      document.title = prevTitle;
+    };
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+      document.title = prevTitle;
+    };
+  }, [doc?.id, doc?.title]);
 
   // Extract headings for Table of Contents (always called before any early return)
   const headings = useMemo(() => {
@@ -187,15 +221,79 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     }
   }
 
+  const showExportToast = (msg: string) => {
+    setExportToast(msg);
+    window.setTimeout(() => setExportToast(null), 2400);
+  };
+
+  const mdContext = {
+    spaces,
+    documents,
+    entities,
+    favorites: useKnowledgeStore.getState().favorites,
+  };
+
   const handleExportMd = () => {
-    const md = htmlToMarkdown(doc.title || 'Untitled', doc.content);
+    const md = serializeDocumentToMarkdown(doc, mdContext, { includeFrontmatter: true });
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(doc.title || 'zurea-doc').replace(/[^\w\s-]/g, '')}.md`;
+    a.download = `${sanitizeFileName(doc.title || 'zurea-doc')}.md`;
     a.click();
     URL.revokeObjectURL(url);
+    setExportMenuOpen(false);
+    showExportToast('Markdown (.md) baixado!');
+  };
+
+  const handleCopyMarkdown = async () => {
+    const md = serializeDocumentToMarkdown(doc, mdContext, { includeFrontmatter: false });
+    await navigator.clipboard?.writeText(md);
+    setExportMenuOpen(false);
+    showExportToast('Markdown copiado para a área de transferência!');
+  };
+
+  const handleCopyRichHtml = async () => {
+    const richHtml = buildRichHtmlForClipboard(doc, mdContext);
+    const plain = `${doc.title || 'Sem título'}\n\n${stripHtml(doc.content)}`;
+    try {
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        const item = new ClipboardItem({
+          'text/html': new Blob([richHtml], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' }),
+        });
+        await navigator.clipboard.write([item]);
+      } else {
+        await navigator.clipboard?.writeText(plain);
+      }
+      setExportMenuOpen(false);
+      showExportToast('HTML rico copiado (pronto para Google Docs/Word)!');
+    } catch {
+      await navigator.clipboard?.writeText(plain);
+      setExportMenuOpen(false);
+      showExportToast('Texto copiado!');
+    }
+  };
+
+  const handlePrintPdf = () => {
+    const root = document.documentElement;
+    const prevTitle = document.title;
+    const pdfTitle = sanitizeFileName(doc.title || 'Sem título', 'Zurea');
+    document.title = pdfTitle;
+    root.setAttribute('data-printing', 'true');
+    root.setAttribute('data-print-hide-cover', pdfIncludeCover ? 'false' : 'true');
+    root.setAttribute('data-print-hide-meta', pdfIncludeMeta ? 'false' : 'true');
+    root.setAttribute('data-print-expand-toggles', pdfExpandToggles ? 'true' : 'false');
+    root.setAttribute('data-print-margin', pdfMargin);
+    setExportMenuOpen(false);
+    const restoreTitle = () => {
+      document.title = prevTitle;
+      window.removeEventListener('afterprint', restoreTitle);
+    };
+    window.addEventListener('afterprint', restoreTitle);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
   };
 
   const handleImportMd = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -245,7 +343,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   });
 
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative">
+    <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative zurea-print-root">
       {/* Top Bar (hidden in Zen Focus Mode) */}
       {!focusMode && (
       <header
@@ -413,13 +511,148 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           >
             <ListTree size={15} />
           </button>
-          <button
-            onClick={handleExportMd}
-            title="Exportar como Markdown (.md)"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Download size={14} />
-          </button>
+          {/* Exportar / Imprimir Popover */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setPagePrefsOpen(false);
+                setExportMenuOpen((o) => !o);
+              }}
+              title="Exportar / Imprimir (PDF Diagramado, Markdown, HTML Rico)"
+              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+                exportMenuOpen ? 'text-[var(--accent)] bg-[var(--bg-hover)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <Printer size={14} />
+            </button>
+
+            {exportMenuOpen && (
+              <div
+                data-zurea-popover="open"
+                className="fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-72 max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3"
+                style={{
+                  background: 'var(--toolbar-bg)',
+                  borderColor: 'var(--toolbar-border)',
+                  boxShadow: 'var(--shadow-float)',
+                }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                    <Printer size={13} style={{ color: 'var(--accent)' }} />
+                    Exportar / Imprimir
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExportMenuOpen(false)}
+                    className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+
+                {/* PDF Diagramado options */}
+                <div
+                  className="p-2.5 rounded-xl border space-y-2"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    PDF Diagramado (A4)
+                  </div>
+                  <label className="flex items-center justify-between text-[12px] text-[var(--text-secondary)] cursor-pointer">
+                    <span>Incluir capa</span>
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeCover}
+                      onChange={(e) => setPdfIncludeCover(e.target.checked)}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-[12px] text-[var(--text-secondary)] cursor-pointer">
+                    <span>Incluir metadados (espaço/data)</span>
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeMeta}
+                      onChange={(e) => setPdfIncludeMeta(e.target.checked)}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-[12px] text-[var(--text-secondary)] cursor-pointer">
+                    <span>Expandir todos os Toggles</span>
+                    <input
+                      type="checkbox"
+                      checked={pdfExpandToggles}
+                      onChange={(e) => setPdfExpandToggles(e.target.checked)}
+                    />
+                  </label>
+                  <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)] pt-0.5">
+                    <span>Margem</span>
+                    <div className="inline-flex p-0.5 rounded-lg" style={{ background: 'var(--bg-subtle)' }}>
+                      <button
+                        type="button"
+                        onClick={() => setPdfMargin('normal')}
+                        className={`px-2 py-0.5 rounded-md text-[11px] cursor-pointer ${
+                          pdfMargin === 'normal'
+                            ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        Normal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPdfMargin('compact')}
+                        className={`px-2 py-0.5 rounded-md text-[11px] cursor-pointer ${
+                          pdfMargin === 'compact'
+                            ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] font-semibold'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        Compacta
+                      </button>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handlePrintPdf}
+                    className="w-full mt-1 py-1.5 rounded-lg text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    style={{
+                      background: 'var(--accent)',
+                      color: 'var(--accent-foreground, #ffffff)',
+                    }}
+                  >
+                    <Printer size={13} /> Exportar PDF Diagramado
+                  </button>
+                </div>
+
+                {/* Portable Markdown / HTML actions */}
+                <div className="space-y-1 text-[12.5px]">
+                  <button
+                    type="button"
+                    onClick={handleExportMd}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Download size={13.5} className="text-[var(--text-secondary)]" />
+                    <span>Baixar Markdown (.md)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyMarkdown}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <FileCode2 size={13.5} className="text-[var(--text-secondary)]" />
+                    <span>Copiar como Markdown</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyRichHtml}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <ClipboardCopy size={13.5} className="text-[var(--text-secondary)]" />
+                    <span>Copiar como HTML Rico</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
           <button
             onClick={() => mdInputRef.current?.click()}
             title="Importar Markdown (.md)"
@@ -623,11 +856,11 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       )}
 
       {/* Main Editor Canvas + optional TOC sidebar */}
-      <div className="flex-1 flex min-h-0 overflow-hidden">
-        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="flex-1 flex min-h-0 overflow-hidden zurea-print-scroll">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden zurea-print-scroll">
           {/* Editorial Cover Banner */}
           {activeCover && (
-            <div className="relative w-full h-36 sm:h-48 group overflow-hidden shrink-0">
+            <div className="relative w-full h-36 sm:h-48 group overflow-hidden shrink-0 zurea-print-cover">
               {activeCover.type === 'image' ? (
                 <img
                   src={activeCover.value}
@@ -800,12 +1033,12 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           )}
 
           <div
-            className={`px-4 sm:px-10 transition-all ${
+            className={`px-4 sm:px-10 transition-all zurea-print-container ${
               focusMode ? 'py-14 sm:py-20 pb-24' : 'py-5 sm:py-9'
             }`}
           >
             <div
-              className="mx-auto transition-[max-width] duration-200"
+              className="mx-auto transition-[max-width] duration-200 zurea-print-container"
               style={{
                 maxWidth: getPageWidthMax(effectivePageWidth),
                 ['--editor-font-family' as string]: editorFontStack,
@@ -815,7 +1048,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             >
               {/* Discreet Hover Actions above Title */}
               {!focusMode && (
-                <div className="group/title-actions mb-1.5 flex items-center gap-2 opacity-70 sm:opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                <div className="zurea-no-print group/title-actions mb-1.5 flex items-center gap-2 opacity-70 sm:opacity-0 hover:opacity-100 focus-within:opacity-100 transition-opacity">
                   <button
                     type="button"
                     onClick={() => setEmojiOpen((o) => !o)}
@@ -869,7 +1102,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               {/* Discreet Interactive Tutorial Sandbox Banner */}
               {!focusMode && doc.isTutorial && (
                 <div
-                  className="mb-3 px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                  className="zurea-no-print mb-3 px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[12px]"
                   style={{
                     background: 'var(--accent-soft)',
                     borderColor: 'color-mix(in srgb, var(--accent) 26%, transparent)',
@@ -893,7 +1126,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
               {/* Compact Editorial Metadata Strip + Collapsible Properties */}
               {!focusMode && (
-                <div className="mb-6">
+                <div className="mb-6 zurea-print-meta">
                   <div
                     className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pb-3 border-b text-[12px] text-[var(--text-muted)]"
                     style={{ borderColor: 'var(--border-subtle)' }}
@@ -1202,6 +1435,18 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           </aside>
         )}
       </div>
+
+      {exportToast && (
+        <div
+          className="zurea-no-print fixed bottom-5 right-5 z-50 px-3.5 py-2 rounded-xl text-[12.5px] font-medium shadow-lg"
+          style={{
+            background: 'var(--accent)',
+            color: 'var(--accent-foreground, #ffffff)',
+          }}
+        >
+          {exportToast}
+        </div>
+      )}
 
       {/* Minimalist Zen Focus Mode Footer */}
       {focusMode && (

@@ -51,6 +51,7 @@ import {
 } from '../store/db';
 import { INSECURE_CONTEXT_CRYPTO_MESSAGE, isWebCryptoAvailable } from '../core/security/crypto';
 import { ZureaLogo } from './ZureaLogo';
+import { MarkdownPortabilityCard } from './MarkdownPortabilityCard';
 import { toAppFailure } from '../core/errors/AppFailure';
 import {
   DEFAULT_CUSTOM_HEADINGS,
@@ -2530,6 +2531,9 @@ export const SettingsPage: React.FC = () => {
                   </button>
                 )}
               </section>
+
+              {/* Portabilidade em Markdown (.md / .zip) */}
+              <MarkdownPortabilityCard />
 
               {/* Versioned Server Backups */}
               <section

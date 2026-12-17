@@ -1,0 +1,193 @@
+/* =====================================================================
+   Zurea Editorial Print / PDF Stylesheet
+   Guarantees clean white-paper multi-page A4 output regardless of active theme
+   ===================================================================== */
+
+@page {
+  size: A4;
+  margin: 18mm 20mm;
+}
+
+@media print {
+  /* 1. Reset ALL root & intermediate flex/overflow/height containers for genuine multi-page pagination */
+  html,
+  body,
+  #root,
+  #root > div,
+  #root > div > div,
+  main,
+  main > div,
+  .zurea-print-root,
+  .zurea-print-scroll,
+  .overflow-hidden,
+  .overflow-y-auto,
+  .h-full,
+  .h-screen {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    position: static !important;
+  }
+
+  html,
+  body,
+  #root,
+  #root > div,
+  #root > div > div,
+  main,
+  main > div,
+  .zurea-print-root,
+  .zurea-print-scroll {
+    display: block !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  /* 2. Force crisp white paper & high-contrast dark ink regardless of dark theme */
+  html,
+  html.dark,
+  html[data-theme='pure'],
+  html[data-theme='warm-paper'],
+  html[data-theme='graphite'],
+  html[data-theme='amoled'],
+  body {
+    background: #ffffff !important;
+    color: #141619 !important;
+    --bg-canvas: #ffffff !important;
+    --bg-sidebar: #ffffff !important;
+    --bg-elevated: #ffffff !important;
+    --bg-subtle: #f5f6f8 !important;
+    --bg-hover: #f5f6f8 !important;
+    --text-primary: #141619 !important;
+    --text-secondary: #434952 !important;
+    --text-muted: #68707c !important;
+    --border-subtle: #dfe3e8 !important;
+    --border-strong: #c5ccd4 !important;
+    --hl-yellow: #fef08a !important;
+    --hl-green: #bbf7d0 !important;
+    --hl-blue: #bfdbfe !important;
+    --hl-pink: #fbcfe8 !important;
+    --hl-purple: #e9d5ff !important;
+    --hl-orange: #fed7aa !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* Compact margin mode */
+  html[data-print-margin='compact'] body {
+    font-size: 13px !important;
+  }
+
+  /* 3. Hide all application chrome, toolbars, sidebars, tabs, FABs, popovers & hover controls */
+  aside,
+  header,
+  nav,
+  .zurea-no-print,
+  [role='toolbar'],
+  [role='dialog'],
+  [data-zurea-popover='open'] {
+    display: none !important;
+  }
+
+  /* Optional PDF preferences */
+  html[data-print-hide-cover='true'] .zurea-print-cover {
+    display: none !important;
+  }
+
+  html[data-print-hide-meta='true'] .zurea-print-meta {
+    display: none !important;
+  }
+
+  /* 4. Preserve document typography and remove editor left gutter */
+  .zurea-editor {
+    padding-left: 0 !important;
+    padding-bottom: 0 !important;
+    color: #141619 !important;
+  }
+
+  .zurea-print-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  /* 5. Exact color rendering for Callouts, Highlights, Badges, Table Headers */
+  .zurea-callout,
+  .zurea-editor mark,
+  .zurea-page-card,
+  .zurea-page-card-static,
+  .zurea-wiki-link,
+  table th {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .zurea-editor mark {
+    color: #141619 !important;
+  }
+
+  /* 6. Auto-expand collapsed Toggles when printing (unless explicitly disabled) */
+  html:not([data-print-expand-toggles='false'])
+    .zurea-toggle-block[data-open='false']
+    .zurea-toggle-content {
+    display: block !important;
+  }
+
+  /* 7. Smart page breaks & media safety */
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+    color: #141619 !important;
+  }
+
+  .zurea-callout,
+  .zurea-page-card,
+  .zurea-page-card-static,
+  blockquote,
+  pre,
+  tr,
+  img {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  pre,
+  pre code {
+    white-space: pre-wrap !important;
+    word-break: break-word !important;
+    background: #f6f8fa !important;
+    color: #141619 !important;
+    border: 1px solid #dfe3e8 !important;
+  }
+
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  table th {
+    background: #f3f4f6 !important;
+    color: #141619 !important;
+  }
+
+  table th,
+  table td {
+    border: 1px solid #d1d5db !important;
+  }
+
+  /* Hide interactive buttons inside callouts/toggles/cards during print */
+  .zurea-callout button,
+  .zurea-toggle-block > div > button,
+  .zurea-page-card button {
+    display: none !important;
+  }
+}
