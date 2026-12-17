@@ -119,7 +119,7 @@ export interface DatabaseStoreState extends DatabaseSliceData {
 
   // Databases & Schema
   createDatabase: (spaceId: string, name: string, color?: string) => Database;
-  updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon'>>) => void;
+  updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon' | 'spaceId'>>) => void;
   duplicateDatabase: (id: string) => Database | null;
   deleteDatabase: (id: string) => void;
   addField: (databaseId: string, field: Omit<FieldDefinition, 'id'>) => FieldDefinition;

@@ -33,7 +33,7 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
       : null
   );
   const databases = useDatabaseStore((s) => s.databases);
-  const setRoute = useNavigationStore((s) => s.setRoute);
+  const navigateTo = useNavigationStore((s) => s.navigateTo);
 
   const target = targetType === 'document' ? doc : entity;
   const isMissing = !target;
@@ -79,12 +79,13 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
         ? { type: 'image' as const, value: entity.coverUrl, positionY: 50 }
         : null;
 
-  const handleOpen = () => {
+  const handleOpen = (e?: React.MouseEvent) => {
     if (!targetId || isMissing) return;
+    const openInNewTab = Boolean(e && (e.ctrlKey || e.metaKey || e.button === 1));
     if (targetType === 'document') {
-      setRoute({ page: 'document', id: targetId });
+      navigateTo({ page: 'document', id: targetId }, { openInNewTab });
     } else {
-      setRoute({ page: 'entity', id: targetId });
+      navigateTo({ page: 'entity', id: targetId }, { openInNewTab });
     }
   };
 
@@ -167,7 +168,13 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
         <div
           role="button"
           tabIndex={0}
-          onClick={handleOpen}
+          onClick={(e) => handleOpen(e)}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              handleOpen(e);
+            }
+          }}
           onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
           className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border hover:border-[var(--accent)] transition-all cursor-pointer"
           style={{
@@ -202,7 +209,13 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
         <div
           role="button"
           tabIndex={0}
-          onClick={handleOpen}
+          onClick={(e) => handleOpen(e)}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              handleOpen(e);
+            }
+          }}
           onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
           className="rounded-2xl border overflow-hidden hover:border-[var(--accent)] transition-all cursor-pointer"
           style={{
@@ -274,7 +287,13 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
         <div
           role="button"
           tabIndex={0}
-          onClick={handleOpen}
+          onClick={(e) => handleOpen(e)}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              handleOpen(e);
+            }
+          }}
           onKeyDown={(e) => e.key === 'Enter' && handleOpen()}
           className="rounded-2xl border p-4 transition-all cursor-pointer hover:brightness-95 dark:hover:brightness-110"
           style={{

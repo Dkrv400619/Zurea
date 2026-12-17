@@ -1,10 +1,15 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { CalendarCheck, Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Minimize2, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
 import { usePwa } from './hooks/usePwa';
 import { useNavigationStore } from './store/stores/useNavigationStore';
+import { useKnowledgeStore } from './store/stores/useKnowledgeStore';
+import { useDatabaseStore } from './store/stores/useDatabaseStore';
+import { useWorkspaceSyncStore } from './store/stores/useWorkspaceSyncStore';
+import { isRouteValid } from './utils/navMeta';
+import { NavigationChrome } from './components/NavigationChrome';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
@@ -105,10 +110,24 @@ const WorkspaceShell: React.FC = () => {
   const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
   const focusMode = useNavigationStore((s) => s.focusMode);
   const setFocusMode = useNavigationStore((s) => s.setFocusMode);
+  const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const documents = useKnowledgeStore((s) => s.documents);
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const whiteboards = useKnowledgeStore((s) => s.whiteboards);
+  const databases = useDatabaseStore((s) => s.databases);
+  const entities = useDatabaseStore((s) => s.entities);
+  const views = useDatabaseStore((s) => s.views);
   const { user, authLoading, openAuthModal } = useAuth();
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Automatically close tabs or skip history entries referencing deleted documents/entities
+  useEffect(() => {
+    if (!initialized) return;
+    const snap = { spaces, documents, databases, entities, views, whiteboards };
+    useNavigationStore.getState().pruneInvalidRoutes((r) => isRouteValid(r, snap));
+  }, [initialized, spaces, documents, databases, entities, views, whiteboards]);
 
   if (loading || authLoading) {
     return <LoadingState fullScreen message="Carregando workspace Zurea..." />;
@@ -222,8 +241,12 @@ const WorkspaceShell: React.FC = () => {
         </div>
       )}
 
-      {/* Main Content + Split Panel */}
-      <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
+      {/* Right Workspace Area: Optional TabBar + Back/Forward/Breadcrumbs + Main Content */}
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <NavigationChrome />
+
+        {/* Main Content + Split Panel */}
+        <main className="flex-1 min-w-0 min-h-0 flex overflow-hidden">
         <div className="flex-1 min-w-0 h-full overflow-hidden">
           <ErrorBoundary fallbackTitle="Erro ao exibir esta página">
             <Suspense fallback={<LoadingState message="Carregando módulo..." />}>
@@ -254,7 +277,8 @@ const WorkspaceShell: React.FC = () => {
             </div>
           </div>
         )}
-      </main>
+        </main>
+      </div>
 
       {/* Mobile Bottom Navigation Bar */}
       {!focusMode && (

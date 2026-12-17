@@ -27,6 +27,7 @@ import { useNavigationStore } from './stores/useNavigationStore';
 import { useKnowledgeStore } from './stores/useKnowledgeStore';
 import { useDatabaseStore } from './stores/useDatabaseStore';
 import { applyAppearanceToDom, resolveAppearance } from '../utils/appearance';
+import { isRouteValid } from '../utils/navMeta';
 import {
   clearWorkspaceSyncTimers,
   ServerBackupItem,
@@ -91,6 +92,9 @@ interface WorkspaceContextValue {
         | 'cardPreview'
         | 'cardSize'
         | 'showPageIcon'
+        | 'isHidden'
+        | 'order'
+        | 'isFavorite'
       >
     >
   ) => void;
@@ -142,7 +146,7 @@ interface WorkspaceContextValue {
 
   // Databases, Schema, Automations & Buttons
   createDatabase: (spaceId: string, name: string, color?: string) => Database;
-  updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon'>>) => void;
+  updateDatabase: (id: string, patch: Partial<Pick<Database, 'name' | 'color' | 'icon' | 'spaceId'>>) => void;
   duplicateDatabase: (id: string) => Database | null;
   deleteDatabase: (id: string) => void;
   addField: (databaseId: string, field: Omit<FieldDefinition, 'id'>) => FieldDefinition;
@@ -383,6 +387,55 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return;
       }
 
+      // Browser/Obsidian-style navigation shortcuts (Alt+← / Alt+→ / Alt+W / Alt+Shift+T / Alt+1..9)
+      const getNavData = () => {
+        const k = useKnowledgeStore.getState();
+        const d = useDatabaseStore.getState();
+        return {
+          spaces: k.spaces,
+          documents: k.documents,
+          whiteboards: k.whiteboards,
+          databases: d.databases,
+          entities: d.entities,
+          views: d.views,
+        };
+      };
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const data = getNavData();
+        useNavigationStore.getState().goBack((r) => isRouteValid(r, data));
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key === 'ArrowRight') {
+        e.preventDefault();
+        const data = getNavData();
+        useNavigationStore.getState().goForward((r) => isRouteValid(r, data));
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        const nav = useNavigationStore.getState();
+        nav.closeTab(nav.activeTabId);
+        return;
+      }
+
+      if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        useNavigationStore.getState().reopenClosedTab();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
+        if (useWorkspaceSyncStore.getState().settings?.showTabBar) {
+          e.preventDefault();
+          useNavigationStore.getState().activateTabByNumber(Number(e.key));
+          return;
+        }
+      }
+
       const target = e.target as HTMLElement | null;
       const isTextInput =
         target &&
@@ -407,8 +460,32 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
       }
     };
+    const onMouseUp = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      const k = useKnowledgeStore.getState();
+      const d = useDatabaseStore.getState();
+      const data = {
+        spaces: k.spaces,
+        documents: k.documents,
+        whiteboards: k.whiteboards,
+        databases: d.databases,
+        entities: d.entities,
+        views: d.views,
+      };
+      if (e.button === 3) {
+        useNavigationStore.getState().goBack((r) => isRouteValid(r, data));
+      } else if (e.button === 4) {
+        useNavigationStore.getState().goForward((r) => isRouteValid(r, data));
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
   }, []);
 
   return (

@@ -96,6 +96,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
+  const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
   const { showConfirm } = useDialog();
 
@@ -882,6 +883,31 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   className="flex-1 min-w-0 text-3xl sm:text-[36px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
               </div>
+
+              {/* Discreet Interactive Tutorial Sandbox Banner */}
+              {!focusMode && doc.isTutorial && (
+                <div
+                  className="mb-3 px-3 py-1.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[12px]"
+                  style={{
+                    background: 'var(--accent-soft)',
+                    borderColor: 'color-mix(in srgb, var(--accent) 26%, transparent)',
+                    color: 'var(--text-active)',
+                  }}
+                >
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Sparkles size={13} />
+                    Tutorial interativo · restaura ao recarregar
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => restoreTutorialWorkspace()}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw size={11.5} />
+                    Restaurar agora
+                  </button>
+                </div>
+              )}
 
               {/* Compact Editorial Metadata Strip + Collapsible Properties */}
               {!focusMode && (

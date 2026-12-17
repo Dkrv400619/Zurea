@@ -77,6 +77,9 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
         | 'cardPreview'
         | 'cardSize'
         | 'showPageIcon'
+        | 'isHidden'
+        | 'order'
+        | 'isFavorite'
       >
     >
   ) => void;

@@ -89,9 +89,22 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
         : ({ page: 'document', id: targetId } as const);
     if (e.shiftKey) {
       useNavigationStore.getState().openInSplit(nextRoute);
+    } else if (e.ctrlKey || e.metaKey) {
+      useNavigationStore.getState().navigateTo(nextRoute, { openInNewTab: true });
     } else {
-      useNavigationStore.getState().setRoute(nextRoute);
+      useNavigationStore.getState().navigateTo(nextRoute);
     }
+  };
+
+  const handleAuxClick = (e: React.MouseEvent) => {
+    if (e.button !== 1 || !targetId || !isActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const nextRoute =
+      targetType === 'entity'
+        ? ({ page: 'entity', id: targetId } as const)
+        : ({ page: 'document', id: targetId } as const);
+    useNavigationStore.getState().navigateTo(nextRoute, { openInNewTab: true });
   };
 
   return React.createElement(
@@ -106,8 +119,9 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
       {
         type: 'button',
         onClick: handleClick,
+        onAuxClick: handleAuxClick,
         title: isActive
-          ? `${liveTitle} (Clique para abrir · Shift+Clique para abrir ao lado)`
+          ? `${liveTitle} (Clique: abrir · Ctrl+Clique: nova aba · Shift+Clique: painel lateral)`
           : `${fallbackLabel} (Página removida ou arquivada)`,
         className: `inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.92em] font-medium leading-snug transition-colors align-baseline ${
           isActive

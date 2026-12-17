@@ -1,10 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Home,
   Search,
   Inbox,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
+  ChevronsDownUp,
+  LocateFixed,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  EyeOff,
+  ExternalLink,
+  FolderInput,
   Plus,
   MoreHorizontal,
   Database as DbIcon,
@@ -52,16 +63,78 @@ import {
   FolderLock,
   FolderPlus,
 } from 'lucide-react';
-import { useNavigationStore } from '../store/stores/useNavigationStore';
+import { markNextNavigationInNewTab, useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
-import { DocumentItem, Space, ViewType } from '../types/workspace';
+import {
+  DocumentItem,
+  SidebarItemSort,
+  SidebarPrefs,
+  SidebarSpaceSort,
+  Space,
+  ViewType,
+} from '../types/workspace';
 import { htmlToMarkdown } from '../utils/backlinks';
 import { translate } from '../utils/i18n';
+
+const SIDEBAR_UI_STORAGE_KEY = 'zurea-sidebar-ui-v1';
+const DEFAULT_SIDEBAR_WIDTH = 260;
+const MIN_SIDEBAR_WIDTH = 220;
+const MAX_SIDEBAR_WIDTH = 420;
+
+interface LocalSidebarUiState {
+  width: number;
+  topCompact: boolean;
+  favoritesOpen: boolean;
+  expandedSpaces: Record<string, boolean>;
+  expandedDbs: Record<string, boolean>;
+  expandedDocs: Record<string, boolean>;
+}
+
+function loadLocalSidebarUi(): LocalSidebarUiState {
+  const defaults: LocalSidebarUiState = {
+    width: DEFAULT_SIDEBAR_WIDTH,
+    topCompact: false,
+    favoritesOpen: true,
+    expandedSpaces: {
+      'space-default': true,
+      'space-prf': true,
+      'space-inv': false,
+      'space-pol-fil': false,
+      'space-rotina': true,
+    },
+    expandedDbs: {},
+    expandedDocs: {},
+  };
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = localStorage.getItem(SIDEBAR_UI_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<LocalSidebarUiState>;
+    return {
+      width:
+        typeof parsed.width === 'number'
+          ? Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, parsed.width))
+          : defaults.width,
+      topCompact: Boolean(parsed.topCompact),
+      favoritesOpen: parsed.favoritesOpen !== false,
+      expandedSpaces:
+        parsed.expandedSpaces && typeof parsed.expandedSpaces === 'object'
+          ? parsed.expandedSpaces
+          : defaults.expandedSpaces,
+      expandedDbs:
+        parsed.expandedDbs && typeof parsed.expandedDbs === 'object' ? parsed.expandedDbs : {},
+      expandedDocs:
+        parsed.expandedDocs && typeof parsed.expandedDocs === 'object' ? parsed.expandedDocs : {},
+    };
+  } catch {
+    return defaults;
+  }
+}
 
 interface SidebarProps {
   collapsed: boolean;
@@ -71,9 +144,12 @@ interface SidebarProps {
 
 type DragPayload =
   | { kind: 'space'; id: string }
+  | { kind: 'database'; id: string }
   | { kind: 'document'; id: string }
   | { kind: 'view'; id: string }
   | { kind: 'whiteboard'; id: string };
+
+type TypeFilterMode = 'all' | 'docs' | 'databases' | 'whiteboards';
 
 type ContextMenuState = {
   kind: 'space' | 'database' | 'document' | 'view' | 'whiteboard';
@@ -139,6 +215,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const { user, openAuthModal } = useAuth();
   const route = useNavigationStore((s) => s.route);
   const setRoute = useNavigationStore((s) => s.setRoute);
+  const navigateTo = useNavigationStore((s) => s.navigateTo);
   const openInSplit = useNavigationStore((s) => s.openInSplit);
   const setSearchOpen = useNavigationStore((s) => s.setSearchOpen);
 
@@ -150,6 +227,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
   const createSpace = useKnowledgeStore((s) => s.createSpace);
   const renameSpace = useKnowledgeStore((s) => s.renameSpace);
+  const updateSpace = useKnowledgeStore((s) => s.updateSpace);
   const reorderSpaces = useKnowledgeStore((s) => s.reorderSpaces);
   const createDocument = useKnowledgeStore((s) => s.createDocument);
   const updateDocument = useKnowledgeStore((s) => s.updateDocument);
@@ -210,18 +288,87 @@ export const Sidebar: React.FC<SidebarProps> = ({
     : null;
   const { showConfirm, showPrompt } = useDialog();
 
+  const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
+  const [localUi] = useState<LocalSidebarUiState>(() => loadLocalSidebarUi());
+  const [sidebarWidth, setSidebarWidth] = useState<number>(localUi.width);
+  const [isResizing, setIsResizing] = useState(false);
+  const [topCompact, setTopCompact] = useState<boolean>(localUi.topCompact);
+  const [favoritesOpen, setFavoritesOpen] = useState<boolean>(localUi.favoritesOpen);
+  const [hiddenDrawerOpen, setHiddenDrawerOpen] = useState(false);
+
   const [tab, setTab] = useState<'workspace' | 'personal'>('workspace');
-  const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>({
-    'space-default': true,
-    'space-prf': true,
-    'space-inv': false,
-    'space-pol-fil': false,
-    'space-rotina': true,
-  });
-  const [expandedDbs, setExpandedDbs] = useState<Record<string, boolean>>({});
-  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>({});
+  const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>(
+    localUi.expandedSpaces
+  );
+  const [expandedDbs, setExpandedDbs] = useState<Record<string, boolean>>(localUi.expandedDbs);
+  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>(localUi.expandedDocs);
   const [sidebarFilter, setSidebarFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilterMode>('all');
   const [showFilter, setShowFilter] = useState(false);
+  const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
+  const [optionsPopoverOpen, setOptionsPopoverOpen] = useState(false);
+  const [moveSubmenuOpen, setMoveSubmenuOpen] = useState(false);
+  const treeScrollRef = useRef<HTMLDivElement | null>(null);
+
+  // Synced workspace sidebar prefs
+  const sidebarPrefs: Required<SidebarPrefs> = useMemo(() => {
+    const p = settings?.sidebarPrefs;
+    return {
+      showTypeBadges: Boolean(p?.showTypeBadges),
+      showItemCounts: p?.showItemCounts !== false,
+      showFavoritesSection: p?.showFavoritesSection !== false,
+      showHiddenSpaces: Boolean(p?.showHiddenSpaces),
+      hiddenSpaceIds: Array.isArray(p?.hiddenSpaceIds) ? p!.hiddenSpaceIds : [],
+      spaceSort: p?.spaceSort ?? 'manual',
+      itemSort: p?.itemSort ?? 'manual',
+    };
+  }, [settings?.sidebarPrefs]);
+
+  const updateSidebarPrefs = (patch: Partial<SidebarPrefs>) => {
+    updateSettings({
+      sidebarPrefs: {
+        ...sidebarPrefs,
+        ...patch,
+      },
+    });
+  };
+
+  // Persist local UI state per device in localStorage
+  useEffect(() => {
+    try {
+      const payload: LocalSidebarUiState = {
+        width: sidebarWidth,
+        topCompact,
+        favoritesOpen,
+        expandedSpaces,
+        expandedDbs,
+        expandedDocs,
+      };
+      localStorage.setItem(SIDEBAR_UI_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarWidth, topCompact, favoritesOpen, expandedSpaces, expandedDbs, expandedDocs]);
+
+  // Desktop right-edge resize handler
+  useEffect(() => {
+    if (!isResizing) return;
+    const onMouseMove = (e: MouseEvent) => {
+      const next = Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, e.clientX));
+      setSidebarWidth(next);
+    };
+    const onMouseUp = () => setIsResizing(false);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [isResizing]);
 
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [newSpaceName, setNewSpaceName] = useState('');
@@ -369,15 +516,202 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setRenaming(null);
   };
 
+  const isSpaceHidden = (space: Space): boolean =>
+    Boolean(space.isHidden || sidebarPrefs.hiddenSpaceIds.includes(space.id));
+
+  const toggleHideSpace = (spaceId: string) => {
+    const sp = state.spaces.find((s) => s.id === spaceId);
+    if (!sp) return;
+    const currentlyHidden = isSpaceHidden(sp);
+    const nextHiddenIds = currentlyHidden
+      ? sidebarPrefs.hiddenSpaceIds.filter((id) => id !== spaceId)
+      : Array.from(new Set([...sidebarPrefs.hiddenSpaceIds, spaceId]));
+    updateSpace(spaceId, { isHidden: !currentlyHidden });
+    updateSidebarPrefs({ hiddenSpaceIds: nextHiddenIds });
+    showToast(currentlyHidden ? `Espaço "${sp.name}" reexibido` : `Espaço "${sp.name}" ocultado`);
+  };
+
+  const expandAllTree = () => {
+    const nextSp: Record<string, boolean> = {};
+    for (const s of state.spaces) nextSp[s.id] = true;
+    const nextDb: Record<string, boolean> = {};
+    for (const d of state.databases) nextDb[d.id] = true;
+    const nextDoc: Record<string, boolean> = {};
+    for (const d of state.documents) if (!d.deletedAt) nextDoc[d.id] = true;
+    setExpandedSpaces(nextSp);
+    setExpandedDbs(nextDb);
+    setExpandedDocs(nextDoc);
+  };
+
+  const collapseAllTree = () => {
+    const nextSp: Record<string, boolean> = {};
+    for (const s of state.spaces) nextSp[s.id] = false;
+    setExpandedSpaces(nextSp);
+    setExpandedDbs({});
+    const nextDoc: Record<string, boolean> = {};
+    for (const d of state.documents) if (!d.deletedAt) nextDoc[d.id] = false;
+    setExpandedDocs(nextDoc);
+  };
+
+  const locateActiveItem = () => {
+    const expandSpaceChain = (spaceId: string | null | undefined) => {
+      if (!spaceId) return;
+      const toOpen: Record<string, boolean> = {};
+      let cur = state.spaces.find((s) => s.id === spaceId);
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        toOpen[cur.id] = true;
+        cur = cur.parentSpaceId ? state.spaces.find((s) => s.id === cur!.parentSpaceId) : undefined;
+      }
+      setExpandedSpaces((prev) => ({ ...prev, ...toOpen }));
+    };
+
+    if (route.page === 'document') {
+      const doc = state.documents.find((d) => d.id === route.id && !d.deletedAt);
+      if (doc) {
+        if (doc.isPrivate || !doc.spaceId) {
+          setTab('personal');
+        } else {
+          setTab('workspace');
+          expandSpaceChain(doc.spaceId);
+        }
+        const docChain: Record<string, boolean> = {};
+        let pId = doc.parentId;
+        const seen = new Set<string>();
+        while (pId && !seen.has(pId)) {
+          seen.add(pId);
+          docChain[pId] = true;
+          pId = state.documents.find((d) => d.id === pId)?.parentId ?? null;
+        }
+        if (Object.keys(docChain).length > 0) {
+          setExpandedDocs((prev) => ({ ...prev, ...docChain }));
+        }
+      }
+    } else if (route.page === 'space') {
+      setTab('workspace');
+      expandSpaceChain(route.id);
+    } else if (route.page === 'database') {
+      setTab('workspace');
+      const db = state.databases.find((d) => d.id === route.id);
+      if (db) {
+        expandSpaceChain(db.spaceId);
+        setExpandedDbs((prev) => ({ ...prev, [db.id]: true }));
+      }
+    } else if (route.page === 'view') {
+      setTab('workspace');
+      const v = state.views.find((vw) => vw.id === route.id);
+      if (v) expandSpaceChain(v.spaceId);
+    } else if (route.page === 'whiteboard') {
+      setTab('workspace');
+      const w = state.whiteboards.find((wb) => wb.id === route.id);
+      if (w) expandSpaceChain(w.spaceId);
+    } else if (route.page === 'entity') {
+      setTab('workspace');
+      const ent = state.entities.find((e) => e.id === route.id && !e.deletedAt);
+      const db = ent ? state.databases.find((d) => d.id === ent.databaseId) : null;
+      if (db) {
+        expandSpaceChain(db.spaceId);
+        setExpandedDbs((prev) => ({ ...prev, [db.id]: true }));
+      }
+    }
+
+    window.setTimeout(() => {
+      const el = treeScrollRef.current?.querySelector('[data-sidebar-active="true"]');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+
+  const sortSpacesList = (list: Space[]): Space[] => {
+    const arr = [...list];
+    switch (sidebarPrefs.spaceSort) {
+      case 'name-asc':
+        return arr.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      case 'name-desc':
+        return arr.sort((a, b) => b.name.localeCompare(a.name, 'pt-BR'));
+      case 'recent':
+        return arr.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      case 'manual':
+      default:
+        return arr.sort((a, b) => {
+          const oa = typeof a.order === 'number' ? a.order : Number.MAX_SAFE_INTEGER;
+          const ob = typeof b.order === 'number' ? b.order : Number.MAX_SAFE_INTEGER;
+          return oa - ob;
+        });
+    }
+  };
+
+  const sortDocsList = (list: DocumentItem[]): DocumentItem[] => {
+    const arr = [...list];
+    switch (sidebarPrefs.itemSort) {
+      case 'name-asc':
+        return arr.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'pt-BR'));
+      case 'name-desc':
+        return arr.sort((a, b) => (b.title || '').localeCompare(a.title || '', 'pt-BR'));
+      case 'updated':
+        return arr.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      default:
+        return arr;
+    }
+  };
+
+  const sortNamedItems = <T extends { name: string; updatedAt?: string; createdAt?: string }>(
+    list: T[]
+  ): T[] => {
+    const arr = [...list];
+    switch (sidebarPrefs.itemSort) {
+      case 'name-asc':
+        return arr.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      case 'name-desc':
+        return arr.sort((a, b) => b.name.localeCompare(a.name, 'pt-BR'));
+      case 'updated':
+        return arr.sort((a, b) =>
+          (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '')
+        );
+      default:
+        return arr;
+    }
+  };
+
+  const moveSpaceUpDown = (spaceId: string, direction: 'up' | 'down') => {
+    const target = state.spaces.find((s) => s.id === spaceId);
+    if (!target) return;
+    const siblings = sortSpacesList(
+      state.spaces.filter(
+        (s) => (s.parentSpaceId ?? null) === (target.parentSpaceId ?? null) && !isSpaceHidden(s)
+      )
+    );
+    const idx = siblings.findIndex((s) => s.id === spaceId);
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx === -1 || swapIdx < 0 || swapIdx >= siblings.length) return;
+    reorderSpaces(spaceId, siblings[swapIdx].id);
+    // Persist explicit order numbers & switch to manual sort
+    const reordered = [...siblings];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(swapIdx, 0, moved);
+    reordered.forEach((s, i) => updateSpace(s.id, { order: i }));
+    if (sidebarPrefs.spaceSort !== 'manual') {
+      updateSidebarPrefs({ spaceSort: 'manual' });
+    }
+  };
+
   const handleDropOnSpace = (e: React.DragEvent, targetSpaceId: string) => {
     e.preventDefault();
     e.stopPropagation();
     setDropTarget(null);
     if (!dragPayload) return;
     if (dragPayload.kind === 'space') {
-      reorderSpaces(dragPayload.id, targetSpaceId);
+      if (dragPayload.id !== targetSpaceId) {
+        reorderSpaces(dragPayload.id, targetSpaceId);
+        if (sidebarPrefs.spaceSort !== 'manual') {
+          updateSidebarPrefs({ spaceSort: 'manual' });
+        }
+      }
     } else if (dragPayload.kind === 'document') {
       moveDocument(dragPayload.id, targetSpaceId, null);
+      setExpandedSpaces((p) => ({ ...p, [targetSpaceId]: true }));
+    } else if (dragPayload.kind === 'database') {
+      updateDatabase(dragPayload.id, { spaceId: targetSpaceId });
       setExpandedSpaces((p) => ({ ...p, [targetSpaceId]: true }));
     } else if (dragPayload.kind === 'view') {
       moveViewToSpace(dragPayload.id, targetSpaceId);
@@ -404,9 +738,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     parentId: string | null = null,
     depth = 0
   ): React.ReactNode => {
-    return docs
-      .filter((d) => (d.parentId ?? null) === parentId)
-      .map((doc) => {
+    return sortDocsList(docs.filter((d) => (d.parentId ?? null) === parentId)).map((doc) => {
         const active = route.page === 'document' && route.id === doc.id;
         const children = docs.filter((c) => c.parentId === doc.id);
         const hasChildren = children.length > 0;
@@ -417,6 +749,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         return (
           <div key={doc.id}>
             <div
+              data-sidebar-active={active ? 'true' : undefined}
               draggable={!isRenamingThis}
               onContextMenu={(e) => openContext(e, 'document', doc.id, true)}
               onDragStart={(e) => {
@@ -480,7 +813,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={(e) => {
                     if (e.shiftKey) openInSplit({ page: 'document', id: doc.id });
                     else setRoute({ page: 'document', id: doc.id });
+                    onNavigateMobile?.();
                   }}
+                  title={`${doc.title || 'Untitled'} (Documento)`}
                   className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
                 >
                   <span className="text-[13px] leading-none shrink-0">{doc.icon || '📄'}</span>
@@ -490,10 +825,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               {!isRenamingThis && (
                 <>
-                  <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0">
-                    Doc
-                  </span>
-                  <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                  {sidebarPrefs.showTypeBadges && (
+                    <span className="group-hover:hidden text-[9.5px] px-1 py-0.2 rounded bg-[var(--bg-subtle)] text-[var(--text-muted)] shrink-0">
+                      Doc
+                    </span>
+                  )}
+                  <div className="flex md:hidden md:group-hover:flex items-center gap-0.5 shrink-0">
                     <button
                       onClick={(e) => openContext(e, 'document', doc.id)}
                       title="Mais opções (ou botão direito)"
@@ -604,6 +941,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
+      onClickCapture={(e) => {
+        if (e.ctrlKey || e.metaKey) {
+          markNextNavigationInNewTab();
+        }
+      }}
+      onAuxClickCapture={(e) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          markNextNavigationInNewTab();
+          const btn = (e.target as HTMLElement | null)?.closest('button');
+          if (btn) btn.click();
+        }
+      }}
       className="w-64 shrink-0 h-full flex flex-col border-r select-none text-[13px] relative"
       style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
     >

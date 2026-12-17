@@ -53,20 +53,31 @@ function itemTimestamp(item: TimestampedItem): number {
   return max;
 }
 
+function isTutorialSandboxItem(item: TimestampedItem | null | undefined): boolean {
+  if (!item) return false;
+  if (item.isTutorial === true) return true;
+  if (item.id === 'space-tutoriais') return true;
+  if (typeof item.id === 'string' && item.id.startsWith('doc-tutorial-')) return true;
+  return false;
+}
+
 function mergeCollection(
   serverList: TimestampedItem[] | undefined,
-  clientList: TimestampedItem[] | undefined
+  clientList: TimestampedItem[] | undefined,
+  excludeTutorialSandbox = false
 ): TimestampedItem[] {
   const map = new Map<string, TimestampedItem>();
 
   for (const sItem of serverList ?? []) {
     if (sItem && typeof sItem.id === 'string') {
+      if (excludeTutorialSandbox && isTutorialSandboxItem(sItem)) continue;
       map.set(sItem.id, sItem);
     }
   }
 
   for (const cItem of clientList ?? []) {
     if (!cItem || typeof cItem.id !== 'string') continue;
+    if (excludeTutorialSandbox && isTutorialSandboxItem(cItem)) continue;
     const existing = map.get(cItem.id);
     if (!existing) {
       // New item created on client -> preserve
@@ -225,6 +236,15 @@ export function mergeWorkspaceStates(
     theme: mergedTheme,
   };
 
+  const serverSidebarPrefs =
+    serverSettings.sidebarPrefs && typeof serverSettings.sidebarPrefs === 'object'
+      ? (serverSettings.sidebarPrefs as Record<string, unknown>)
+      : {};
+  const clientSidebarPrefs =
+    clientSettings.sidebarPrefs && typeof clientSettings.sidebarPrefs === 'object'
+      ? (clientSettings.sidebarPrefs as Record<string, unknown>)
+      : {};
+
   return {
     ...serverState,
     ...clientState,
@@ -233,12 +253,16 @@ export function mergeWorkspaceStates(
       ...serverSettings,
       ...clientSettings,
       appearance: mergedAppearance,
+      sidebarPrefs: {
+        ...serverSidebarPrefs,
+        ...clientSidebarPrefs,
+      },
     },
-    spaces: mergeCollection(serverState.spaces, clientState.spaces),
+    spaces: mergeCollection(serverState.spaces, clientState.spaces, true),
     databases: mergeDatabases(serverState.databases, clientState.databases),
     entities: mergeCollection(serverState.entities, clientState.entities),
     views: mergeCollection(serverState.views, clientState.views),
-    documents: mergeCollection(serverState.documents, clientState.documents),
+    documents: mergeCollection(serverState.documents, clientState.documents, true),
     whiteboards: mergeCollection(serverState.whiteboards, clientState.whiteboards),
     customTemplates: mergeCollection(serverState.customTemplates, clientState.customTemplates),
     investigations: mergeCollection(serverState.investigations, clientState.investigations),

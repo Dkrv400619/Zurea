@@ -21,6 +21,7 @@ import {
   BookOpen,
   Settings,
   Maximize2,
+  PanelTop,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
@@ -63,6 +64,8 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
   const views = useDatabaseStore((s) => s.views);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
+  const showTabBar = useWorkspaceSyncStore((s) => Boolean(s.settings?.showTabBar));
+  const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const exportObsidianVault = useWorkspaceSyncStore((s) => s.exportObsidianVault);
   const exportFullBackup = useWorkspaceSyncStore((s) => s.exportFullBackup);
   const toggleTheme = useWorkspaceSyncStore((s) => s.toggleTheme);
@@ -92,6 +95,13 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
         subtitle: 'Escrita sem distrações com contagem de palavras e tempo de leitura',
         icon: <Maximize2 size={15} style={{ color: 'var(--accent)' }} />,
         action: () => toggleFocusMode(),
+      },
+      {
+        id: 'cmd-toggle-tabbar',
+        label: showTabBar ? 'Ocultar barra de abas' : 'Alternar barra de abas',
+        subtitle: 'Ativa ou desativa a barra de abas estilo Obsidian no topo',
+        icon: <PanelTop size={15} />,
+        action: () => updateSettings({ showTabBar: !showTabBar }),
       },
       {
         id: 'cmd-daily',

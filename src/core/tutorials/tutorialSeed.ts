@@ -1,0 +1,447 @@
+import { DocumentItem, Space, WorkspaceState } from '../../types/workspace';
+
+export const TUTORIAL_SPACE_ID = 'space-tutoriais';
+export const TUTORIAL_DOC_ID_PREFIX = 'doc-tutorial-';
+export const TUTORIAL_SEED_TIMESTAMP = '2026-01-01T00:00:00.000Z';
+
+function esc(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function wiki(targetId: string, label: string, alias?: string): string {
+  const safeId = esc(targetId);
+  const safeLabel = esc(label);
+  const aliasAttr = alias ? ` data-alias="${esc(alias)}"` : '';
+  const visible = alias ? `[[${safeLabel}|${esc(alias)}]]` : `[[${safeLabel}]]`;
+  return `<span data-wiki-link="" data-target-id="${safeId}" data-target-type="document" data-label="${safeLabel}" data-fallback-label="${safeLabel}"${aliasAttr} class="zurea-wiki-link">${visible}</span>`;
+}
+
+function pageCard(
+  targetId: string,
+  title: string,
+  cardStyle: 'compact' | 'detailed' | 'accent' = 'compact'
+): string {
+  const safeId = esc(targetId);
+  const safeTitle = esc(title);
+  return `<div data-page-card="true" data-target-id="${safeId}" data-target-type="document" data-fallback-title="${safeTitle}" data-card-style="${cardStyle}" class="zurea-page-card-static">${safeTitle}</div>`;
+}
+
+function callout(
+  variant: 'info' | 'tip' | 'warning' | 'danger' | 'note' | 'law',
+  bodyHtml: string,
+  title?: string
+): string {
+  const titleAttr = title ? ` data-title="${esc(title)}"` : '';
+  return `<div data-callout="true" data-variant="${variant}" data-icon="${variant}"${titleAttr} class="zurea-callout zurea-callout-${variant}">${bodyHtml}</div>`;
+}
+
+function toggle(summary: string, contentHtml: string, open = false): string {
+  return `<div data-toggle-block="true" data-open="${open ? 'true' : 'false'}" class="zurea-toggle-block"><div data-toggle-summary="true" class="zurea-toggle-summary">${summary}</div><div data-toggle-content="true" class="zurea-toggle-content">${contentHtml}</div></div>`;
+}
+
+function hl(text: string, cssVar: string): string {
+  return `<mark data-color="${cssVar}" style="background-color: ${cssVar}; color: inherit">${text}</mark>`;
+}
+
+function taskList(items: Array<{ text: string; checked?: boolean }>): string {
+  const lis = items
+    .map(
+      (item) =>
+        `<li data-type="taskItem" data-checked="${item.checked ? 'true' : 'false'}"><label><input type="checkbox"${item.checked ? ' checked="checked"' : ''}><span></span></label><div><p>${item.text}</p></div></li>`
+    )
+    .join('');
+  return `<ul data-type="taskList">${lis}</ul>`;
+}
+
+export function isTutorialSpace(space: Pick<Space, 'id' | 'isTutorial'> | null | undefined): boolean {
+  if (!space) return false;
+  return Boolean(space.isTutorial || space.id === TUTORIAL_SPACE_ID);
+}
+
+export function isTutorialDocument(
+  doc: Pick<DocumentItem, 'id' | 'isTutorial'> | null | undefined
+): boolean {
+  if (!doc) return false;
+  return Boolean(doc.isTutorial || doc.id.startsWith(TUTORIAL_DOC_ID_PREFIX));
+}
+
+const TITLES = {
+  t01: '01. Bem-vindo ao Zurea — Visão Geral e Mapa dos Tutoriais',
+  t02: '02. Editor Rico, Blocos Editoriais e Formatação',
+  t03: '03. Links [[...]], Backlinks, Cartões e Grafo de Conhecimento',
+  t04: '04. Bases de Dados, Relações, Rollups, Fórmulas e Templates',
+  t05: '05. Personalização Visual, Temas, Tipografia e Modo Foco',
+  t06: '06. Home Modular, 3 Colunas, Outline, Breadcrumbs e Abas',
+  t07: '07. Notas Diárias, Captura Rápida e Experiência Mobile (PWA)',
+  t08: '08. Anexos Binários, Whiteboards e Modo Investigação',
+  t09: '09. Sincronização Local-First, Backups e Google Drive Criptografado',
+  t10: '10. Guia Completo de Atalhos e Laboratório de Testes',
+} as const;
+
+export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] } {
+  const space: Space = {
+    id: TUTORIAL_SPACE_ID,
+    name: 'Tutoriais',
+    icon: '🎓',
+    color: '#4F46E5',
+    defaultViewMode: 'gallery',
+    cardPreview: 'cover',
+    cardSize: 'medium',
+    showPageIcon: true,
+    isTutorial: true,
+    createdAt: TUTORIAL_SEED_TIMESTAMP,
+  };
+
+  const baseDoc = (
+    id: string,
+    title: string,
+    icon: string,
+    content: string,
+    extra?: Partial<DocumentItem>
+  ): DocumentItem => ({
+    id,
+    spaceId: TUTORIAL_SPACE_ID,
+    parentId: null,
+    title,
+    icon,
+    content,
+    isPrivate: false,
+    isTutorial: true,
+    createdAt: TUTORIAL_SEED_TIMESTAMP,
+    updatedAt: TUTORIAL_SEED_TIMESTAMP,
+    ...extra,
+  });
+
+  const documents: DocumentItem[] = [
+    // 01
+    baseDoc(
+      'doc-tutorial-01',
+      TITLES.t01,
+      '🧭',
+      [
+        callout(
+          'tip',
+          '<p>Este espaço <strong>Tutoriais</strong> funciona como um <strong>laboratório interativo seguro</strong>: você pode editar textos, testar blocos, marcar tarefas ou até excluir qualquer uma das 10 notas. Ao recarregar o aplicativo (<code>F5</code>) ou clicar em <strong>Restaurar agora</strong> no topo da página, todas voltam ao estado original sem gerar conflitos na sincronização.</p>',
+          'Laboratório Interativo — Restaura ao Recarregar'
+        ),
+        '<h2>O que é o Zurea?</h2>',
+        '<p>O <strong>Zurea</strong> combina em um único workspace a escrita fluida em blocos (estilo Notion/Craft), a conexão em rede por links bidirecionais e grafo (estilo Obsidian) e bancos de dados relacionais com fórmulas e rollups (estilo Fibery).</p>',
+        '<h2>Arquitetura Local-First</h2>',
+        '<ul><li><p><strong>IndexedDB no dispositivo:</strong> todas as alterações são gravadas localmente em ~250 ms com <em>dirty tracking</em> incremental — você nunca perde uma digitação, mesmo sem internet.</p></li><li><p><strong>PWA Instalável:</strong> funciona offline no computador e no celular com carregamento instantâneo.</p></li><li><p><strong>Sync Express + SQLite:</strong> quando autenticado, o Zurea sincroniza alterações em segundo plano (900 ms) com resolução de conflitos item a item (LWW por <code>updatedAt</code>) e anexos binários deduplicados por SHA-256.</p></li></ul>',
+        '<h2>Mapa Interativo dos Tutoriais</h2>',
+        '<p>Clique em qualquer cartão abaixo para abrir o guia correspondente (ou use <code>Ctrl+Clique</code> para abrir em uma nova aba):</p>',
+        pageCard('doc-tutorial-02', TITLES.t02, 'compact'),
+        pageCard('doc-tutorial-03', TITLES.t03, 'compact'),
+        pageCard('doc-tutorial-04', TITLES.t04, 'compact'),
+        pageCard('doc-tutorial-05', TITLES.t05, 'compact'),
+        pageCard('doc-tutorial-06', TITLES.t06, 'compact'),
+        pageCard('doc-tutorial-07', TITLES.t07, 'compact'),
+        pageCard('doc-tutorial-08', TITLES.t08, 'compact'),
+        pageCard('doc-tutorial-09', TITLES.t09, 'compact'),
+        pageCard('doc-tutorial-10', TITLES.t10, 'compact'),
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #111827 0%, #312e81 55%, #4c1d95 100%)',
+          positionY: 50,
+        },
+      }
+    ),
+
+    // 02
+    baseDoc(
+      'doc-tutorial-02',
+      TITLES.t02,
+      '✍️',
+      [
+        '<p>O editor do Zurea é baseado em <strong>TipTap / ProseMirror</strong> com blocos editoriais desenhados para estudo, escrita técnica e organização diária. Experimente editar qualquer trecho desta nota!</p>',
+        '<h2>Formatação Rica e Marca-Texto Calibrado</h2>',
+        `<p>Você pode combinar <strong>negrito</strong>, <em>itálico</em>, <u>sublinhado</u>, <s>tachado</s> e <code>código inline</code>. O marca-texto usa tokens CSS que se adaptam automaticamente aos temas claros e escuros: ${hl('amarelo para pontos-chave', 'var(--hl-yellow)')}, ${hl('verde para conclusões', 'var(--hl-green)')}, ${hl('azul para referências', 'var(--hl-blue)')}, ${hl('rosa para alertas', 'var(--hl-pink)')}, ${hl('roxo para conceitos', 'var(--hl-purple)')} e ${hl('laranja para revisões', 'var(--hl-orange)')}. Pressione <code>Ctrl+Shift+H</code> para aplicar rapidamente a última cor usada.</p>`,
+        '<h2>As 6 Variantes de Callout</h2>',
+        '<p>Digite <code>/callout</code>, <code>/dica</code>, <code>/atencao</code>, <code>/alerta</code>, <code>/resumo</code> ou <code>/norma</code> — ou use os atalhos de digitação <code>:::info </code>, <code>:::tip </code>, <code>:::warning </code>, <code>:::danger </code>, <code>:::note </code>, <code>:::law </code> e <code>&gt;! </code>. Clique no ícone à esquerda de qualquer Callout para trocar a variante ou escolher um emoji:</p>',
+        callout('info', '<p><strong>Informação (info):</strong> ideal para contextualizar um tópico, explicar um conceito ou destacar um resumo introdutório.</p>', 'Informação'),
+        callout('tip', '<p><strong>Dica / Insight (tip):</strong> ótimo para boas práticas, macetes de estudo e atalhos úteis.</p>', 'Dica Prática'),
+        callout('warning', '<p><strong>Atenção (warning):</strong> sinaliza exceções importantes, pegadinhas de prova ou cuidados operacionais.</p>', 'Ponto de Atenção'),
+        callout('danger', '<p><strong>Crítico / Alerta (danger):</strong> reservado para riscos reais, prazos fatais ou regras que não podem ser quebradas.</p>', 'Alerta Crítico'),
+        callout('note', '<p><strong>Resumo / Nota (note):</strong> tom neutro e editorial para citações longas, notas de rodapé ou sínteses.</p>', 'Resumo'),
+        callout('law', '<p><strong>Norma / Artigo (law):</strong> borda lateral destacada para artigos de lei, súmulas, normas técnicas e dispositivos oficiais.</p>', 'Art. 5º, CF/88'),
+        '<h2>Seções Recolhíveis (Toggle)</h2>',
+        '<p>Use <code>/toggle</code> ou digite <code>&gt;&gt; </code> no início da linha para criar seções recolhíveis (mantendo <code>&gt; </code> para citações). Pressione <code>Enter</code> no título do Toggle para abrir e pular direto para o conteúdo:</p>',
+        toggle(
+          'Clique na seta para expandir a resposta (começa fechado)',
+          '<p>Excelente! Toggles fechados são perfeitos para <strong>revisão ativa (flashcards na própria nota)</strong> e para manter documentos longos limpos.</p>',
+          false
+        ),
+        toggle(
+          'Toggle aberto com outro Toggle aninhado dentro',
+          [
+            '<p>Um <code>ToggleContent</code> aceita parágrafos, listas, imagens, blocos de código e até outros Toggles:</p>',
+            toggle(
+              'Subseção aninhada dentro do Toggle',
+              '<p>Repare na linha guia vertical à esquerda mostrando claramente a hierarquia visual.</p>',
+              true
+            ),
+          ].join(''),
+          true
+        ),
+        '<h2>Bubble Menu Translúcido e Slash Menu (/)</h2>',
+        '<p><strong>Selecione qualquer frase</strong> acima no desktop para abrir o <strong>Bubble Menu translúcido</strong>: nele você pode transformar o bloco atual (Parágrafo, H1–H3, Lista, Tarefas, Citação, Callout, Toggle, Código), aplicar cores/marca-texto, adicionar link externo ou <strong>transformar a seleção em uma Subpágina vinculada por <code>[[...]]</code></strong>. Digite <code>/</code> em uma linha nova para abrir o Slash Menu completo.</p>',
+        `<p>Próximo passo: explore ${wiki('doc-tutorial-03', TITLES.t03)}.</p>`,
+      ].join('')
+    ),
+
+    // 03
+    baseDoc(
+      'doc-tutorial-03',
+      TITLES.t03,
+      '🕸️',
+      [
+        '<p>No Zurea, suas notas não ficam isoladas em pastas rígidas — elas formam uma <strong>rede viva de conhecimento</strong> conectada por IDs imutáveis.</p>',
+        '<h2>WikiLinks Resilientes por ID ([[...]])</h2>',
+        `<p>Quando você digita <code>[[</code>, um menu de autocomplete busca em tempo real todos os documentos e entidades do workspace (ignorando acentos e maiúsculas) e ainda permite criar uma página nova sem sair do editor. O nó <code>WikiLinkNode</code> grava o <code>targetId</code> — assim, se você renomear ${wiki('doc-tutorial-01', TITLES.t01, 'o Mapa Inicial')}, este link se atualiza sozinho!</p>`,
+        `<p>Experimente clicar (ou usar <code>Ctrl+Clique</code> para abrir em nova aba / <code>Shift+Clique</code> para abrir no painel lateral) nos links abaixo: ${wiki('doc-tutorial-04', TITLES.t04)}, ${wiki('doc-tutorial-05', TITLES.t05)} e ${wiki('doc-tutorial-06', TITLES.t06)}.</p>`,
+        '<h2>Cartões de Subpágina estilo Craft (PageCardNode)</h2>',
+        '<p>Use <code>/subpagina</code> para criar uma nota filha e inseri-la como cartão, ou <code>/vincular-cartao</code> para apontar para uma nota ou entidade existente. Passe o mouse sobre cada cartão abaixo para alternar entre os <strong>3 estilos visuais</strong>:</p>',
+        '<h3>1. Estilo Compacto (compact)</h3>',
+        pageCard('doc-tutorial-02', TITLES.t02, 'compact'),
+        '<h3>2. Estilo Detalhado (detailed)</h3>',
+        pageCard('doc-tutorial-05', TITLES.t05, 'detailed'),
+        '<h3>3. Estilo Destaque (accent)</h3>',
+        pageCard('doc-tutorial-10', TITLES.t10, 'accent'),
+        '<h2>Backlinks e Grafo de Conhecimento</h2>',
+        callout(
+          'info',
+          '<p>Tanto <strong>WikiLinks</strong> quanto <strong>Cartões de Subpágina</strong> são indexados automaticamente. Role até o rodapé desta página para ver o painel de <strong>Backlinks</strong> (quem aponta para cá) ou abra o <strong>Grafo de Conhecimento</strong> na barra lateral para visualizar todas as conexões entre os 10 tutoriais.</p>',
+          'Conexões Bidirecionais Automáticas'
+        ),
+      ].join('')
+    ),
+
+    // 04
+    baseDoc(
+      'doc-tutorial-04',
+      TITLES.t04,
+      '🗃️',
+      [
+        '<p>Use <strong>Documentos</strong> para textos livres, resumos e narrativas; use <strong>Bases de Dados</strong> quando precisar organizar coleções estruturadas (como Projetos, Matérias, Questões, Contatos ou Processos) com propriedades tipadas e múltiplas visualizações.</p>',
+        '<h2>Visualizações: Tabela, Kanban, Lista e Mais</h2>',
+        '<p>Uma mesma Base de Dados pode ter diversas <strong>Views</strong> simultâneas — <strong>Tabela</strong> para visão densa em colunas, <strong>Kanban (Board)</strong> agrupado por status, <strong>Lista</strong> limpa, <strong>Calendário</strong>, <strong>Galeria</strong> e <strong>Timeline</strong> — cada uma com seus próprios filtros, ordenação e colunas visíveis.</p>',
+        '<h2>Relações e Propriedades Rollup</h2>',
+        '<p>Conecte duas bases com um campo do tipo <code>relation</code> (ex.: <em>Projetos</em> ↔ <em>Tarefas</em>) e adicione uma propriedade do tipo <strong><code>rollup</code></strong> para calcular automaticamente métricas agregadas sem fórmulas manuais:</p>',
+        '<ul><li><p><code>count</code> e <code>count_values</code>: conta quantos itens relacionados existem ou possuem valor preenchido.</p></li><li><p><code>sum</code>, <code>avg</code>, <code>min</code> e <code>max</code>: soma, média, mínimo e máximo de colunas numéricas (ex.: horas estudadas ou orçamento).</p></li><li><p><code>percent_checked</code> e <code>percent_unchecked</code>: exibe barra/badge de progresso com o percentual de checkboxes marcados (ex.: <em>Projeto → Tarefas concluídas</em>).</p></li><li><p><code>show_original</code>: lista os valores originais dos itens relacionados.</p></li></ul>',
+        '<h2>Motor de Fórmulas Seguro</h2>',
+        '<p>Propriedades do tipo <code>formula</code> avaliam expressões determinísticas (sem <code>eval</code>) referenciando colunas numéricas, texto, checkboxes, datas e até resultados de <code>rollup</code> via <code>prop("Nome da Propriedade")</code>:</p>',
+        '<pre><code>// Exemplo 1: Status automático com base em Rollup de progresso\nif(prop("Progresso") == 100, "Concluído", "Em andamento")\n\n// Exemplo 2: Dias restantes até o prazo\ndaysBetween(prop("Hoje"), prop("Prazo"))\n\n// Exemplo 3: Arredondamento e concatenação\nconcat("Média: ", round(prop("Nota Final"), 2))\n\n// Outras funções: abs(n), min(a, b), max(a, b), empty(v)</code></pre>',
+        '<h2>Templates de Entidade por Base</h2>',
+        callout(
+          'tip',
+          '<p>No cabeçalho de qualquer Base de Dados (ao lado do botão <strong>+ Novo</strong>), você pode criar <strong>Templates de Entidade</strong> com propriedades padrão e corpo rico no TipTap. Marque um template como <strong>Padrão</strong> para que todo clique em <strong>+ Novo</strong> já crie a entidade pré-preenchida automaticamente.</p>',
+          'Padronize registros em 1 clique'
+        ),
+      ].join('')
+    ),
+
+    // 05
+    baseDoc(
+      'doc-tutorial-05',
+      TITLES.t05,
+      '🎨',
+      [
+        callout(
+          'note',
+          '<p>Repare no visual desta nota: ela está usando uma <strong>sobrescrita por página</strong> (<code>displayPrefs</code>) com tipografia <strong>Serif</strong> e largura <strong>Estreita (680px)</strong> para leitura editorial. Clique no botão <strong>Aa</strong> no topo da página para testar outros estilos sem alterar o padrão global!</p>',
+          'Sobrescrita por Página Ativa'
+        ),
+        '<h2>4 Presets de Superfície e 7 Cores de Acento</h2>',
+        '<p>Em <strong>Configurações → Aparência</strong> você escolhe com prévia instantânea ao vivo entre 4 superfícies calibradas (com proteção Anti-FOUC e cor dinâmica da barra de status no PWA):</p>',
+        '<ul><li><p><strong>Puro:</strong> claro nítido (<code>#FFFFFF</code>) para máxima clareza em ambientes iluminados.</p></li><li><p><strong>Papel Quente:</strong> tom creme suave (<code>#FAF7F2</code>) pensado para longas sessões de leitura e estudo.</p></li><li><p><strong>Grafite:</strong> escuro moderno estilo Linear (<code>#16171A</code>) com contraste confortável.</p></li><li><p><strong>AMOLED:</strong> preto absoluto (<code>#000000</code>) para telas OLED e economia de bateria no celular.</p></li></ul>',
+        '<p>Combine com qualquer uma das <strong>7 cores de acento</strong> (<code>Índigo</code>, <code>Esmeralda</code>, <code>Âmbar</code>, <code>Terracota</code>, <code>Ciano</code>, <code>Violeta</code> e <code>Ardósia</code>), que ajustam automaticamente contraste e tom entre claro e escuro.</p>',
+        '<h2>Tipografia, Largura, Densidade e Capas</h2>',
+        '<ul><li><p><strong>Tipografia:</strong> <code>Sans</code> (moderna), <code>Serif</code> (editorial) ou <code>Mono</code> (técnica), sempre com fallbacks 100% funcionais offline.</p></li><li><p><strong>Tamanhos e Larguras:</strong> fonte <code>P / M / G</code> e largura <code>Estreita (680px)</code>, <code>Padrão (820px)</code> ou <code>Total (100%)</code>.</p></li><li><p><strong>Densidade da UI:</strong> <code>Confortável</code> (mais respiro) ou <code>Compacta</code> (mais informação visível).</p></li><li><p><strong>Capas &amp; Propriedades:</strong> passe o mouse sobre a capa acima para <strong>Trocar capa</strong> (8 gradientes/sólidos offline + galeria/imagem), <strong>Reposicionar verticalmente</strong> ou remover. As propriedades extras ficam recolhidas por padrão em <em>Mostrar detalhes</em>.</p></li></ul>',
+        '<h2>Modo Foco (Zen Mode)</h2>',
+        '<p>Pressione <code>Ctrl+\\</code> (ou clique no ícone de expandir no topo da nota) para ocultar sidebar, cabeçalho e barra de abas, centralizando apenas o texto com um rodapé discreto de <strong>contagem de palavras e tempo estimado de leitura</strong>. Pressione <code>Esc</code> para sair.</p>',
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #f5e6d3 0%, #e7c2a3 50%, #c98365 100%)',
+          positionY: 50,
+        },
+        displayPrefs: {
+          fontFamily: 'serif',
+          pageWidth: 'narrow',
+          fontSize: 'md',
+        },
+      }
+    ),
+
+    // 06
+    baseDoc(
+      'doc-tutorial-06',
+      TITLES.t06,
+      '🗂️',
+      [
+        '<p>Esta nota está estruturada com múltiplos subtítulos para que você teste a navegação rápida por <strong>Sumário (TOC)</strong>, <strong>Breadcrumbs</strong>, <strong>Voltar/Avançar</strong> e <strong>Barra de Abas</strong>.</p>',
+        '<h2>Tela Início (Home) e Organização</h2>',
+        '<p>A tela <strong>Início</strong> reúne seus itens favoritos, documentos recentes, atalhos de criação rápida e acesso imediato à sua Nota de Hoje e Espaços principais.</p>',
+        '<h3>Favoritos e Acesso Rápido</h3>',
+        '<p>Clique na estrela no topo de qualquer documento, visualização ou base para fixá-lo nos <strong>Favoritos</strong> da barra lateral e acessá-lo em 1 clique.</p>',
+        '<h3>Painel Lateral Dividido (Multi-Panel)</h3>',
+        '<p>Use <code>Shift+Clique</code> em um WikiLink ou o botão de dividir tela no topo da nota para abrir dois documentos lado a lado no desktop.</p>',
+        '<h2>Sumário da Página (Table of Contents)</h2>',
+        '<p>Clique no ícone de <strong>Sumário</strong> no topo desta nota para exibir a lista automática de todos os <code>H1</code>, <code>H2</code> e <code>H3</code> na lateral direita — ideal para revisar documentos longos de estudo ou documentação técnica.</p>',
+        '<h2>Navegação Estilo Navegador (← / → e Breadcrumbs)</h2>',
+        '<h3>Voltar e Avançar com Histórico Real</h3>',
+        '<p>No topo da área principal existem os botões <code>←</code> e <code>→</code> (atalhos <code>Alt+←</code> e <code>Alt+→</code>, além dos botões laterais do mouse). Passe o mouse para ver o título do destino ou clique com o <strong>botão direito</strong> (toque longo no celular) para abrir os últimos 8 itens do histórico.</p>',
+        '<h3>Breadcrumbs Clicáveis</h3>',
+        '<p>Ao lado das setas, a trilha hierárquica (<code>Espaço &gt; Página Pai &gt; Nota</code>) permite subir de nível instantaneamente — e no celular se condensa automaticamente para nunca quebrar o layout.</p>',
+        '<h2>Barra Opcional de Abas (Estilo Obsidian)</h2>',
+        '<p>Ative o botão <strong>Abas</strong> no canto superior direito do cabeçalho (ou em <strong>Configurações → Aparência</strong> / Command Palette <code>Ctrl+K</code> → <em>Alternar barra de abas</em>):</p>',
+        '<ul><li><p><code>Ctrl+Clique</code> (ou botão do meio do mouse) em links da Sidebar, Breadcrumbs, WikiLinks ou Cartões abre em uma <strong>nova aba</strong>.</p></li><li><p>Clique direito em uma aba permite <strong>Fixar aba (Pin)</strong>, <strong>Duplicar</strong>, <strong>Fechar outras</strong>, <strong>Fechar à direita</strong> ou <strong>Reabrir aba fechada</strong>.</p></li><li><p>Atalhos: <code>Alt+W</code> fecha a aba ativa, <code>Alt+Shift+T</code> reabre a última fechada e <code>Alt+1..9</code> alterna diretamente para a aba.</p></li></ul>',
+      ].join('')
+    ),
+
+    // 07
+    baseDoc(
+      'doc-tutorial-07',
+      TITLES.t07,
+      '📱',
+      [
+        '<p>O Zurea foi desenhado para ser igualmente rápido no computador e no celular, funcionando 100% offline como um <strong>Progressive Web App (PWA)</strong>.</p>',
+        '<h2>Notas Diárias (Daily Notes)</h2>',
+        '<p>Pressione <code>Alt+D</code> no desktop ou toque em <strong>Hoje</strong> na barra inferior do celular. O Zurea abre automaticamente a nota da data atual (<code>YYYY-MM-DD — Dia da Semana</code>) dentro do espaço <strong>Diário</strong> (criando o espaço se ainda não existir) já estruturada com Prioridades, Registro Rápido e Revisão.</p>',
+        '<p>No cabeçalho de qualquer nota diária, use os botões <strong>Anterior / Hoje / Próximo</strong> para navegar pelos seus dias sem sair do fluxo.</p>',
+        '<h2>Captura Rápida (Quick Capture)</h2>',
+        '<p>Teve uma ideia no meio de outra tarefa? Pressione <code>Alt+Shift+N</code> no desktop ou toque no botão flutuante <strong>+</strong> no canto inferior direito no celular:</p>',
+        '<ul><li><p><strong>Anexar à Nota de Hoje:</strong> insere o texto, tarefa ou link como um novo bloco no final da nota do dia.</p></li><li><p><strong>Nova nota na Inbox:</strong> cria um documento imediato no espaço <code>Inbox</code> para triagem posterior.</p></li></ul>',
+        '<p>Ao salvar, o modal fecha instantaneamente sem tirar você da página atual e sincroniza em segundo plano assim que houver conexão.</p>',
+        '<h2>Instalação como PWA e Barra Mobile</h2>',
+        callout(
+          'tip',
+          '<p>No Chrome/Edge (Android ou Desktop), abra <strong>Configurações → Aplicativo &amp; Offline (PWA)</strong> e clique em <strong>Instalar Zurea neste dispositivo</strong>. No iOS Safari, use <em>Compartilhar → Adicionar à Tela de Início</em>. O Zurea solicita <em>Persistent Storage</em> ao navegador para proteger seu IndexedDB contra limpeza automática.</p>',
+          'Instale como Aplicativo Nativo'
+        ),
+        '<p>Ao editar no celular (<code>&lt; 768px</code>), a <strong><code>MobileEditorToolbar</code></strong> posiciona-se automaticamente logo acima do teclado virtual usando a API <code>visualViewport</code>, oferecendo botões confortáveis (mínimo 40×40px) para H1–H3, Negrito, Itálico, Marca-texto, Callout, Toggle, Listas, <code>[[</code>, Imagem, Anexo e Desfazer/Refazer.</p>',
+      ].join('')
+    ),
+
+    // 08
+    baseDoc(
+      'doc-tutorial-08',
+      TITLES.t08,
+      '📎',
+      [
+        '<p>Além de texto e tabelas, o Zurea gerencia arquivos binários, diagramas visuais livres e investigações estruturadas com total integração offline.</p>',
+        '<h2>Anexos Binários com Deduplicação SHA-256</h2>',
+        '<p>Arraste imagens, PDFs, áudios ou documentos diretamente para o editor (ou cole com <code>Ctrl+V</code> / use os botões <strong>+ Imagem</strong> e <strong>+ PDF / Arquivo</strong>):</p>',
+        '<ul><li><p><strong>Cache local imediato:</strong> o arquivo é salvo na store <code>zurea-attachments-db</code> do IndexedDB e renderizado na hora via <code>URL.createObjectURL</code>.</p></li><li><p><strong>Sync em segundo plano:</strong> quando online e autenticado, o arquivo é enviado ao servidor e deduplicado em disco pelo hash <strong>SHA-256</strong>.</p></li><li><p><strong>Download sob demanda:</strong> ao abrir a mesma nota em outro dispositivo, o Zurea baixa o anexo automaticamente e o mantém em cache local.</p></li></ul>',
+        '<h2>Whiteboards e Diagramas Mermaid</h2>',
+        '<p>Crie <strong>Whiteboards</strong> dentro de qualquer Espaço para organizar ideias espacialmente com notas adesivas, cartões livres e cartões vinculados a entidades de Bases de Dados. Dentro de documentos, use <code>/mermaid</code> ou o ícone de fluxograma no topo para gerar diagramas técnicos renderizados ao vivo.</p>',
+        '<h2>Módulo de Investigação</h2>',
+        callout(
+          'law',
+          '<p>A aba <strong>Investigação</strong> na barra lateral oferece um hub dedicado para casos complexos, permitindo estruturar alvos, evidências, linha do tempo, vínculos e referências cruzadas — salvo em sua própria object store do IndexedDB e mesclado de forma segura entre dispositivos.</p>',
+          'Hub Operacional de Investigação'
+        ),
+      ].join('')
+    ),
+
+    // 09
+    baseDoc(
+      'doc-tutorial-09',
+      TITLES.t09,
+      '🔐',
+      [
+        '<p>Seus dados pertencem a você. O Zurea combina escrita instantânea local, sincronização segura entre dispositivos e backups completos portáteis.</p>',
+        '<h2>Ciclo de Persistência e Sincronização</h2>',
+        '<ol><li><p><strong>Escrita local (250 ms):</strong> apenas os registros modificados (<em>dirty tracking</em>) são gravados no <code>IndexedDB</code> em uma única transação, mantendo o editor rápido mesmo com milhares de notas.</p></li><li><p><strong>Envio ao servidor (900 ms):</strong> alterações são enviadas via <code>PUT /api/workspace/sync</code>.</p></li><li><p><strong>Merge sem perdas (LWW):</strong> no servidor, cada coleção (espaços, notas, bases, entidades, views, whiteboards e investigações) é mesclada item a item comparando <code>updatedAt</code> e <code>deletedAt</code> — edições simultâneas no PC e no celular nunca apagam o trabalho um do outro.</p></li><li><p><strong>Polling leve + eventos:</strong> o app verifica novas versões a cada 15 s, ao voltar à aba (<code>visibilitychange</code>) e ao reconectar à internet (<code>online</code>).</p></li></ol>',
+        '<h2>Backups Completos e Exportação</h2>',
+        '<ul><li><p><strong>Backup Completo (<code>.zip</code>):</strong> em <strong>Configurações → Backup</strong> (ou <code>Ctrl+K</code> → <em>Baixar Backup Completo</em>), exporta todo o workspace + todos os anexos binários em um único arquivo restaurável.</p></li><li><p><strong>Vault Obsidian (<code>.zip</code>):</strong> exporta e importa pastas de arquivos <code>.md</code> com frontmatter YAML, <code>[[WikiLinks]]</code> e <code>.canvas</code>.</p></li><li><p><strong>Snapshots no Servidor:</strong> crie e restaure backups versionados diretamente no SQLite do servidor.</p></li></ul>',
+        '<h2>Backup Criptografado (Zero-Knowledge) &amp; Segurança</h2>',
+        callout(
+          'warning',
+          '<p>Ao exportar backups criptografados ou utilizar criptografia local com Web Crypto (<code>PBKDF2-SHA256</code> + <code>AES-256-GCM</code>), a chave é derivada exclusivamente no seu dispositivo. Guarde sua senha em um gerenciador confiável — ninguém (nem o servidor nem o Google Drive) consegue descriptografar seus dados sem ela.</p>',
+          'Guarde sua senha com segurança'
+        ),
+      ].join('')
+    ),
+
+    // 10
+    baseDoc(
+      'doc-tutorial-10',
+      TITLES.t10,
+      '⌨️',
+      [
+        '<h2>Guia Completo de Atalhos de Teclado</h2>',
+        '<table><tbody><tr><th><p>Atalho</p></th><th><p>Ação</p></th><th><p>Categoria</p></th></tr><tr><td><p><code>Ctrl + K</code></p></td><td><p>Abrir Busca Global / Command Palette</p></td><td><p>Navegação</p></td></tr><tr><td><p><code>Alt + ←</code> / <code>Alt + →</code></p></td><td><p>Voltar / Avançar no histórico (ou botões laterais do mouse)</p></td><td><p>Navegação</p></td></tr><tr><td><p><code>Ctrl + Clique</code></p></td><td><p>Abrir link da Sidebar, Breadcrumb, WikiLink ou Cartão em nova aba</p></td><td><p>Abas</p></td></tr><tr><td><p><code>Alt + W</code></p></td><td><p>Fechar aba ativa (se não estiver fixada)</p></td><td><p>Abas</p></td></tr><tr><td><p><code>Alt + Shift + T</code></p></td><td><p>Reabrir última aba fechada</p></td><td><p>Abas</p></td></tr><tr><td><p><code>Alt + 1</code> .. <code>Alt + 9</code></p></td><td><p>Alternar diretamente para a aba correspondente</p></td><td><p>Abas</p></td></tr><tr><td><p><code>Ctrl + \\</code> / <code>Esc</code></p></td><td><p>Alternar / Sair do Modo Foco (Zen Mode)</p></td><td><p>Foco</p></td></tr><tr><td><p><code>Alt + D</code></p></td><td><p>Abrir ou criar Nota de Hoje (Daily Note)</p></td><td><p>Produtividade</p></td></tr><tr><td><p><code>Alt + Shift + N</code></p></td><td><p>Abrir Captura Rápida (Nota de Hoje / Inbox)</p></td><td><p>Produtividade</p></td></tr><tr><td><p><code>/</code></p></td><td><p>Abrir Slash Menu de blocos no editor</p></td><td><p>Editor</p></td></tr><tr><td><p><code>[[</code></p></td><td><p>Inserir WikiLink ou criar nova página inline</p></td><td><p>Editor</p></td></tr><tr><td><p><code>Ctrl + Shift + H</code></p></td><td><p>Aplicar/alternar a última cor de marca-texto</p></td><td><p>Editor</p></td></tr><tr><td><p><code>:::info </code> / <code>&gt;&gt; </code></p></td><td><p>Criar Callout / Criar Toggle (seção recolhível)</p></td><td><p>Blocos</p></td></tr><tr><td><p><code>Alt + ↑</code> / <code>Alt + ↓</code></p></td><td><p>Mover bloco atual para cima ou para baixo</p></td><td><p>Blocos</p></td></tr><tr><td><p><code>Ctrl + Z</code> / <code>Ctrl + Y</code></p></td><td><p>Desfazer / Refazer (texto no editor ou ações estruturais)</p></td><td><p>Geral</p></td></tr></tbody></table>',
+        '<h2>Teste Livre (Restaura ao Recarregar)</h2>',
+        callout(
+          'tip',
+          '<p>Esta área é toda sua! Faça o experimento completo abaixo e depois pressione <code>F5</code> (ou clique em <strong>Restaurar agora</strong> no topo desta nota) para comprovar que o espaço <strong>Tutoriais</strong> volta ao estado original automaticamente.</p>',
+          'Sandbox Interativo'
+        ),
+        taskList([
+          { text: 'Edite este texto livremente ou adicione um Callout digitando <code>:::warning </code>' },
+          { text: 'Marque estas caixas de tarefa para testar o checklist interativo' },
+          { text: 'Digite <code>[[</code> logo abaixo para testar o autocomplete de WikiLinks' },
+          { text: 'Experimente excluir esta nota na lixeira (ícone de lixeira no topo)' },
+          { text: 'Pressione <strong>F5</strong> para recarregar o Zurea e confirmar que tudo voltou intacto!' },
+        ]),
+        `<p>Voltar ao início do guia: ${wiki('doc-tutorial-01', TITLES.t01)}.</p>`,
+      ].join('')
+    ),
+  ];
+
+  return { space, documents };
+}
+
+/**
+ * Restores the canonical `Tutoriais` space and its 10 tutorial documents (`doc-tutorial-01`..`10`)
+ * while preserving all user spaces and any user-created documents (even inside `space-tutoriais`).
+ */
+export function applyTutorialSeedToWorkspace(ws: WorkspaceState): WorkspaceState {
+  const { space: tutorialSpace, documents: tutorialDocs } = buildTutorialSeed();
+  const tutorialDocIds = new Set(tutorialDocs.map((d) => d.id));
+
+  const existingTutorialSpace = (ws.spaces ?? []).find((s) => s.id === TUTORIAL_SPACE_ID);
+  const hiddenIds = ws.settings?.sidebarPrefs?.hiddenSpaceIds ?? [];
+  const preserveHidden = Boolean(
+    existingTutorialSpace?.isHidden || hiddenIds.includes(TUTORIAL_SPACE_ID)
+  );
+
+  const otherSpaces = (ws.spaces ?? []).filter((s) => s.id !== TUTORIAL_SPACE_ID);
+  const nextSpaces = [
+    ...otherSpaces,
+    {
+      ...tutorialSpace,
+      isHidden: preserveHidden,
+      order: existingTutorialSpace?.order,
+    },
+  ];
+
+  const otherDocs = (ws.documents ?? []).filter((d) => !tutorialDocIds.has(d.id));
+  const nextDocs = [...otherDocs, ...tutorialDocs];
+
+  return {
+    ...ws,
+    spaces: nextSpaces,
+    documents: nextDocs,
+  };
+}
+
+/**
+ * Strips ephemeral sandbox tutorial items (`space-tutoriais` and `doc-tutorial-*`)
+ * from remote sync payloads so local experiments never cause version conflicts or sync loops.
+ */
+export function stripTutorialItemsForSync(ws: WorkspaceState): WorkspaceState {
+  return {
+    ...ws,
+    spaces: (ws.spaces ?? []).filter((s) => !isTutorialSpace(s)),
+    documents: (ws.documents ?? []).filter((d) => !isTutorialDocument(d)),
+  };
+}

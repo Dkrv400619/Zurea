@@ -1019,6 +1019,18 @@ export const SettingsPage: React.FC = () => {
                 {/* Extra ergonomics */}
                 <div className="divide-y pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <SettingRow
+                    title="Barra de abas (estilo Obsidian)"
+                    description="Exibe abas abertas no topo do desktop (Ctrl+Clique abre em nova aba; oculta no Modo Foco e mobile)"
+                    control={
+                      <ToggleSwitch
+                        checked={Boolean(settings?.showTabBar)}
+                        onChange={(v) => updateSettings({ showTabBar: v })}
+                        ariaLabel="Exibir barra de abas"
+                      />
+                    }
+                  />
+
+                  <SettingRow
                     title="Estilo dos Cantos (Bordas)"
                     description="Altera o arredondamento de cartões, botões e painéis"
                     control={

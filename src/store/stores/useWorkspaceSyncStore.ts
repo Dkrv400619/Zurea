@@ -25,6 +25,10 @@ import {
 } from '../../utils/obsidianVault';
 import { normalizeSurfaceTheme, resolveAppearance } from '../../utils/appearance';
 import {
+  applyTutorialSeedToWorkspace,
+  stripTutorialItemsForSync,
+} from '../../core/tutorials/tutorialSeed';
+import {
   exportFullAppBackupZip,
   FullBackupExportResult,
   parseAndRestoreFullBackupFile,
@@ -205,6 +209,7 @@ export interface WorkspaceSyncStoreState {
   importWorkspace: (jsonText: string) => boolean;
   resetWorkspace: () => Promise<void>;
   clearWorkspace: () => Promise<void>;
+  restoreTutorialWorkspace: () => void;
 
   // Sync & Server Backups
   setOfflineStatus: () => void;
@@ -242,9 +247,12 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   loadInitial: async () => {
     set({ loading: true, loadError: null });
     try {
-      const loaded = await loadWorkspaceState();
-      lastPersistedState = loaded;
+      const loadedRaw = await loadWorkspaceState();
+      const loaded = applyTutorialSeedToWorkspace(loadedRaw);
+      lastPersistedState = loadedRaw;
       hydrateAllStores(loaded);
+      // Persist restored tutorial sandbox cleanly to IndexedDB without triggering remote sync
+      persistWorkspaceSnapshot(loaded).catch(() => {});
       set({ loading: false });
 
       const existingHashRoute =
@@ -1108,9 +1116,11 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   resetWorkspace: async () => {
-    const fresh = await resetWorkspaceState();
-    lastPersistedState = fresh;
+    const freshRaw = await resetWorkspaceState();
+    const fresh = applyTutorialSeedToWorkspace(freshRaw);
+    lastPersistedState = freshRaw;
     hydrateAllStores(fresh);
+    persistWorkspaceSnapshot(fresh).catch(() => {});
     useNavigationStore.getState().setSecondaryRoute(null);
     useNavigationStore
       .getState()
@@ -1118,11 +1128,22 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   clearWorkspace: async () => {
-    const empty = await clearWorkspaceState();
-    lastPersistedState = empty;
+    const emptyRaw = await clearWorkspaceState();
+    const empty = applyTutorialSeedToWorkspace(emptyRaw);
+    lastPersistedState = emptyRaw;
     hydrateAllStores(empty);
+    persistWorkspaceSnapshot(empty).catch(() => {});
     useNavigationStore.getState().setSecondaryRoute(null);
     useNavigationStore.getState().setRoute({ page: 'home' });
+  },
+
+  restoreTutorialWorkspace: () => {
+    const curr = assembleWorkspaceSnapshot();
+    if (!curr) return;
+    const restored = applyTutorialSeedToWorkspace(curr);
+    hydrateAllStores(restored);
+    // Persist locally only; never trigger a remote PUT /api/workspace/sync
+    persistWorkspaceSnapshot(restored).catch(() => {});
   },
 
   setOfflineStatus: () => {
@@ -1130,14 +1151,15 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   applyRemoteWorkspace: (remoteState, version, updatedAt, options) => {
+    const withTutorials = applyTutorialSeedToWorkspace(remoteState);
     set({
       syncVersion: version,
       lastSyncedAt: updatedAt,
       syncStatus: 'synced',
       syncError: null,
     });
-    hydrateAllStores(remoteState);
-    persistWorkspaceSnapshot(remoteState, options).catch(() => {});
+    hydrateAllStores(withTutorials);
+    persistWorkspaceSnapshot(withTutorials, options).catch(() => {});
   },
 
   pullIfNewer: async () => {
@@ -1204,7 +1226,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
         method: 'PUT',
         body: {
           baseVersion: get().syncVersion,
-          state: snap,
+          state: stripTutorialItemsForSync(snap),
         },
         accessToken: authCtx.accessToken,
         onUnauthorized: authCtx.refreshSession,

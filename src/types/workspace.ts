@@ -138,6 +138,10 @@ export interface Space {
   cardPreview?: 'cover' | 'content' | 'none';
   cardSize?: 'small' | 'medium' | 'large';
   showPageIcon?: boolean;
+  isHidden?: boolean;
+  order?: number;
+  isFavorite?: boolean;
+  isTutorial?: boolean;
   createdAt: string;
 }
 
@@ -252,6 +256,7 @@ export interface DocumentItem {
   isPrivate: boolean;
   isDailyNote?: boolean;
   dailyDate?: string; // YYYY-MM-DD
+  isTutorial?: boolean;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
@@ -305,7 +310,7 @@ export type AppRoute =
   | { page: 'whiteboard'; id: string };
 
 export interface FavoriteRef {
-  kind: 'document' | 'view' | 'database' | 'entity' | 'whiteboard';
+  kind: 'space' | 'document' | 'view' | 'database' | 'entity' | 'whiteboard';
   id: string;
 }
 
@@ -448,6 +453,19 @@ export interface NotificationPreferences {
   };
 }
 
+export type SidebarSpaceSort = 'manual' | 'name-asc' | 'name-desc' | 'recent';
+export type SidebarItemSort = 'manual' | 'name-asc' | 'name-desc' | 'updated' | 'group-by-type';
+
+export interface SidebarPrefs {
+  showTypeBadges?: boolean;
+  showItemCounts?: boolean;
+  showFavoritesSection?: boolean;
+  showHiddenSpaces?: boolean;
+  hiddenSpaceIds?: string[];
+  spaceSort?: SidebarSpaceSort;
+  itemSort?: SidebarItemSort;
+}
+
 export interface WorkspaceSettings {
   language?: AppLanguage;
   accentColor: string;
@@ -466,6 +484,8 @@ export interface WorkspaceSettings {
   numberFormat?: '1.234.567,89' | '1,234,567.89';
   // Appearance & Navigation
   appearance?: AppearanceSettings;
+  showTabBar?: boolean;
+  sidebarPrefs?: SidebarPrefs;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';
   uiDensity?: 'compact' | 'default' | 'comfortable';
