@@ -312,34 +312,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Clamp contextMenu inside viewport using its actual rendered height/width
-  useLayoutEffect(() => {
-    if (!contextMenu || !contextMenuRef.current) return;
-    const el = contextMenuRef.current;
-    const pad = 8;
-    const maxTop = Math.max(pad, window.innerHeight - el.offsetHeight - pad);
-    const maxLeft = Math.max(pad, window.innerWidth - el.offsetWidth - pad);
-    const clampedTop = Math.max(pad, Math.min(contextMenu.top, maxTop));
-    const clampedLeft = Math.max(pad, Math.min(contextMenu.left, maxLeft));
-    if (clampedTop !== contextMenu.top || clampedLeft !== contextMenu.left) {
-      setContextMenu((prev) => (prev ? { ...prev, top: clampedTop, left: clampedLeft } : prev));
-    }
-  }, [contextMenu, moveSubmenuOpen]);
-
-  // Clamp addMenu inside viewport using its actual rendered height/width
-  useLayoutEffect(() => {
-    if (!addMenu || !addMenuRef.current) return;
-    const el = addMenuRef.current;
-    const pad = 8;
-    const maxTop = Math.max(pad, window.innerHeight - el.offsetHeight - pad);
-    const maxLeft = Math.max(pad, window.innerWidth - el.offsetWidth - pad);
-    const clampedTop = Math.max(pad, Math.min(addMenu.top, maxTop));
-    const clampedLeft = Math.max(pad, Math.min(addMenu.left, maxLeft));
-    if (clampedTop !== addMenu.top || clampedLeft !== addMenu.left) {
-      setAddMenu((prev) => (prev ? { ...prev, top: clampedTop, left: clampedLeft } : prev));
-    }
-  }, [addMenu]);
-
   // Synced workspace sidebar prefs
   const sidebarPrefs: Required<SidebarPrefs> = useMemo(() => {
     const p = settings?.sidebarPrefs;
@@ -409,6 +381,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
   const [addMenu, setAddMenu] = useState<AddMenuState>(null);
   const [viewSubmenuOpen, setViewSubmenuOpen] = useState(false);
+
+  // Clamp contextMenu inside viewport using its actual rendered height/width
+  useLayoutEffect(() => {
+    if (!contextMenu || !contextMenuRef.current) return;
+    const el = contextMenuRef.current;
+    const pad = 8;
+    const maxTop = Math.max(pad, window.innerHeight - el.offsetHeight - pad);
+    const maxLeft = Math.max(pad, window.innerWidth - el.offsetWidth - pad);
+    const clampedTop = Math.max(pad, Math.min(contextMenu.top, maxTop));
+    const clampedLeft = Math.max(pad, Math.min(contextMenu.left, maxLeft));
+    if (clampedTop !== contextMenu.top || clampedLeft !== contextMenu.left) {
+      setContextMenu((prev) => (prev ? { ...prev, top: clampedTop, left: clampedLeft } : prev));
+    }
+  }, [contextMenu, moveSubmenuOpen]);
+
+  // Clamp addMenu inside viewport using its actual rendered height/width
+  useLayoutEffect(() => {
+    if (!addMenu || !addMenuRef.current) return;
+    const el = addMenuRef.current;
+    const pad = 8;
+    const maxTop = Math.max(pad, window.innerHeight - el.offsetHeight - pad);
+    const maxLeft = Math.max(pad, window.innerWidth - el.offsetWidth - pad);
+    const clampedTop = Math.max(pad, Math.min(addMenu.top, maxTop));
+    const clampedLeft = Math.max(pad, Math.min(addMenu.left, maxLeft));
+    if (clampedTop !== addMenu.top || clampedLeft !== addMenu.left) {
+      setAddMenu((prev) => (prev ? { ...prev, top: clampedTop, left: clampedLeft } : prev));
+    }
+  }, [addMenu]);
 
   // Inline rename
   const [renaming, setRenaming] = useState<{
