@@ -32,6 +32,8 @@ import {
   useWorkspaceSyncStore,
 } from '../store/stores/useWorkspaceSyncStore';
 import { searchWorkspace, syncWorkspaceSearchIndex } from '../utils/searchIndex';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 
 interface SearchResult {
   id: string;
@@ -57,7 +59,9 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
   const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
   const focusMode = useNavigationStore((s) => s.focusMode);
   const documents = useKnowledgeStore((s) => s.documents);
+  const spaces = useKnowledgeStore((s) => s.spaces);
   const whiteboards = useKnowledgeStore((s) => s.whiteboards);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const createDocument = useKnowledgeStore((s) => s.createDocument);
   const openOrCreateDailyNote = useKnowledgeStore((s) => s.openOrCreateDailyNote);
   const databases = useDatabaseStore((s) => s.databases);
@@ -79,9 +83,16 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
     setSelectedIndex(0);
     const snap = assembleWorkspaceSnapshot();
     if (snap) {
-      syncWorkspaceSearchIndex(snap);
+      const unlocked = useVaultStore.getState().isUnlocked;
+      const safeSnap = {
+        ...snap,
+        documents: snap.documents.filter(
+          (d) => !isItemLockedAndSealed(d, snap.spaces, unlocked)
+        ),
+      };
+      syncWorkspaceSearchIndex(safeSnap);
     }
-  }, []);
+  }, [isVaultUnlocked]);
 
   const results: SearchResult[] = useMemo(() => {
     if (!initialized) return [];
@@ -223,6 +234,7 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
     if (!q) {
       for (const doc of documents) {
         if (doc.deletedAt) continue;
+        if (isItemLockedAndSealed(doc, spaces, isVaultUnlocked)) continue;
         list.push({
           id: `doc-${doc.id}`,
           label: doc.title || 'Untitled',

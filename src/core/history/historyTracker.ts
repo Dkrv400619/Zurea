@@ -1,4 +1,6 @@
 import { DocumentItem } from '../../types/workspace';
+import { isDocumentProtected } from '../security/vaultCrypto';
+import { useKnowledgeStore } from '../../store/stores/useKnowledgeStore';
 import {
   computeContentHash,
   computeTextDiff,
@@ -47,12 +49,18 @@ function ensureLifecycleFlush(): void {
   });
 }
 
+function isIgnoredForHistory(doc: DocumentItem | null | undefined): boolean {
+  if (!doc || doc.isTutorial || doc.deletedAt) return true;
+  const spaces = useKnowledgeStore.getState().spaces;
+  return isDocumentProtected(doc, spaces);
+}
+
 /**
  * Registers the baseline snapshot in memory when a document is opened.
- * Completely ignores tutorial sandbox documents (`isTutorial: true`).
+ * Completely ignores tutorial sandbox documents (`isTutorial: true`) and Vault-protected documents.
  */
 export function registerOpenDocument(doc: DocumentItem | null | undefined): void {
-  if (!doc || doc.isTutorial || doc.deletedAt) return;
+  if (isIgnoredForHistory(doc) || !doc) return;
   ensureLifecycleFlush();
 
   if (!snapshotsByDocId.has(doc.id)) {
@@ -71,7 +79,7 @@ export function registerOpenDocument(doc: DocumentItem | null | undefined): void
  * Does not block TipTap keystrokes.
  */
 export function scheduleDocumentEditCapture(doc: DocumentItem | null | undefined): void {
-  if (!doc || doc.isTutorial || doc.deletedAt) return;
+  if (isIgnoredForHistory(doc) || !doc) return;
   ensureLifecycleFlush();
 
   if (!snapshotsByDocId.has(doc.id)) {
@@ -135,7 +143,7 @@ function scheduleBackgroundVersionSync(
 }
 
 async function commitDocumentCapture(doc: DocumentItem): Promise<void> {
-  if (!doc || doc.isTutorial || doc.deletedAt) return;
+  if (isIgnoredForHistory(doc)) return;
 
   const currentHash = computeContentHash(doc.title, doc.content);
   const prev = snapshotsByDocId.get(doc.id);

@@ -15,6 +15,7 @@ import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import { useVaultStore } from '../store/stores/useVaultStore';
 import {
   isRouteValid,
   NavDataSnapshot,
@@ -63,6 +64,7 @@ export const NavigationChrome: React.FC = () => {
 
   const showTabBar = useWorkspaceSyncStore((s) => Boolean(s.settings?.showTabBar));
   const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
 
   const [tabMenu, setTabMenu] = useState<TabContextMenuState | null>(null);
   const [historyMenu, setHistoryMenu] = useState<HistoryMenuState | null>(null);
@@ -70,8 +72,8 @@ export const NavigationChrome: React.FC = () => {
   const longPressTimerRef = useRef<number | null>(null);
 
   const data: NavDataSnapshot = useMemo(
-    () => ({ spaces, documents, databases, entities, views, whiteboards }),
-    [spaces, documents, databases, entities, views, whiteboards]
+    () => ({ spaces, documents, databases, entities, views, whiteboards, isVaultUnlocked }),
+    [spaces, documents, databases, entities, views, whiteboards, isVaultUnlocked]
   );
 
   // Close popovers on outside click or Escape

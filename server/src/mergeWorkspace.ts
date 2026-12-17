@@ -254,6 +254,11 @@ export function mergeWorkspaceStates(
       ? (clientSettings.homeConfig as Record<string, unknown>)
       : {};
 
+  const mergedVaultConfig =
+    clientSettings.vaultConfig !== undefined
+      ? clientSettings.vaultConfig
+      : serverSettings.vaultConfig;
+
   return {
     ...serverState,
     ...clientState,
@@ -270,6 +275,7 @@ export function mergeWorkspaceStates(
         ...serverHomeConfig,
         ...clientHomeConfig,
       },
+      ...(mergedVaultConfig !== undefined ? { vaultConfig: mergedVaultConfig } : {}),
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces, true),
     databases: mergeDatabases(serverState.databases, clientState.databases),

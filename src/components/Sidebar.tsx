@@ -31,6 +31,7 @@ import {
   FileText,
   Star,
   Lock,
+  Unlock,
   Sun,
   Moon,
   SlidersHorizontal,
@@ -70,6 +71,8 @@ import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { IconPickerPopover } from './NotionMediaPickers';
 import {
   DocumentItem,
@@ -458,6 +461,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const unreadCount = state.inbox.filter((i) => !i.read).length;
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
+  const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
+  const lockVault = useVaultStore((s) => s.lockVault);
+  const toggleSpaceLocked = useVaultStore((s) => s.toggleSpaceLocked);
+  const toggleDocumentLocked = useVaultStore((s) => s.toggleDocumentLocked);
+  const vaultEnabled = Boolean(state.settings?.vaultConfig?.enabled);
   const trashCount =
     state.documents.filter((d) => Boolean(d.deletedAt)).length +
     state.entities.filter((e) => Boolean(e.deletedAt)).length;
@@ -1025,6 +1034,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="truncate max-w-[110px]">{state.workspaceName}</span>
         </button>
         <div className="flex items-center gap-0.5">
+          {vaultEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isVaultUnlocked) {
+                  void lockVault();
+                  showToast('Cofre trancado 🔒');
+                } else {
+                  openUnlockModal('Desbloqueie o cofre para acessar seus espaços e notas protegidas.');
+                }
+              }}
+              title={isVaultUnlocked ? 'Trancar Cofre agora' : 'Desbloquear Cofre'}
+              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+              style={{ color: isVaultUnlocked ? '#10b981' : 'var(--accent)' }}
+            >
+              {isVaultUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
+            </button>
+          )}
           <button
             onClick={() => {
               undo();
@@ -1272,6 +1299,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Compact Space Tree Toolbar */}
       <div className="px-2.5 pb-1.5 flex items-center justify-between gap-0.5 relative">
         <div className="flex items-center gap-0.5">
+          {vaultEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isVaultUnlocked) {
+                  void lockVault();
+                  showToast('Cofre trancado 🔒');
+                } else {
+                  openUnlockModal('Desbloqueie o cofre para acessar seus espaços e notas protegidas.');
+                }
+              }}
+              title={isVaultUnlocked ? 'Trancar Cofre agora' : 'Desbloquear Cofre'}
+              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+              style={{ color: isVaultUnlocked ? '#10b981' : 'var(--accent)' }}
+            >
+              {isVaultUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
+            </button>
+          )}
           <button
             type="button"
             onClick={expandAllTree}
@@ -1922,16 +1967,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (isItemLockedAndSealed(space, state.spaces, isVaultUnlocked)) {
+                            openUnlockModal(`Desbloqueie o cofre para abrir "${space.name}".`, () => {
+                              setExpandedSpaces((prev) => ({ ...prev, [space.id]: true }));
+                            });
+                            return;
+                          }
                           toggleSpace(space.id);
                         }}
-                        title={isExpanded ? 'Recolher espaço' : 'Expandir espaço'}
+                        title={
+                          isItemLockedAndSealed(space, state.spaces, isVaultUnlocked)
+                            ? 'Espaço bloqueado no Cofre'
+                            : isExpanded
+                              ? 'Recolher espaço'
+                              : 'Expandir espaço'
+                        }
                         className="p-0.5 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-muted)] cursor-pointer shrink-0"
                       >
-                        {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                        {isItemLockedAndSealed(space, state.spaces, isVaultUnlocked) ? (
+                          <Lock size={12.5} style={{ color: 'var(--accent)' }} />
+                        ) : isExpanded ? (
+                          <ChevronDown size={13} />
+                        ) : (
+                          <ChevronRight size={13} />
+                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
+                          if (isItemLockedAndSealed(space, state.spaces, isVaultUnlocked)) {
+                            openUnlockModal(`Desbloqueie o cofre para acessar "${space.name}".`, () => {
+                              setExpandedSpaces((prev) => ({ ...prev, [space.id]: true }));
+                              setRoute({ page: 'space', id: space.id, parentDocId: null });
+                            });
+                            return;
+                          }
                           const targetView = space.defaultViewId
                             ? state.views.find((v) => v.id === space.defaultViewId)
                             : null;
@@ -1942,11 +2012,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }
                           onNavigateMobile?.();
                         }}
-                        title={`${space.name} (Espaço)`}
+                        title={
+                          space.isLocked
+                            ? `${space.name} (Protegido no Cofre)`
+                            : `${space.name} (Espaço)`
+                        }
                         className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
                       >
                         <span className="text-[14px] leading-none shrink-0">{space.icon}</span>
                         <span className="truncate">{space.name}</span>
+                        {space.isLocked && isVaultUnlocked && (
+                          <Unlock size={11} className="text-emerald-500 shrink-0" />
+                        )}
                       </button>
                       {!isExpanded && sidebarPrefs.showItemCounts && totalItemsCount > 0 && (
                         <span className="md:group-hover:hidden text-[10px] font-medium text-[var(--text-muted)] tabular-nums shrink-0 px-1">
@@ -1978,7 +2055,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   )}
                 </div>
 
-                {isExpanded && (
+                {isExpanded && !isItemLockedAndSealed(space, state.spaces, isVaultUnlocked) && (
                   <div className="pl-3 space-y-0.5">
                     {renderedChildSpaces}
                     {renderDocTree(spaceDocs, null, 0)}
@@ -2416,6 +2493,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <div className="flex items-center gap-0.5">
+          {vaultEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                if (isVaultUnlocked) {
+                  void lockVault();
+                  showToast('Cofre trancado 🔒');
+                } else {
+                  openUnlockModal('Desbloqueie o cofre para acessar seus espaços e notas protegidas.');
+                }
+              }}
+              title={isVaultUnlocked ? 'Trancar Cofre agora' : 'Desbloquear Cofre'}
+              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+              style={{ color: isVaultUnlocked ? '#10b981' : 'var(--accent)' }}
+            >
+              {isVaultUnlocked ? <Unlock size={14} /> : <Lock size={14} />}
+            </button>
+          )}
           <button
             onClick={toggleTheme}
             title={state.theme === 'dark' ? 'Mudar para Claro' : 'Mudar para Escuro'}
@@ -2765,6 +2860,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       {spHidden ? <Eye size={14} /> : <EyeOff size={14} />}
                       <span>{spHidden ? 'Mostrar espaço' : 'Ocultar espaço'}</span>
                     </button>
+                    {!sp.isTutorial && (
+                      <button
+                        onClick={async () => {
+                          setContextMenu(null);
+                          try {
+                            await toggleSpaceLocked(sp.id, !sp.isLocked);
+                            showToast(
+                              !sp.isLocked
+                                ? 'Espaço protegido no Cofre 🔒'
+                                : 'Espaço removido do Cofre'
+                            );
+                          } catch (err) {
+                            showToast((err as Error).message || 'Ative o Cofre nas Configurações primeiro.');
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      >
+                        {sp.isLocked ? (
+                          <Unlock size={14} className="text-emerald-500" />
+                        ) : (
+                          <Lock size={14} style={{ color: 'var(--accent)' }} />
+                        )}
+                        <span>{sp.isLocked ? 'Remover do Cofre' : 'Proteger no Cofre'}</span>
+                      </button>
+                    )}
                   </>
                 );
               })()}
@@ -3111,6 +3231,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Copy size={14} className="text-[var(--text-secondary)]" />
               <span>{t('duplicate')}</span>
             </button>
+
+            {doc && !doc.isTutorial && (
+              <button
+                onClick={async () => {
+                  setContextMenu(null);
+                  try {
+                    await toggleDocumentLocked(doc.id, !doc.isLocked);
+                    showToast(
+                      !doc.isLocked ? 'Nota protegida no Cofre 🔒' : 'Nota removida do Cofre'
+                    );
+                  } catch (err) {
+                    showToast((err as Error).message || 'Ative o Cofre nas Configurações primeiro.');
+                  }
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                {doc.isLocked ? (
+                  <Unlock size={14} className="text-emerald-500" />
+                ) : (
+                  <Lock size={14} style={{ color: 'var(--accent)' }} />
+                )}
+                <span>{doc.isLocked ? 'Remover do Cofre' : 'Proteger no Cofre'}</span>
+              </button>
+            )}
 
             {doc && (
               <button

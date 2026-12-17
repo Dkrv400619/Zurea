@@ -18,6 +18,8 @@ import {
   Share2,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { AppRoute, Entity, Space } from '../types/workspace';
 import { extractStructuredWikiLinks } from '../utils/backlinks';
 
@@ -239,7 +241,13 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
       return Boolean(sid && allowedSpaceIds.has(sid));
     };
 
-    const activeDocs = state.documents.filter((d) => !d.deletedAt && inSpaceScope(d.spaceId));
+    const isVaultUnlocked = useVaultStore.getState().isUnlocked;
+    const activeDocs = state.documents.filter(
+      (d) =>
+        !d.deletedAt &&
+        inSpaceScope(d.spaceId) &&
+        !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+    );
     const activeDbs = state.databases.filter((db) => inSpaceScope(db.spaceId));
     const activeDbIds = new Set(activeDbs.map((d) => d.id));
     const activeEntities = state.entities.filter(

@@ -45,6 +45,8 @@ import {
 } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { RichTextEditor } from './RichTextEditor';
 import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
@@ -111,6 +113,8 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const settings = useWorkspaceSyncStore((s) => s.settings);
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
+  const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
 
   const [showToc, setShowToc] = useState(false);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
@@ -208,6 +212,47 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   }, [doc?.content]);
 
   if (!initialized) return null;
+
+  if (doc && isItemLockedAndSealed(doc, spaces, isVaultUnlocked)) {
+    return (
+      <div className="h-full w-full flex items-center justify-center p-6 bg-[var(--bg-canvas)]">
+        <div
+          className="zurea-modal-enter max-w-sm w-full rounded-2xl border p-6 text-center space-y-4"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          <div
+            className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            <Lock size={22} />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-[16px] font-bold text-[var(--text-primary)]">
+              Conteúdo bloqueado no Cofre
+            </h2>
+            <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
+              Esta nota está protegida com criptografia AES-256-GCM. Desbloqueie o cofre com seu PIN ou biometria para visualizar e editar.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openUnlockModal('Desbloqueie o cofre para acessar esta nota.')}
+            className="w-full py-2.5 px-4 rounded-xl text-[13px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-foreground, #ffffff)',
+            }}
+          >
+            Desbloquear Cofre
+          </button>
+        </div>
+      </div>
+    );
+  }
   if (!doc) {
     return (
       <div className="h-full flex items-center justify-center text-[var(--text-muted)]">

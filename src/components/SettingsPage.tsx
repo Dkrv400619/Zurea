@@ -52,6 +52,7 @@ import {
 import { INSECURE_CONTEXT_CRYPTO_MESSAGE, isWebCryptoAvailable } from '../core/security/crypto';
 import { ZureaLogo } from './ZureaLogo';
 import { MarkdownPortabilityCard } from './MarkdownPortabilityCard';
+import { VaultSettingsCard } from './VaultSettingsCard';
 import { toAppFailure } from '../core/errors/AppFailure';
 import {
   DEFAULT_CUSTOM_HEADINGS,
@@ -2466,6 +2467,9 @@ export const SettingsPage: React.FC = () => {
                   Criptografia em repouso AES-256-GCM, senha, sessão segura e backups versionados no servidor.
                 </p>
               </div>
+
+              {/* Private Vault (PIN & Biometrics WebAuthn PRF) */}
+              <VaultSettingsCard />
 
               {/* Security Posture Card */}
               <section

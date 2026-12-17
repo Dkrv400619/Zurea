@@ -24,8 +24,11 @@ import {
   Trash2,
   FolderPlus,
   Tags,
+  Lock,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { useDialog } from '../store/DialogContext';
 import {
   DatabaseView,
@@ -92,6 +95,8 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
     createWhiteboard,
   } = useWorkspace();
   const { showPrompt, showConfirm } = useDialog();
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
+  const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -121,10 +126,14 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
     return chain;
   }, [state, space]);
 
-  // Direct child sub-spaces inside this Space (shown at Space root)
+  // Direct child sub-spaces inside this Space (shown at Space root) — filter sealed spaces
   const childSpaces = useMemo(() => {
     if (!state || parentDocId) return [];
-    let list = state.spaces.filter((s) => (s.parentSpaceId ?? null) === spaceId);
+    let list = state.spaces.filter(
+      (s) =>
+        (s.parentSpaceId ?? null) === spaceId &&
+        !isItemLockedAndSealed(s, state.spaces, isVaultUnlocked)
+    );
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       list = list.filter((s) => s.name.toLowerCase().includes(q));
@@ -132,11 +141,19 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
     return [...list].sort((a, b) =>
       sortMode === 'name_desc' ? b.name.localeCompare(a.name) : a.name.localeCompare(b.name)
     );
-  }, [state, spaceId, parentDocId, searchQuery, sortMode]);
+  }, [state, spaceId, parentDocId, searchQuery, sortMode, isVaultUnlocked]);
 
   const activeDocs = useMemo(
-    () => (state ? state.documents.filter((d) => d.spaceId === spaceId && !d.deletedAt) : []),
-    [state, spaceId]
+    () =>
+      state
+        ? state.documents.filter(
+            (d) =>
+              d.spaceId === spaceId &&
+              !d.deletedAt &&
+              !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+          )
+        : [],
+    [state, spaceId, isVaultUnlocked]
   );
 
   const currentFolder = useMemo(
@@ -198,6 +215,54 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
     return (
       <div className="h-full flex items-center justify-center text-[var(--text-muted)]">
         Espaço não encontrado.
+      </div>
+    );
+  }
+
+  const rawParentDoc = parentDocId
+    ? state.documents.find((d) => d.id === parentDocId && !d.deletedAt) ?? null
+    : null;
+  const isViewSealed =
+    isItemLockedAndSealed(space, state.spaces, isVaultUnlocked) ||
+    Boolean(rawParentDoc && isItemLockedAndSealed(rawParentDoc, state.spaces, isVaultUnlocked));
+
+  if (isViewSealed) {
+    return (
+      <div className="h-full w-full flex items-center justify-center p-6 bg-[var(--bg-canvas)]">
+        <div
+          className="zurea-modal-enter max-w-sm w-full rounded-2xl border p-6 text-center space-y-4"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-subtle)',
+            boxShadow: 'var(--shadow-float)',
+          }}
+        >
+          <div
+            className="w-12 h-12 mx-auto rounded-2xl flex items-center justify-center"
+            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+          >
+            <Lock size={22} />
+          </div>
+          <div className="space-y-1.5">
+            <h2 className="text-[16px] font-bold text-[var(--text-primary)]">
+              Espaço protegido no Cofre 🔒
+            </h2>
+            <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
+              O conteúdo deste espaço está cifrado com AES-256-GCM. Desbloqueie o cofre para visualizar suas notas e subpastas.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openUnlockModal('Desbloqueie o cofre para acessar este espaço.')}
+            className="w-full py-2.5 px-4 rounded-xl text-[13px] font-semibold cursor-pointer transition-opacity hover:opacity-90"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-foreground, #ffffff)',
+            }}
+          >
+            Desbloquear
+          </button>
+        </div>
       </div>
     );
   }

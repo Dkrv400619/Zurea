@@ -134,6 +134,7 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
         | 'cardSize'
         | 'showPageIcon'
         | 'isHidden'
+        | 'isLocked'
         | 'order'
         | 'isFavorite'
       >

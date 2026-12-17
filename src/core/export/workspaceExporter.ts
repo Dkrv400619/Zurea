@@ -1,6 +1,8 @@
 import JSZip from 'jszip';
 import { WorkspaceState } from '../../types/workspace';
 import { isTutorialDocument, isTutorialSpace } from '../tutorials/tutorialSeed';
+import { isItemLockedAndSealed } from '../security/vaultCrypto';
+import { useVaultStore } from '../../store/stores/useVaultStore';
 import { listAllAttachmentBlobs, StoredAttachmentBlob } from '../../store/attachmentsDb';
 import {
   MarkdownSerializeContext,
@@ -99,9 +101,11 @@ export async function exportWorkspaceToMarkdownZip(
   });
   const exportedSpaceIdSet = new Set(spacesToExport.map((s) => s.id));
 
+  const isVaultUnlocked = useVaultStore.getState().isUnlocked;
   const docsToExport = state.documents.filter((d) => {
     if (d.deletedAt) return false;
     if (!options.includeTutorials && isTutorialDocument(d)) return false;
+    if (isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)) return false;
     if (allowedSpaceIds) {
       return Boolean(d.spaceId && exportedSpaceIdSet.has(d.spaceId));
     }

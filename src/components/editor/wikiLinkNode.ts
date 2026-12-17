@@ -4,6 +4,8 @@ import React from 'react';
 import { useKnowledgeStore } from '../../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../../store/stores/useDatabaseStore';
 import { useNavigationStore } from '../../store/stores/useNavigationStore';
+import { useVaultStore } from '../../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../../core/security/vaultCrypto';
 
 export type WikiLinkTargetType = 'document' | 'entity';
 
@@ -50,18 +52,23 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
       ? s.documents.find((d) => d.id === targetId) ?? null
       : null
   );
+  const spaces = useKnowledgeStore((s) => s.spaces);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const entity = useDatabaseStore((s) =>
     targetType === 'entity' && targetId
       ? s.entities.find((e) => e.id === targetId) ?? null
       : null
   );
 
+  const isSealed =
+    targetType === 'document' && isItemLockedAndSealed(doc, spaces, isVaultUnlocked);
   const isDocActive = Boolean(doc && !doc.deletedAt);
   const isEntityActive = Boolean(entity && !entity.deletedAt);
   const isActive = targetType === 'document' ? isDocActive : isEntityActive;
 
-  const liveTitle =
-    targetType === 'document'
+  const liveTitle = isSealed
+    ? 'Conteúdo bloqueado 🔒'
+    : targetType === 'document'
       ? isDocActive
         ? doc!.title || 'Sem título'
         : fallbackLabel
@@ -69,7 +76,7 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
         ? entity!.name || 'Entidade'
         : fallbackLabel;
 
-  const displayText = alias || liveTitle;
+  const displayText = isSealed ? 'Conteúdo bloqueado 🔒' : alias || liveTitle;
   const icon =
     targetType === 'document'
       ? isDocActive

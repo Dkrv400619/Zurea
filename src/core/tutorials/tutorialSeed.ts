@@ -92,6 +92,7 @@ const TITLES = {
   t09: '09. Sincronização Local-First, Backups e Google Drive Criptografado',
   t10: '10. Guia Completo de Atalhos e Laboratório de Testes',
   t11: '11. Calendário, Linha do Tempo, Gráficos de Bases e Histórico Diário',
+  t12: '12. Cofre Privado, Criptografia AES-256-GCM e Biometria',
 } as const;
 
 export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] } {
@@ -156,6 +157,7 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         pageCard('doc-tutorial-09', TITLES.t09, 'compact'),
         pageCard('doc-tutorial-10', TITLES.t10, 'compact'),
         pageCard('doc-tutorial-11', TITLES.t11, 'compact'),
+        pageCard('doc-tutorial-12', TITLES.t12, 'compact'),
       ].join(''),
       {
         cover: {
@@ -495,6 +497,85 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         cover: {
           type: 'gradient',
           value: 'linear-gradient(135deg, #0f172a 0%, #0369a1 52%, #059669 100%)',
+          positionY: 50,
+        },
+      }
+    ),
+
+    // 12
+    baseDoc(
+      'doc-tutorial-12',
+      TITLES.t12,
+      '🔐',
+      [
+        callout(
+          'info',
+          '<p>O <strong>Cofre Privado do Zurea</strong> protege espaços e notas sensíveis com criptografia autenticada <strong>AES-256-GCM</strong> diretamente no navegador, garantindo isolamento total enquanto o cofre estiver trancado.</p>',
+          'Privacidade de Ponta a Ponta no Seu Workspace'
+        ),
+
+        '<h2>1. Como funciona a segurança real</h2>',
+        '<p>Diferente de simples &quot;senhas visuais&quot; que apenas escondem a tela, o Cofre do Zurea cifra de fato o conteúdo antes de gravá-lo:</p>',
+        '<ul>' +
+          `<li><p><strong>Derivação de chave forte:</strong> seu PIN ou senha passa por ${hl('PBKDF2-SHA256 com 310.000 iterações', 'var(--hl-blue)')} e salt aleatório de 16 bytes via Web Crypto API nativa.</p></li>` +
+          '<li><p><strong>Chave somente em memória RAM:</strong> enquanto o cofre está desbloqueado, a <code>CryptoKey</code> existe apenas na memória RAM da aba atual — nunca é gravada em <code>localStorage</code>, <code>IndexedDB</code> ou servidor.</p></li>' +
+          '<li><p><strong>Envelope cifrado (<code>encryptedPayload</code>):</strong> antes de salvar no <code>IndexedDB</code> e antes de enviar no <code>PUT /api/workspace/sync</code>, campos sensíveis (<code>title</code>, <code>content</code>, <code>cover</code>, <code>properties</code>) são cifrados em <code>{ iv, ciphertext }</code>. Apenas metadados estruturais (<code>id</code>, <code>spaceId</code>, <code>isLocked</code>, <code>updatedAt</code>) ficam fora do envelope para que o merge LWW multi-dispositivo continue funcionando sem expor o texto.</p></li>' +
+        '</ul>',
+
+        '<h2>2. Ativação e Gestão do PIN</h2>',
+        '<p>Acesse <strong>Configurações → Segurança &amp; Backups → Cofre Privado</strong>:</p>',
+        '<ul>' +
+          '<li><p><strong>Ativar Cofre:</strong> clique em <em>Ativar Cofre Privado</em> e defina um PIN ou senha com no mínimo <strong>6 caracteres</strong>.</p></li>' +
+          '<li><p><strong>Alterar PIN/Senha:</strong> valida o PIN atual, recriptografa atomicamente o <code>verifier</code> e todas as notas protegidas com a nova chave, e limpa cadastros biométricos antigos.</p></li>' +
+          '<li><p><strong>Desativar Cofre:</strong> exige o PIN atual e descriptografa todas as notas protegidas antes de remover a trava.</p></li>' +
+        '</ul>',
+        callout(
+          'danger',
+          '<p><strong>Atenção — Sem recuperação de PIN:</strong> o Zurea nunca armazena seu PIN em texto claro. Se você esquecer o PIN do cofre, <strong>não existe recuperação</strong> para as notas cifradas. Mantenha também sua rotina de backups descrita em ' +
+            wiki('doc-tutorial-09', TITLES.t09) +
+            '.</p>',
+          'Guarde seu PIN com Segurança'
+        ),
+
+        '<h2>3. Biometria por Dispositivo (WebAuthn PRF)</h2>',
+        toggle(
+          '👆 Como ativar digital no Android PWA ou Windows Hello',
+          '<ul>' +
+            '<li><p>Com o cofre desbloqueado, clique em <strong>Ativar Biometria neste dispositivo</strong> em <em>Configurações → Segurança &amp; Backups</em>.</p></li>' +
+            '<li><p>O Zurea usa <code>WebAuthn</code> com <code>userVerification: required</code> e a extensão <strong>PRF</strong> para derivar uma chave de embrulho (<em>wrapping key</em>) local que protege a chave do cofre apenas no <code>localStorage</code> daquele aparelho — nunca sincronizada.</p></li>' +
+            '<li><p>Caso o navegador ainda não suporte a extensão WebAuthn PRF, o app avisa de forma transparente e mantém o desbloqueio completo por PIN/senha como fallback permanente.</p></li>' +
+          '</ul>',
+          true
+        ),
+
+        '<h2>4. Proteger Espaços e Notas + Isolamento Zero-Leak</h2>',
+        '<p>Clique com o botão direito (ou no ícone <code>⋯</code>) sobre qualquer <strong>Espaço</strong> ou <strong>Nota</strong> na Sidebar e escolha <strong>Proteger no Cofre</strong> (ou <strong>Remover do Cofre</strong>).</p>',
+        toggle(
+          '🛡️ O que fica 100% oculto enquanto o Cofre está trancado?',
+          '<ul>' +
+            '<li><p><strong>Sidebar &amp; Espaço:</strong> espaços bloqueados mostram cadeado fechado e não expandem; clicar abre o modal de desbloqueio.</p></li>' +
+            '<li><p><strong>Nota Aberta &amp; Abas/Breadcrumbs:</strong> ao trancar (manualmente pelo cadeado na Sidebar, por inatividade de 5/15/30 min ou ao sair da aba), o editor some instantaneamente do DOM e abas/breadcrumbs passam a exibir <code>Nota bloqueada 🔒</code>.</p></li>' +
+            '<li><p><strong>Busca Rápida (Ctrl+K) &amp; Início (Home):</strong> nenhum título, trecho ou contador de item selado aparece nos resultados.</p></li>' +
+            '<li><p><strong>Grafo, Backlinks, WikiLinks &amp; PageCards:</strong> referências para notas seladas exibem <code>Conteúdo bloqueado 🔒</code> sem revelar título ou prévia.</p></li>' +
+            '<li><p><strong>Histórico Diário &amp; Exportação Markdown:</strong> notas protegidas não gravam logs em texto claro e ficam excluídas da exportação <code>.zip</code> enquanto trancadas.</p></li>' +
+          '</ul>',
+          true
+        ),
+
+        '<h2>5. Checklist Prático de Verificação</h2>',
+        taskList([
+          { text: 'Vá em <strong>Configurações → Segurança &amp; Backups</strong> e ative o <strong>Cofre Privado</strong>' },
+          { text: 'Proteja um espaço ou nota de teste pelo menu <code>⋯</code> na Sidebar' },
+          { text: 'Abra a nota protegida e clique no cadeado verde na Sidebar para <strong>Trancar Cofre</strong> — confirme que o conteúdo some imediatamente da tela' },
+          { text: 'Pressione <code>Ctrl+K</code> com o cofre trancado e confirme que o texto da nota protegida não aparece na busca' },
+          { text: 'Desbloqueie com seu PIN (ou biometria) e verifique que o conteúdo e o título da aba voltam instantaneamente' },
+        ]),
+        `<p>Veja também: ${wiki('doc-tutorial-09', TITLES.t09)} · Voltar ao mapa: ${wiki('doc-tutorial-01', TITLES.t01)}.</p>`,
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #18181b 0%, #312e81 48%, #0f766e 100%)',
           positionY: 50,
         },
       }

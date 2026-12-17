@@ -1,4 +1,6 @@
 import { AppRoute, DocumentItem, Entity, WorkspaceState } from '../types/workspace';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useVaultStore } from '../store/stores/useVaultStore';
 
 export interface BacklinkRef {
   sourceKind: 'document' | 'entity';
@@ -256,11 +258,19 @@ export function getBacklinksForTitle(
 
   const seenSources = new Set<string>();
   const combined: BacklinkRef[] = [];
+  const isVaultUnlocked = useVaultStore.getState().isUnlocked;
+  const docById = new Map((state.documents ?? []).map((d) => [d.id, d]));
 
   const collect = (list: BacklinkRef[] | undefined) => {
     if (!list) return;
     for (const ref of list) {
       if (ref.sourceId === excludeId || seenSources.has(ref.sourceId)) continue;
+      if (ref.sourceKind === 'document') {
+        const srcDoc = docById.get(ref.sourceId);
+        if (srcDoc && isItemLockedAndSealed(srcDoc, state.spaces ?? [], isVaultUnlocked)) {
+          continue;
+        }
+      }
       seenSources.add(ref.sourceId);
       combined.push(ref);
     }

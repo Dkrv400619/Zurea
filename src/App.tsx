@@ -8,10 +8,12 @@ import { useNavigationStore } from './store/stores/useNavigationStore';
 import { useKnowledgeStore } from './store/stores/useKnowledgeStore';
 import { useDatabaseStore } from './store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from './store/stores/useWorkspaceSyncStore';
+import { useVaultStore } from './store/stores/useVaultStore';
 import { isRouteValid } from './utils/navMeta';
 import { NavigationChrome } from './components/NavigationChrome';
 import { ServerOfflineBanner } from './components/ServerOfflineBanner';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
+import { VaultUnlockModal } from './components/VaultUnlockModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
 import { SearchModal } from './components/SearchModal';
@@ -112,6 +114,8 @@ const WorkspaceShell: React.FC = () => {
   const focusMode = useNavigationStore((s) => s.focusMode);
   const setFocusMode = useNavigationStore((s) => s.setFocusMode);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const vaultConfig = useWorkspaceSyncStore((s) => s.settings?.vaultConfig);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const documents = useKnowledgeStore((s) => s.documents);
   const spaces = useKnowledgeStore((s) => s.spaces);
   const whiteboards = useKnowledgeStore((s) => s.whiteboards);
@@ -122,6 +126,38 @@ const WorkspaceShell: React.FC = () => {
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Vault Auto-Lock: inactivity timeout & visibilitychange (lockOnHidden)
+  useEffect(() => {
+    if (!vaultConfig?.enabled || !isVaultUnlocked) return;
+
+    const touch = () => useVaultStore.getState().touchActivity();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden' && vaultConfig.lockOnHidden) {
+        void useVaultStore.getState().lockVault();
+      }
+    };
+
+    window.addEventListener('pointerdown', touch, { passive: true });
+    window.addEventListener('keydown', touch, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const timer = window.setInterval(() => {
+      const mins = vaultConfig.autoLockMinutes;
+      if (!mins || mins <= 0) return;
+      const idleMs = Date.now() - useVaultStore.getState().lastActivityAt;
+      if (idleMs >= mins * 60 * 1000) {
+        void useVaultStore.getState().lockVault();
+      }
+    }, 15_000);
+
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
+  }, [vaultConfig?.enabled, vaultConfig?.autoLockMinutes, vaultConfig?.lockOnHidden, isVaultUnlocked]);
 
   // Automatically close tabs or skip history entries referencing deleted documents/entities
   useEffect(() => {
@@ -393,6 +429,7 @@ const WorkspaceShell: React.FC = () => {
 
       <SearchModal />
       <QuickCaptureModal />
+      <VaultUnlockModal />
       <AuthModal />
       <GlobalErrorToast />
 

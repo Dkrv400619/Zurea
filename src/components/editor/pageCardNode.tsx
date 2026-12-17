@@ -5,6 +5,8 @@ import { ArrowRight, Clock, Database as DbIcon, FileWarning, Sparkles, Trash2 } 
 import { useKnowledgeStore } from '../../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../../store/stores/useDatabaseStore';
 import { useNavigationStore } from '../../store/stores/useNavigationStore';
+import { useVaultStore } from '../../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../../core/security/vaultCrypto';
 import { stripHtml } from '../../utils/backlinks';
 import { formatRelativeDate } from '../../utils/id';
 
@@ -27,6 +29,8 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
       : null
   );
   const spaces = useKnowledgeStore((s) => s.spaces);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
+  const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
   const entity = useDatabaseStore((s) =>
     targetType === 'entity' && targetId
       ? s.entities.find((e) => e.id === targetId && !e.deletedAt) ?? null
@@ -35,34 +39,43 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
   const databases = useDatabaseStore((s) => s.databases);
   const navigateTo = useNavigationStore((s) => s.navigateTo);
 
+  const isSealed =
+    targetType === 'document' && isItemLockedAndSealed(doc, spaces, isVaultUnlocked);
   const target = targetType === 'document' ? doc : entity;
   const isMissing = !target;
 
-  const title = target
-    ? targetType === 'document'
-      ? doc!.title || 'Sem título'
-      : entity!.name || 'Sem nome'
-    : fallbackTitle;
+  const title = isSealed
+    ? 'Conteúdo bloqueado 🔒'
+    : target
+      ? targetType === 'document'
+        ? doc!.title || 'Sem título'
+        : entity!.name || 'Sem nome'
+      : fallbackTitle;
 
-  const icon = target
-    ? targetType === 'document'
-      ? doc!.icon || '📄'
-      : entity!.icon || '🗂️'
-    : '📄';
+  const icon = isSealed
+    ? '🔒'
+    : target
+      ? targetType === 'document'
+        ? doc!.icon || '📄'
+        : entity!.icon || '🗂️'
+      : '📄';
 
-  const containerLabel = target
-    ? targetType === 'document'
-      ? doc!.spaceId
-        ? spaces.find((sp) => sp.id === doc!.spaceId)?.name ?? 'Espaço'
-        : 'Privado'
-      : databases.find((db) => db.id === entity!.databaseId)?.name ?? 'Base de dados'
-    : null;
+  const containerLabel = isSealed
+    ? 'Cofre Bloqueado'
+    : target
+      ? targetType === 'document'
+        ? doc!.spaceId
+          ? spaces.find((sp) => sp.id === doc!.spaceId)?.name ?? 'Espaço'
+          : 'Privado'
+        : databases.find((db) => db.id === entity!.databaseId)?.name ?? 'Base de dados'
+      : null;
 
-  const updatedAt = target ? target.updatedAt : null;
-  const preview = target ? stripHtml(target.content || '').slice(0, 180) : '';
+  const updatedAt = isSealed ? null : target ? target.updatedAt : null;
+  const preview = isSealed ? '' : target ? stripHtml(target.content || '').slice(0, 180) : '';
 
-  const cover =
-    targetType === 'document' && doc
+  const cover = isSealed
+    ? null
+    : targetType === 'document' && doc
       ? doc.cover ??
         (doc.coverUrl
           ? {
@@ -81,6 +94,10 @@ const PageCardNodeView: React.FC<NodeViewProps> = ({ node, updateAttributes, del
 
   const handleOpen = (e?: React.MouseEvent) => {
     if (!targetId || isMissing) return;
+    if (isSealed) {
+      openUnlockModal('Desbloqueie o cofre para abrir esta subpágina.');
+      return;
+    }
     const openInNewTab = Boolean(e && (e.ctrlKey || e.metaKey || e.button === 1));
     if (targetType === 'document') {
       navigateTo({ page: 'document', id: targetId }, { openInNewTab });

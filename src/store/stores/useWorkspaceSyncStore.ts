@@ -41,6 +41,10 @@ import { registerWorkspaceSyncBridge } from './syncBridge';
 import { hashToRoute, useNavigationStore } from './useNavigationStore';
 import { useKnowledgeStore } from './useKnowledgeStore';
 import { useDatabaseStore } from './useDatabaseStore';
+import {
+  applyVaultStateToWorkspace,
+  sealWorkspaceForPersistence,
+} from './useVaultStore';
 
 export type SyncStatus = 'offline' | 'syncing' | 'synced' | 'error';
 
@@ -132,12 +136,13 @@ async function persistWorkspaceSnapshot(
   next: WorkspaceState,
   options?: { forceFullRewrite?: boolean }
 ): Promise<void> {
+  const sealed = await sealWorkspaceForPersistence(next);
   const prev = options?.forceFullRewrite ? null : lastPersistedState;
-  await saveWorkspaceState(next, {
+  await saveWorkspaceState(sealed, {
     prevState: prev,
     forceFullRewrite: options?.forceFullRewrite,
   });
-  lastPersistedState = next;
+  lastPersistedState = sealed;
 }
 
 function schedulePersistAndSync(): void {
@@ -248,7 +253,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     set({ loading: true, loadError: null });
     try {
       const loadedRaw = await loadWorkspaceState();
-      const loaded = applyTutorialSeedToWorkspace(loadedRaw);
+      const loaded = await applyVaultStateToWorkspace(applyTutorialSeedToWorkspace(loadedRaw));
       lastPersistedState = loadedRaw;
       hydrateAllStores(loaded);
       // Persist restored tutorial sandbox cleanly to IndexedDB without triggering remote sync
@@ -1158,8 +1163,10 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
       syncStatus: 'synced',
       syncError: null,
     });
-    hydrateAllStores(withTutorials);
-    persistWorkspaceSnapshot(withTutorials, options).catch(() => {});
+    void applyVaultStateToWorkspace(withTutorials).then((prepared) => {
+      hydrateAllStores(prepared);
+      persistWorkspaceSnapshot(prepared, options).catch(() => {});
+    });
   },
 
   pullIfNewer: async () => {
@@ -1217,6 +1224,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     syncInFlight = true;
     set({ syncStatus: 'syncing', syncError: null });
     try {
+      const sealedForSync = await sealWorkspaceForPersistence(stripTutorialItemsForSync(snap));
       const res = await httpRequest<{
         version: number;
         merged: boolean;
@@ -1226,7 +1234,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
         method: 'PUT',
         body: {
           baseVersion: get().syncVersion,
-          state: stripTutorialItemsForSync(snap),
+          state: sealedForSync,
         },
         accessToken: authCtx.accessToken,
         onUnauthorized: authCtx.refreshSession,
@@ -1284,6 +1292,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
           forceFullRewrite: true,
         });
       } else {
+        const sealedForSync = await sealWorkspaceForPersistence(stripTutorialItemsForSync(snap));
         const res = await httpRequest<{
           version: number;
           merged: boolean;
@@ -1293,7 +1302,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
           method: 'PUT',
           body: {
             baseVersion: get().syncVersion,
-            state: snap,
+            state: sealedForSync,
           },
           accessToken: authCtx.accessToken,
           onUnauthorized: authCtx.refreshSession,

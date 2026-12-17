@@ -125,6 +125,20 @@ export interface ActionButton {
 
 export type SpaceViewMode = 'gallery' | 'list' | 'table';
 
+export interface EncryptedVaultPayload {
+  iv: string; // base64 12-byte IV
+  ciphertext: string; // base64 AES-256-GCM ciphertext
+}
+
+export interface VaultConfig {
+  enabled: boolean;
+  kdfSalt: string; // 16-byte base64
+  iterations: number; // 310000
+  verifier: EncryptedVaultPayload;
+  autoLockMinutes: 0 | 5 | 15 | 30;
+  lockOnHidden: boolean;
+}
+
 export interface Space {
   id: string;
   parentSpaceId?: string | null;
@@ -139,6 +153,7 @@ export interface Space {
   cardSize?: 'small' | 'medium' | 'large';
   showPageIcon?: boolean;
   isHidden?: boolean;
+  isLocked?: boolean;
   order?: number;
   isFavorite?: boolean;
   isTutorial?: boolean;
@@ -315,6 +330,8 @@ export interface DocumentItem {
   isDailyNote?: boolean;
   dailyDate?: string; // YYYY-MM-DD
   isTutorial?: boolean;
+  isLocked?: boolean;
+  encryptedPayload?: EncryptedVaultPayload;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
@@ -545,6 +562,7 @@ export interface WorkspaceSettings {
   showTabBar?: boolean;
   sidebarPrefs?: SidebarPrefs;
   homeConfig?: HomeConfig;
+  vaultConfig?: VaultConfig;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';
   uiDensity?: 'compact' | 'default' | 'comfortable';

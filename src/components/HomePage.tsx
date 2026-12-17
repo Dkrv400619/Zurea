@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { useDialog } from '../store/DialogContext';
 import { formatRelativeDate, uid } from '../utils/id';
 import { DatabaseChart } from './database/DatabaseChart';
@@ -38,6 +40,7 @@ export const HomePage: React.FC = () => {
   } = useWorkspace();
   const { showAlert } = useDialog();
   const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
   const [editingChartId, setEditingChartId] = useState<string | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
@@ -115,7 +118,7 @@ export const HomePage: React.FC = () => {
   };
 
   const recentDocs = [...state.documents]
-    .filter((d) => !d.deletedAt)
+    .filter((d) => !d.deletedAt && !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6);
 
@@ -581,7 +584,12 @@ export const HomePage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {state.spaces.map((sp) => {
               const dbs = state.databases.filter((d) => d.spaceId === sp.id);
-              const docs = state.documents.filter((d) => d.spaceId === sp.id);
+              const docs = state.documents.filter(
+                (d) =>
+                  d.spaceId === sp.id &&
+                  !d.deletedAt &&
+                  !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+              );
               const views = state.views.filter((v) => v.spaceId === sp.id);
               return (
                 <div

@@ -7,6 +7,7 @@ import {
   Space,
   Whiteboard,
 } from '../types/workspace';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 
 export interface NavDataSnapshot {
   spaces: Space[];
@@ -15,6 +16,7 @@ export interface NavDataSnapshot {
   entities: Entity[];
   views: DatabaseView[];
   whiteboards: Whiteboard[];
+  isVaultUnlocked?: boolean;
 }
 
 export interface RouteMeta {
@@ -72,9 +74,24 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
       return { title: 'Templates', icon: '🧩', kindLabel: 'Templates' };
     case 'space': {
       const sp = data.spaces.find((s) => s.id === route.id);
+      const unlocked = Boolean(data.isVaultUnlocked);
+      if (sp && isItemLockedAndSealed(sp, data.spaces, unlocked)) {
+        return {
+          title: 'Espaço bloqueado 🔒',
+          icon: '🔒',
+          kindLabel: 'Cofre',
+        };
+      }
       if (route.parentDocId) {
         const parentDoc = data.documents.find((d) => d.id === route.parentDocId && !d.deletedAt);
         if (parentDoc) {
+          if (isItemLockedAndSealed(parentDoc, data.spaces, unlocked)) {
+            return {
+              title: 'Nota bloqueada 🔒',
+              icon: '🔒',
+              kindLabel: 'Cofre',
+            };
+          }
           return {
             title: parentDoc.title || 'Pasta',
             icon: parentDoc.icon || '📄',
@@ -90,6 +107,14 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
     }
     case 'document': {
       const doc = data.documents.find((d) => d.id === route.id && !d.deletedAt);
+      const unlocked = Boolean(data.isVaultUnlocked);
+      if (doc && isItemLockedAndSealed(doc, data.spaces, unlocked)) {
+        return {
+          title: 'Nota bloqueada 🔒',
+          icon: '🔒',
+          kindLabel: 'Cofre',
+        };
+      }
       return {
         title: doc?.title || 'Sem título',
         icon: doc?.isDailyNote ? '📅' : doc?.icon || '📄',
@@ -181,19 +206,25 @@ export function resolveBreadcrumbs(route: AppRoute, data: NavDataSnapshot): Brea
       if (doc.parentId) {
         const parent = data.documents.find((d) => d.id === doc.parentId && !d.deletedAt);
         if (parent) {
+          const parentSealed = isItemLockedAndSealed(
+            parent,
+            data.spaces,
+            Boolean(data.isVaultUnlocked)
+          );
           segs.push({
             id: `parent-${parent.id}`,
-            label: parent.title || 'Sem título',
-            icon: parent.icon || '📄',
+            label: parentSealed ? 'Nota bloqueada 🔒' : parent.title || 'Sem título',
+            icon: parentSealed ? '🔒' : parent.icon || '📄',
             route: { page: 'document', id: parent.id },
           });
         }
       }
 
+      const docSealed = isItemLockedAndSealed(doc, data.spaces, Boolean(data.isVaultUnlocked));
       segs.push({
         id: `doc-${doc.id}`,
-        label: doc.title || 'Sem título',
-        icon: doc.isDailyNote ? '📅' : doc.icon || '📄',
+        label: docSealed ? 'Nota bloqueada 🔒' : doc.title || 'Sem título',
+        icon: docSealed ? '🔒' : doc.isDailyNote ? '📅' : doc.icon || '📄',
         isCurrent: true,
       });
       return segs;
