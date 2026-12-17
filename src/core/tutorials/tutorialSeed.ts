@@ -57,6 +57,17 @@ function taskList(items: Array<{ text: string; checked?: boolean }>): string {
   return `<ul data-type="taskList">${lis}</ul>`;
 }
 
+function databaseChart(attrs: {
+  title?: string;
+  chartType?: 'bar' | 'line' | 'donut' | 'progress';
+  metric?: 'count' | 'sum' | 'avg' | 'percent_checked';
+}): string {
+  const titleAttr = attrs.title ? ` data-title="${esc(attrs.title)}"` : '';
+  const typeAttr = ` data-chart-type="${attrs.chartType || 'bar'}"`;
+  const metricAttr = ` data-metric="${attrs.metric || 'count'}"`;
+  return `<div data-database-chart="true" data-database-id="" data-group-by="none"${typeAttr}${metricAttr}${titleAttr} class="zurea-database-chart"></div>`;
+}
+
 export function isTutorialSpace(space: Pick<Space, 'id' | 'isTutorial'> | null | undefined): boolean {
   if (!space) return false;
   return Boolean(space.isTutorial || space.id === TUTORIAL_SPACE_ID);
@@ -80,6 +91,7 @@ const TITLES = {
   t08: '08. Anexos Binários, Whiteboards e Modo Investigação',
   t09: '09. Sincronização Local-First, Backups e Google Drive Criptografado',
   t10: '10. Guia Completo de Atalhos e Laboratório de Testes',
+  t11: '11. Calendário, Linha do Tempo, Gráficos de Bases e Histórico Diário',
 } as const;
 
 export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] } {
@@ -143,6 +155,7 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         pageCard('doc-tutorial-08', TITLES.t08, 'compact'),
         pageCard('doc-tutorial-09', TITLES.t09, 'compact'),
         pageCard('doc-tutorial-10', TITLES.t10, 'compact'),
+        pageCard('doc-tutorial-11', TITLES.t11, 'compact'),
       ].join(''),
       {
         cover: {
@@ -394,6 +407,97 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         ]),
         `<p>Voltar ao início do guia: ${wiki('doc-tutorial-01', TITLES.t01)}.</p>`,
       ].join('')
+    ),
+
+    // 11
+    baseDoc(
+      'doc-tutorial-11',
+      TITLES.t11,
+      '📊',
+      [
+        callout(
+          'info',
+          '<p>Este guia detalha as novas ferramentas visuais e de segurança do Zurea: <strong>Visão de Calendário</strong>, <strong>Visão de Linha do Tempo (Timeline)</strong>, <strong>Blocos de Gráfico alimentados por Bases</strong> (no Editor e na Home) e o <strong>Histórico de Versões Diárias + Log de Edições de Hoje</strong>.</p>',
+          'Visão Geral dos Recursos Avançados'
+        ),
+
+        '<h2>1. Visão de Calendário nas Bases de Dados</h2>',
+        '<p>Qualquer Base de Dados pode ser visualizada em formato de <strong>Calendário</strong>. Basta criar ou alternar uma visão para o tipo <code>Calendário</code> no cabeçalho da base.</p>',
+        '<ul>' +
+          '<li><p><strong>Propriedade de Data automática:</strong> o Zurea seleciona automaticamente o primeiro campo do tipo <code>Data</code>. Se a base ainda não tiver um, clique no botão <strong>Criar propriedade Data</strong> com 1 clique.</p></li>' +
+          '<li><p><strong>Modos Mês e Semana:</strong> alterne livremente entre visão mensal e semanal no canto superior direito, com botões <strong>Anterior / Hoje / Próximo</strong> e destaque em cor de acento no dia atual.</p></li>' +
+          '<li><p><strong>Cores por Status/Select:</strong> escolha um campo <code>Select</code> para colorir a borda e o fundo suave dos cartões em cada dia.</p></li>' +
+          '<li><p><strong>Criar direto no dia:</strong> passe o mouse em qualquer dia e clique no <code>+</code> para criar um registro já com a data daquela célula (aplicando o <em>template padrão</em> da base, se configurado).</p></li>' +
+          '<li><p><strong>Arrastar e soltar (Drag &amp; Drop):</strong> arraste um cartão de um dia para outro para reagendar automaticamente a data do registro e sincronizar com o servidor.</p></li>' +
+          '<li><p><strong>Experiência Mobile:</strong> no celular, o calendário se adapta para uma grade compacta com pontinhos coloridos nos dias ocupados e exibe a lista interativa do dia tocado logo abaixo.</p></li>' +
+        '</ul>',
+
+        '<h2>2. Visão de Linha do Tempo (Timeline / Gantt)</h2>',
+        '<p>Ideal para projetos, cronogramas de estudo, investigações ou entregas com período definido. Alterne a visão da base para <code>Timeline</code>:</p>',
+        '<ul>' +
+          '<li><p><strong>Início e Término:</strong> configure o campo de <strong>Início</strong> e, opcionalmente, o de <strong>Término</strong> (se não houver término, o item aparece como barra de 1 dia). Se a base não tiver datas, clique em <strong>Criar campos Início &amp; Término</strong>.</p></li>' +
+          '<li><p><strong>Zoom Dinâmico:</strong> alterne entre <code>Dia</code>, <code>Semana</code> e <code>Mês</code>. A linha vertical em destaque marca <strong>Hoje</strong>, e o botão <strong>Ir para Hoje</strong> centraliza a régua instantaneamente.</p></li>' +
+          '<li><p><strong>Rolagem Sincronizada:</strong> a coluna fixa à esquerda mostra os nomes dos registros (clicáveis para abrir o detalhe) sincronizada com a grade horizontal à direita.</p></li>' +
+          '<li><p><strong>Progresso na Barra:</strong> se a base possuir um campo <code>Rollup</code> de percentual (<code>% Marcados</code>) ou um campo numérico de progresso, a barra exibe automaticamente o preenchimento e a porcentagem.</p></li>' +
+          '<li><p><strong>Arrastar e Redimensionar:</strong> arraste o corpo da barra para deslocar início e fim mantendo a duração; arraste a <strong>alça direita</strong> da barra para aumentar ou diminuir a data de término.</p></li>' +
+          '<li><p><strong>Sem data agendada:</strong> registros sem data aparecem na gaveta recolhível no rodapé com botão rápido <strong>Hoje</strong> para agendá-los em 1 clique.</p></li>' +
+        '</ul>',
+
+        '<h2>3. Blocos de Gráfico Alimentados por Bases</h2>',
+        '<p>Você pode incorporar gráficos 100% reativos (SVG puro, leves, compatíveis com todos os temas e impressão em PDF) alimentados ao vivo pelas suas Bases de Dados:</p>',
+        '<ul>' +
+          '<li><p><strong>4 tipos de gráfico:</strong> <code>Barras</code>, <code>Linha</code> (com área suave — ótimo para séries por data), <code>Rosca (Donut)</code> (com total central e legenda interativa) e <code>Progresso / KPI</code> (cartão de meta e percentual).</p></li>' +
+          '<li><p><strong>4 métricas suportadas:</strong> <code>Contagem de itens</code>, <code>Soma</code>, <code>Média</code> e <code>% Concluídos</code> — lendo inclusive campos de <strong>Rollup</strong> e <strong>Fórmula</strong>.</p></li>' +
+          '<li><p><strong>No Editor de Notas:</strong> digite <code>/grafico</code> ou <code>/chart</code> em qualquer nota. Passe o mouse sobre o bloco e clique na engrenagem para escolher a Base, Tipo, Agrupamento, Métrica e Meta.</p></li>' +
+          '<li><p><strong>Na Tela Início (Home):</strong> acesse o <strong>Início</strong> e use a seção <strong>Gráficos de Bases → Adicionar gráfico</strong> para fixar vários mini gráficos ao vivo no seu painel inicial.</p></li>' +
+        '</ul>',
+        '<p>Abaixo está um <strong>bloco de gráfico interativo real</strong> — clique na engrenagem no canto superior direito dele para apontar para uma de suas bases e testar ao vivo:</p>',
+        databaseChart({ title: 'Exemplo de Gráfico ao Vivo (clique na engrenagem)', chartType: 'bar', metric: 'count' }),
+
+        '<h2>4. Histórico de Versões Diárias (15 dias) &amp; Log de Edições (Hoje)</h2>',
+        '<p>Clique no botão <strong>Histórico</strong> no cabeçalho de qualquer nota (ou abra a busca <code>Ctrl+K</code> e execute <code>Histórico da nota</code>) para abrir o painel lateral com duas abas independentes:</p>',
+        toggle(
+          '📅 Aba 1 — Versões Diárias (Retenção de 15 dias)',
+          '<ul>' +
+            '<li><p><strong>Estado Inicial do Dia (Antes de Editar):</strong> na primeira edição que você faz em uma nota no dia, o Zurea salva o estado <em>exatamente como a nota estava antes de começar a editar hoje</em>. Mesmo que você faça 20 alterações ao longo do dia, a versão diária de <code>Hoje</code> continua preservando o ponto de partida seguro para voltar atrás.</p></li>' +
+            '<li><p><strong>Comparar (Diff Visual) vs Visualizar texto:</strong> compare qualquer dia salvo com o conteúdo atual vendo adições em verde e remoções em vermelho tachado.</p></li>' +
+            '<li><p><strong>Restaurar ou Excluir:</strong> restaure a nota com 1 confirmação (sincronizando automaticamente) ou exclua versões antigas tanto do dispositivo quanto do servidor. Versões com mais de 15 dias são limpas automaticamente.</p></li>' +
+          '</ul>',
+          true
+        ),
+        toggle(
+          '⚡ Aba 2 — Log de Edições (Hoje) com Restauração de Blocos',
+          '<ul>' +
+            '<li><p><strong>Captura inteligente (5s):</strong> cada bloco de edição feito hoje é registrado automaticamente após 5 segundos de pausa na digitação (ou imediatamente ao trocar de nota), mostrando o horário exato, a contagem <code>+X / -Y</code> e os <strong>trechos removidos e adicionados</strong>.</p></li>' +
+            '<li><p><strong>Restaurar pelo Log:</strong> cada cartão do log oferece até 3 ações diretas: <strong>Restaurar antes</strong> (desfaz aquela edição voltando ao estado anterior), <strong>Restaurar após</strong> (vai para o estado logo após aquela edição) e <strong>Reinserir trecho</strong> (reinsere um texto removido sem perder o que você escreveu depois).</p></li>' +
+            '<li><p><strong>Limpeza automática na virada do dia:</strong> o log detalhado fica salvo apenas localmente no dispositivo e é apagado automaticamente à meia-noite (ou manualmente pelo botão <strong>Limpar hoje</strong>).</p></li>' +
+          '</ul>',
+          true
+        ),
+
+        callout(
+          'tip',
+          `<p>Dica prática: combine ${wiki('doc-tutorial-04', 'Bases de Dados, Rollups e Fórmulas')} com <strong>Timeline</strong> e <strong>Gráficos na Home</strong> para acompanhar estudos, projetos ou metas em tempo real no PC e no celular.</p>`,
+          'Fluxo Recomendado'
+        ),
+
+        '<h2>Checklist Rápido para Testar Agora</h2>',
+        taskList([
+          { text: 'Abra uma Base de Dados e alterne para a visão <strong>Calendário</strong> — arraste um card para outro dia' },
+          { text: 'Alterne para a visão <strong>Timeline</strong> e teste arrastar uma barra e redimensionar sua alça direita' },
+          { text: 'Clique na engrenagem do gráfico acima (ou digite <code>/grafico</code>) e teste os 4 tipos visuais' },
+          { text: 'Vá até <strong>Início</strong> e fixe um mini gráfico em <strong>Gráficos de Bases</strong>' },
+          { text: 'Edite uma nota sua e abra o botão <strong>Histórico</strong> para testar o Diff e o <strong>Restaurar antes</strong> no Log de Hoje' },
+        ]),
+        `<p>Voltar ao mapa geral: ${wiki('doc-tutorial-01', TITLES.t01)}.</p>`,
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #0f172a 0%, #0369a1 52%, #059669 100%)',
+          positionY: 50,
+        },
+      }
     ),
   ];
 

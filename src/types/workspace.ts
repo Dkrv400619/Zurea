@@ -181,6 +181,43 @@ export type ViewType =
   | 'feed'
   | 'form';
 
+export interface CalendarViewConfig {
+  datePropertyId?: string;
+  mode?: 'month' | 'week';
+  colorByPropertyId?: string;
+}
+
+export interface TimelineViewConfig {
+  startDatePropertyId?: string;
+  endDatePropertyId?: string;
+  zoom?: 'day' | 'week' | 'month';
+  colorByPropertyId?: string;
+}
+
+export type DatabaseChartType = 'bar' | 'line' | 'donut' | 'progress';
+export type DatabaseChartMetric = 'count' | 'sum' | 'avg' | 'percent_checked';
+
+export interface DatabaseChartConfig {
+  databaseId: string;
+  chartType: DatabaseChartType;
+  groupByPropertyId: string; // fieldId or 'none'
+  metric: DatabaseChartMetric;
+  valuePropertyId?: string;
+  title?: string;
+  targetValue?: number; // optional goal for progress chart
+  filterFieldId?: string;
+  filterValue?: string;
+}
+
+export interface HomeChartWidgetConfig extends DatabaseChartConfig {
+  id: string;
+}
+
+export interface HomeConfig {
+  showChartsWidget?: boolean;
+  charts?: HomeChartWidgetConfig[];
+}
+
 export interface DatabaseView {
   id: string;
   spaceId: string;
@@ -193,6 +230,8 @@ export interface DatabaseView {
   dateFieldId?: string;
   startDateFieldId?: string;
   endDateFieldId?: string;
+  calendarConfig?: CalendarViewConfig;
+  timelineConfig?: TimelineViewConfig;
   sortFieldId?: string;
   sortDirection?: 'asc' | 'desc';
   filterFieldId?: string;
@@ -206,6 +245,7 @@ export interface DatabaseView {
   wrapColumns?: boolean;
   openPagesIn?: 'side-peek' | 'full';
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type DocPropertyType =
@@ -504,6 +544,7 @@ export interface WorkspaceSettings {
   appearance?: AppearanceSettings;
   showTabBar?: boolean;
   sidebarPrefs?: SidebarPrefs;
+  homeConfig?: HomeConfig;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';
   uiDensity?: 'compact' | 'default' | 'comfortable';

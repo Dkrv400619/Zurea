@@ -58,6 +58,8 @@ import {
 import { ViewCustomizePanel } from './ViewCustomizePanel';
 import { EntityDetailPage } from './EntityDetailPage';
 import { DatabaseTemplateModal } from './DatabaseTemplateModal';
+import { CalendarView } from './database/CalendarView';
+import { TimelineView } from './database/TimelineView';
 
 export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean }> = ({
   viewId,
@@ -1650,289 +1652,37 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
           </div>
         )}
 
-        {/* 4. CALENDAR VIEW */}
+        {/* 4. CALENDAR VIEW (Upgraded with drag-and-drop, month/week & mobile dot grid) */}
         {view.type === 'calendar' && (
-          <div className="max-w-5xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-semibold capitalize text-[var(--text-primary)]">
-                  {monthLabel}
-                </h2>
-                {dateField && (
-                  <span className="text-[12px] text-[var(--text-muted)]">
-                    (campo: {dateField.name})
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() =>
-                    setCalCursor((c) =>
-                      c.month === 0 ? { year: c.year - 1, month: 11 } : { year: c.year, month: c.month - 1 }
-                    )
-                  }
-                  className="p-1.5 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <ChevronLeft size={15} />
-                </button>
-                <button
-                  onClick={() => {
-                    const d = new Date();
-                    setCalCursor({ year: d.getFullYear(), month: d.getMonth() });
-                  }}
-                  className="px-2.5 py-1 text-[12px] rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Hoje
-                </button>
-                <button
-                  onClick={() =>
-                    setCalCursor((c) =>
-                      c.month === 11 ? { year: c.year + 1, month: 0 } : { year: c.year, month: c.month + 1 }
-                    )
-                  }
-                  className="p-1.5 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-            </div>
-
-            {!dateField ? (
-              <div
-                className="p-8 rounded-xl border text-center text-[13px] text-[var(--text-muted)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                Adicione um campo <strong>Date</strong> em {db.name} → Fields para visualizar no Calendário.
-              </div>
-            ) : (
-              <div
-                className="grid grid-cols-7 rounded-xl border overflow-hidden"
-                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-              >
-                {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((w) => (
-                  <div
-                    key={w}
-                    className="py-2 px-2 text-center text-[11.5px] font-semibold border-b text-[var(--text-secondary)]"
-                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    {w}
-                  </div>
-                ))}
-                {calendarDays.map((cell, idx) => {
-                  const dayItems = cell.dateStr
-                    ? entities.filter((e) => e.values[dateField.id] === cell.dateStr)
-                    : [];
-                  const isToday = cell.dateStr === new Date().toISOString().slice(0, 10);
-                  return (
-                    <div
-                      key={idx}
-                      className="min-h-[104px] p-1.5 border-b border-r flex flex-col gap-1 group"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      {cell.day && (
-                        <div className="flex items-center justify-between">
-                          <span
-                            className={`text-[11.5px] font-medium px-1.5 py-0.5 rounded-full ${
-                              isToday
-                                ? 'text-white'
-                                : 'text-[var(--text-secondary)]'
-                            }`}
-                            style={isToday ? { background: 'var(--accent)' } : undefined}
-                          >
-                            {cell.day}
-                          </span>
-                          <button
-                            onClick={async () => {
-                              const title = await showPrompt({
-                                title: `Novo ${db.name}`,
-                                message: `Data: ${cell.dateStr}`,
-                                placeholder: `Título do ${db.name}...`,
-                                confirmLabel: 'Criar',
-                              });
-                              if (title?.trim() && cell.dateStr) {
-                                createEntity(db.id, title.trim(), { [dateField.id]: cell.dateStr });
-                              }
-                            }}
-                            title="Adicionar neste dia"
-                            className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
-                          >
-                            <Plus size={12} />
-                          </button>
-                        </div>
-                      )}
-                      {dayItems.map((ent) => (
-                        <button
-                          key={ent.id}
-                          onClick={() => setRoute({ page: 'entity', id: ent.id })}
-                          className="w-full text-left px-1.5 py-1 rounded text-[11.5px] font-medium truncate cursor-pointer hover:opacity-85"
-                          style={{ background: `${db.color}22`, color: db.color }}
-                        >
-                          {ent.name}
-                        </button>
-                      ))}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+          <div className="h-[calc(100vh-220px)] min-h-[460px] flex flex-col -mx-3 sm:-mx-6">
+            <CalendarView
+              db={db}
+              view={view}
+              entities={entities}
+              onOpenEntity={(id) =>
+                view.openPagesIn === 'side-peek'
+                  ? setPeekEntityId(id)
+                  : setRoute({ page: 'entity', id })
+              }
+            />
           </div>
         )}
 
-        {/* 4B. TIMELINE / GANTT VIEW */}
+        {/* 4B. TIMELINE VIEW (Upgraded with 2-pane sync scroll, drag, resize & unscheduled drawer) */}
         {view.type === 'timeline' && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GanttChart size={18} style={{ color: 'var(--accent)' }} />
-                <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                  Timeline / Gantt
-                </h2>
-                {dateField && (
-                  <span className="text-[12px] text-[var(--text-muted)]">
-                    (baseado em: {dateField.name})
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 text-[12px]">
-                <button
-                  onClick={() => setTimelineOffsetDays((d) => d - 7)}
-                  className="px-2 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  ← -7d
-                </button>
-                <button
-                  onClick={() => setTimelineOffsetDays(-5)}
-                  className="px-2.5 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  Hoje
-                </button>
-                <button
-                  onClick={() => setTimelineOffsetDays((d) => d + 7)}
-                  className="px-2 py-1 rounded-md border hover:bg-[var(--bg-hover)] cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  +7d →
-                </button>
-              </div>
-            </div>
-
-            {!dateField ? (
-              <div
-                className="p-8 rounded-xl border text-center text-[13px] text-[var(--text-muted)]"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                Adicione um campo <strong>Date</strong> em {db.name} → Fields para usar a Timeline / Gantt.
-              </div>
-            ) : (
-              <div
-                className="rounded-xl border overflow-x-auto"
-                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-              >
-                <div className="min-w-[1060px]">
-                  {/* Ruler Header */}
-                  <div
-                    className="flex border-b text-[11px]"
-                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="w-60 shrink-0 px-3 py-2 font-semibold text-[var(--text-secondary)] border-r" style={{ borderColor: 'var(--border-subtle)' }}>
-                      {db.name}
-                    </div>
-                    <div className="flex-1 grid grid-cols-[repeat(28,minmax(0,1fr))]">
-                      {timelineDays.map((d) => (
-                        <div
-                          key={d.dateStr}
-                          className={`py-1.5 text-center border-r flex flex-col items-center ${
-                            d.isToday
-                              ? 'bg-[var(--accent-soft)] text-[var(--text-active)] font-bold'
-                              : d.isWeekend
-                                ? 'text-[var(--text-muted)] opacity-70'
-                                : 'text-[var(--text-secondary)]'
-                          }`}
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <span className="text-[9.5px] uppercase">{d.weekday}</span>
-                          <span>{d.dayNum}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Gantt Rows */}
-                  <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                    {entities.map((ent) => {
-                      const rawDate = ent.values[dateField.id];
-                      const endStr =
-                        typeof rawDate === 'string' && rawDate
-                          ? rawDate
-                          : ent.createdAt.slice(0, 10);
-                      const endIdx = timelineDays.findIndex((d) => d.dateStr === endStr);
-                      const barLen = 3;
-                      const startIdx = endIdx >= 0 ? Math.max(0, endIdx - barLen + 1) : -1;
-                      const visibleEndIdx = endIdx >= 0 ? Math.min(27, endIdx) : -1;
-
-                      const statusOpt = groupField
-                        ? groupField.options?.find((o) => o.id === ent.values[groupField.id])
-                        : null;
-                      const barColor = statusOpt?.color ?? db.color;
-
-                      return (
-                        <div
-                          key={ent.id}
-                          className="flex items-center hover:bg-[var(--bg-hover)]/40 transition-colors"
-                          style={{ borderColor: 'var(--border-subtle)' }}
-                        >
-                          <button
-                            onClick={() => setRoute({ page: 'entity', id: ent.id })}
-                            className="w-60 shrink-0 px-3 py-2.5 text-left flex items-center gap-2 border-r cursor-pointer hover:underline"
-                            style={{ borderColor: 'var(--border-subtle)' }}
-                          >
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ background: barColor }}
-                            />
-                            <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
-                              {ent.name}
-                            </span>
-                          </button>
-
-                          <div className="flex-1 relative h-10 grid grid-cols-[repeat(28,minmax(0,1fr))]">
-                            {timelineDays.map((d) => (
-                              <div
-                                key={d.dateStr}
-                                className={`border-r h-full ${
-                                  d.isToday ? 'bg-[var(--accent-soft)]/50' : ''
-                                }`}
-                                style={{ borderColor: 'var(--border-subtle)' }}
-                              />
-                            ))}
-
-                            {startIdx >= 0 && visibleEndIdx >= startIdx && (
-                              <button
-                                onClick={() => setRoute({ page: 'entity', id: ent.id })}
-                                title={`${ent.name} (${endStr})`}
-                                style={{
-                                  left: `${(startIdx / 28) * 100}%`,
-                                  width: `${((visibleEndIdx - startIdx + 1) / 28) * 100}%`,
-                                  background: barColor,
-                                }}
-                                className="absolute top-1.5 h-7 rounded-md px-2 text-white text-[11.5px] font-medium truncate shadow-xs hover:opacity-90 cursor-pointer flex items-center"
-                              >
-                                {ent.name}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            )}
+          <div className="h-[calc(100vh-220px)] min-h-[460px] flex flex-col -mx-3 sm:-mx-6">
+            <TimelineView
+              db={db}
+              view={view}
+              entities={entities}
+              allDatabases={databases}
+              allEntities={allEntities}
+              onOpenEntity={(id) =>
+                view.openPagesIn === 'side-peek'
+                  ? setPeekEntityId(id)
+                  : setRoute({ page: 'entity', id })
+              }
+            />
           </div>
         )}
 

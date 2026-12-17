@@ -101,6 +101,7 @@ import {
 import { CalloutNode } from './editor/calloutNode';
 import { ToggleBlockNode, ToggleContentNode, ToggleSummaryNode } from './editor/toggleNode';
 import { PageCardNode } from './editor/pageCardNode';
+import { DatabaseChartNode } from './editor/databaseChartNode';
 import {
   WikiLinkNode,
   WikiLinkTargetType,
@@ -374,6 +375,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       ToggleContentNode,
       ToggleBlockNode,
       PageCardNode,
+      DatabaseChartNode,
       AttachmentNode,
       CollapsibleHeadingExtension,
       CommentMark,
@@ -872,6 +874,34 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         keywords: 'citacao blockquote',
         icon: <Quote size={15} />,
         command: () => editor.chain().focus().toggleBlockquote().run(),
+      },
+      {
+        id: 'database-chart',
+        group: 'Blocks',
+        label: 'Gráfico de Base de Dados',
+        keywords: 'grafico chart barras linha rosca donut progresso kpi base database',
+        icon: <Sigma size={15} style={{ color: 'var(--accent)' }} />,
+        command: () => {
+          const firstDb = useDatabaseStore.getState().databases[0];
+          const firstSelect = firstDb?.fields.find((f) => f.type === 'select');
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'databaseChart',
+                attrs: {
+                  databaseId: firstDb?.id || '',
+                  chartType: 'bar',
+                  groupByPropertyId: firstSelect?.id || 'none',
+                  metric: 'count',
+                  title: firstDb ? `${firstDb.name}` : '',
+                },
+              },
+              { type: 'paragraph' },
+            ])
+            .run();
+        },
       },
       {
         id: 'callout',

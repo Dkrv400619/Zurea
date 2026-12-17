@@ -245,6 +245,15 @@ export function mergeWorkspaceStates(
       ? (clientSettings.sidebarPrefs as Record<string, unknown>)
       : {};
 
+  const serverHomeConfig =
+    serverSettings.homeConfig && typeof serverSettings.homeConfig === 'object'
+      ? (serverSettings.homeConfig as Record<string, unknown>)
+      : {};
+  const clientHomeConfig =
+    clientSettings.homeConfig && typeof clientSettings.homeConfig === 'object'
+      ? (clientSettings.homeConfig as Record<string, unknown>)
+      : {};
+
   return {
     ...serverState,
     ...clientState,
@@ -256,6 +265,10 @@ export function mergeWorkspaceStates(
       sidebarPrefs: {
         ...serverSidebarPrefs,
         ...clientSidebarPrefs,
+      },
+      homeConfig: {
+        ...serverHomeConfig,
+        ...clientHomeConfig,
       },
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces, true),

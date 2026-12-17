@@ -1087,9 +1087,10 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
   },
 
   updateView: (id, patch) => {
+    const now = new Date().toISOString();
     commitWorkspaceMutation(() => {
       set((s) => ({
-        views: s.views.map((v) => (v.id === id ? { ...v, ...patch } : v)),
+        views: s.views.map((v) => (v.id === id ? { ...v, ...patch, updatedAt: now } : v)),
       }));
     });
   },

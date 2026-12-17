@@ -11,10 +11,21 @@ import {
   Clock,
   Package,
   FolderInput,
+  BarChart3,
+  Settings2,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
-import { formatRelativeDate } from '../utils/id';
+import { formatRelativeDate, uid } from '../utils/id';
+import { DatabaseChart } from './database/DatabaseChart';
+import {
+  DatabaseChartMetric,
+  DatabaseChartType,
+  HomeChartWidgetConfig,
+} from '../types/workspace';
 
 export const HomePage: React.FC = () => {
   const {
@@ -26,11 +37,50 @@ export const HomePage: React.FC = () => {
     importObsidianVault,
   } = useWorkspace();
   const { showAlert } = useDialog();
+  const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
+  const [editingChartId, setEditingChartId] = useState<string | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!state) return null;
+
+  const homeCharts: HomeChartWidgetConfig[] = state.settings?.homeConfig?.charts ?? [];
+
+  const saveHomeCharts = (nextCharts: HomeChartWidgetConfig[]) => {
+    updateSettings({
+      homeConfig: {
+        ...state.settings?.homeConfig,
+        showChartsWidget: true,
+        charts: nextCharts,
+      },
+    });
+  };
+
+  const handleAddHomeChart = () => {
+    const firstDb = state.databases[0];
+    if (!firstDb) return;
+    const firstSelect = firstDb.fields.find((f) => f.type === 'select');
+    const created: HomeChartWidgetConfig = {
+      id: uid('hchart'),
+      databaseId: firstDb.id,
+      chartType: 'bar',
+      groupByPropertyId: firstSelect?.id ?? 'none',
+      metric: 'count',
+      title: `${firstDb.name}`,
+    };
+    saveHomeCharts([...homeCharts, created]);
+    setEditingChartId(created.id);
+  };
+
+  const handleUpdateHomeChart = (id: string, patch: Partial<HomeChartWidgetConfig>) => {
+    saveHomeCharts(homeCharts.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const handleRemoveHomeChart = (id: string) => {
+    saveHomeCharts(homeCharts.filter((c) => c.id !== id));
+    if (editingChartId === id) setEditingChartId(null);
+  };
 
   const handleImportZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -315,6 +365,213 @@ export const HomePage: React.FC = () => {
             </div>
           </section>
         </div>
+
+        {/* Gráficos de Bases Widget (Configurable in settings.homeConfig) */}
+        {state.databases.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                <BarChart3 size={13} style={{ color: 'var(--accent)' }} />
+                Gráficos de Bases
+              </h2>
+              <button
+                type="button"
+                onClick={handleAddHomeChart}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+              >
+                <Plus size={13} />
+                Adicionar gráfico
+              </button>
+            </div>
+
+            {homeCharts.length === 0 ? (
+              <div
+                className="rounded-xl border border-dashed p-5 text-center text-[12.5px] text-[var(--text-muted)]"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+              >
+                Fixe mini gráficos ao vivo (Barras, Linha, Rosca ou Progresso) alimentados pelas suas Bases de Dados.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {homeCharts.map((chart) => {
+                  const isEditing = editingChartId === chart.id;
+                  const chartDb = state.databases.find((d) => d.id === chart.databaseId);
+                  const numericFields = (chartDb?.fields ?? []).filter(
+                    (f) => f.type === 'number' || f.type === 'rollup' || f.type === 'formula'
+                  );
+                  const checkFields = (chartDb?.fields ?? []).filter(
+                    (f) => f.type === 'checkbox' || f.type === 'select'
+                  );
+                  return (
+                    <div key={chart.id} className="group/hchart relative space-y-2">
+                      <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/hchart:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={() => setEditingChartId(isEditing ? null : chart.id)}
+                          title="Configurar gráfico"
+                          className="p-1.5 rounded-lg border text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                          style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--border-subtle)' }}
+                        >
+                          <Settings2 size={12.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveHomeChart(chart.id)}
+                          title="Remover da Home"
+                          className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--border-subtle)' }}
+                        >
+                          <Trash2 size={12.5} />
+                        </button>
+                      </div>
+
+                      <DatabaseChart config={chart} compact />
+
+                      {isEditing && (
+                        <div
+                          className="zurea-popover-enter p-3 rounded-xl border space-y-2.5 text-[12px]"
+                          style={{
+                            background: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-strong)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              Configurar gráfico
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setEditingChartId(null)}
+                              className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                            >
+                              <X size={13} />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <input
+                              type="text"
+                              value={chart.title || ''}
+                              onChange={(e) =>
+                                handleUpdateHomeChart(chart.id, { title: e.target.value })
+                              }
+                              placeholder="Título"
+                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            />
+                            <select
+                              value={chart.databaseId}
+                              onChange={(e) =>
+                                handleUpdateHomeChart(chart.id, {
+                                  databaseId: e.target.value,
+                                  groupByPropertyId: 'none',
+                                  valuePropertyId: undefined,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              {state.databases.map((d) => (
+                                <option key={d.id} value={d.id}>
+                                  {d.icon} {d.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={chart.chartType}
+                              onChange={(e) =>
+                                handleUpdateHomeChart(chart.id, {
+                                  chartType: e.target.value as DatabaseChartType,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <option value="bar">Barras</option>
+                              <option value="line">Linha</option>
+                              <option value="donut">Rosca (Donut)</option>
+                              <option value="progress">Progresso / KPI</option>
+                            </select>
+                            <select
+                              value={chart.groupByPropertyId}
+                              onChange={(e) =>
+                                handleUpdateHomeChart(chart.id, {
+                                  groupByPropertyId: e.target.value,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <option value="none">Sem agrupamento</option>
+                              {(chartDb?.fields ?? []).map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  Agrupar: {f.name}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              value={chart.metric}
+                              onChange={(e) =>
+                                handleUpdateHomeChart(chart.id, {
+                                  metric: e.target.value as DatabaseChartMetric,
+                                })
+                              }
+                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              <option value="count">Contagem</option>
+                              <option value="sum">Soma</option>
+                              <option value="avg">Média</option>
+                              <option value="percent_checked">% Concluídos</option>
+                            </select>
+                            {(chart.metric === 'sum' || chart.metric === 'avg') && (
+                              <select
+                                value={chart.valuePropertyId || ''}
+                                onChange={(e) =>
+                                  handleUpdateHomeChart(chart.id, {
+                                    valuePropertyId: e.target.value || undefined,
+                                  })
+                                }
+                                className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                                style={{ borderColor: 'var(--border-subtle)' }}
+                              >
+                                <option value="">Campo: Automático</option>
+                                {numericFields.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                            {chart.metric === 'percent_checked' && (
+                              <select
+                                value={chart.valuePropertyId || ''}
+                                onChange={(e) =>
+                                  handleUpdateHomeChart(chart.id, {
+                                    valuePropertyId: e.target.value || undefined,
+                                  })
+                                }
+                                className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                                style={{ borderColor: 'var(--border-subtle)' }}
+                              >
+                                <option value="">Conclusão: Automático</option>
+                                {checkFields.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Spaces Grid */}
         <section className="space-y-3">

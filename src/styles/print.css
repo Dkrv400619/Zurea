@@ -112,12 +112,14 @@
     margin: 0 !important;
   }
 
-  /* 5. Exact color rendering for Callouts, Highlights, Badges, Table Headers */
+  /* 5. Exact color rendering for Callouts, Highlights, Badges, Table Headers, Charts */
   .zurea-callout,
   .zurea-editor mark,
   .zurea-page-card,
   .zurea-page-card-static,
   .zurea-wiki-link,
+  .zurea-database-chart,
+  .zurea-database-chart svg,
   table th {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -184,10 +186,16 @@
     border: 1px solid #d1d5db !important;
   }
 
-  /* Hide interactive buttons inside callouts/toggles/cards during print */
+  /* Hide interactive buttons inside callouts/toggles/cards/charts during print */
   .zurea-callout button,
   .zurea-toggle-block > div > button,
-  .zurea-page-card button {
+  .zurea-page-card button,
+  .zurea-database-chart button {
     display: none !important;
+  }
+
+  .zurea-database-chart {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
