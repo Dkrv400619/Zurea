@@ -70,6 +70,7 @@ import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
+import { IconPickerPopover } from './NotionMediaPickers';
 import {
   DocumentItem,
   SidebarItemSort,
@@ -308,6 +309,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
   const [optionsPopoverOpen, setOptionsPopoverOpen] = useState(false);
   const [moveSubmenuOpen, setMoveSubmenuOpen] = useState(false);
+  const [iconPickerTarget, setIconPickerTarget] = useState<{
+    kind: 'space' | 'database' | 'document' | 'whiteboard';
+    id: string;
+    currentIcon?: string;
+  } | null>(null);
   const treeScrollRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const addMenuRef = useRef<HTMLDivElement | null>(null);
@@ -2150,9 +2156,24 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 )}
 
-                {visibleRootSpaces.map((space) =>
-                  renderSpaceNode(space, 0, isSpaceHidden(space))
-                )}
+                <div className="space-y-1.5">
+                  {visibleRootSpaces.map((space, idx) => (
+                    <div
+                      key={`root-wrap-${space.id}`}
+                      className={idx > 0 ? 'pt-1.5 border-t' : ''}
+                      style={
+                        idx > 0
+                          ? {
+                              borderColor:
+                                'color-mix(in srgb, var(--border-subtle) 65%, transparent)',
+                            }
+                          : undefined
+                      }
+                    >
+                      {renderSpaceNode(space, 0, isSpaceHidden(space))}
+                    </div>
+                  ))}
+                </div>
 
                 {/* Collapsible Hidden Spaces Drawer */}
                 {hiddenSpaces.length > 0 && !sidebarPrefs.showHiddenSpaces && (
@@ -2702,20 +2723,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <Pencil size={14} /> <span>Renomear Space</span>
                     </button>
                     <button
-                      onClick={async () => {
-                        const spId = sp.id;
-                        const curIcon = sp.icon;
-                        setContextMenu(null);
-                        const nextIcon = await showPrompt({
-                          title: 'Alterar ícone do Space',
-                          message: 'Informe um emoji para este espaço:',
-                          defaultValue: curIcon || '📁',
-                          placeholder: '📁',
-                          confirmLabel: 'Salvar',
+                      onClick={() => {
+                        setIconPickerTarget({
+                          kind: 'space',
+                          id: sp.id,
+                          currentIcon: sp.icon,
                         });
-                        if (nextIcon?.trim()) {
-                          updateSpace(spId, { icon: nextIcon.trim() });
-                        }
+                        setContextMenu(null);
                       }}
                       className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
@@ -3144,6 +3158,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           {toast}
         </div>
+      )}
+
+      {iconPickerTarget && (
+        <IconPickerPopover
+          currentIcon={iconPickerTarget.currentIcon}
+          onSelect={(em) => {
+            if (!em) return;
+            if (iconPickerTarget.kind === 'space') {
+              updateSpace(iconPickerTarget.id, { icon: em });
+            } else if (iconPickerTarget.kind === 'database') {
+              updateDatabase(iconPickerTarget.id, { icon: em });
+            } else if (iconPickerTarget.kind === 'document') {
+              updateDocument(iconPickerTarget.id, { icon: em });
+            } else if (iconPickerTarget.kind === 'whiteboard') {
+              updateWhiteboard(iconPickerTarget.id, { icon: em });
+            }
+          }}
+          onClose={() => setIconPickerTarget(null)}
+        />
       )}
     </aside>
   );

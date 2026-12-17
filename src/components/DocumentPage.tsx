@@ -47,7 +47,7 @@ import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
 import { getBacklinksForTitle, htmlToMarkdown, stripHtml } from '../utils/backlinks';
 import { sanitizeHtml } from '../core/security/sanitize';
-import { CoverPickerPopover } from './NotionMediaPickers';
+import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
 import {
   AppearanceFontFamily,
@@ -850,29 +850,11 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   </button>
                 )}
                 {emojiOpen && !focusMode && (
-                  <div
-                    data-zurea-popover="open"
-                    className="absolute top-12 left-0 z-20 p-2 rounded-xl border grid grid-cols-6 gap-1"
-                    style={{
-                      background: 'var(--toolbar-bg)',
-                      borderColor: 'var(--toolbar-border)',
-                      boxShadow: 'var(--shadow-float)',
-                    }}
-                  >
-                    {EMOJI_CHOICES.map((em) => (
-                      <button
-                        key={em}
-                        type="button"
-                        onClick={() => {
-                          updateDocument(doc.id, { icon: em });
-                          setEmojiOpen(false);
-                        }}
-                        className="w-8 h-8 flex items-center justify-center rounded-md hover:bg-[var(--bg-hover)] text-lg cursor-pointer"
-                      >
-                        {em}
-                      </button>
-                    ))}
-                  </div>
+                  <IconPickerPopover
+                    currentIcon={doc.icon}
+                    onSelect={(em) => updateDocument(doc.id, { icon: em || '📄' })}
+                    onClose={() => setEmojiOpen(false)}
+                  />
                 )}
                 <input
                   type="text"

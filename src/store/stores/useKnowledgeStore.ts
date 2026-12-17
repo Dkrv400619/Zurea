@@ -11,6 +11,7 @@ import {
   Whiteboard,
 } from '../../types/workspace';
 import { uid } from '../../utils/id';
+import { pickDefaultIcon } from '../../utils/iconLibrary';
 import { markdownToHtml } from '../../utils/backlinks';
 import { commitWorkspaceMutation } from './syncBridge';
 import { useNavigationStore } from './useNavigationStore';
@@ -184,12 +185,13 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
       inbox: [...data.inbox],
     }),
 
-  createSpace: (name, icon = '📁', color = '#C86D20', parentSpaceId = null) => {
+  createSpace: (name, icon, color = '#C86D20', parentSpaceId = null) => {
+    const cleanName = name.trim() || 'New Space';
     const space: Space = {
       id: uid('space'),
       parentSpaceId: parentSpaceId ?? null,
-      name: name.trim() || 'New Space',
-      icon,
+      name: cleanName,
+      icon: icon && icon !== '📁' ? icon : pickDefaultIcon('space', cleanName),
       color,
       createdAt: new Date().toISOString(),
     };
@@ -234,6 +236,7 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
     const now = new Date().toISOString();
     const created: UserTemplate = {
       ...tpl,
+      icon: tpl.icon || pickDefaultIcon('template', tpl.name),
       id: uid('utpl'),
       createdAt: now,
       updatedAt: now,
@@ -287,10 +290,11 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
   createDocument: (
     spaceId,
     title = 'New document',
-    icon = '📄',
+    icon,
     parentId = null,
     options
   ) => {
+    const resolvedIcon = icon && icon !== '📄' ? icon : pickDefaultIcon('document', title);
     const now = new Date().toISOString();
     const docId = uid('doc');
 
@@ -341,7 +345,7 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
       spaceId,
       parentId,
       title,
-      icon,
+      icon: resolvedIcon,
       content: '<p></p>',
       isPrivate: spaceId === null,
       createdAt: now,

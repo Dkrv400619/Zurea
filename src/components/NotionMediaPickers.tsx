@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { FieldType } from '../types/workspace';
 import { SPACE_COVER_PRESETS } from './spaceCovers';
+import { ALL_ICONS, ICON_CATEGORIES, pickRandomIcon } from '../utils/iconLibrary';
 
 export interface CoverPreset {
   id: string;
@@ -268,28 +269,58 @@ export const IconPickerPopover: React.FC<{
   onSelect: (icon: string | undefined) => void;
   onClose: () => void;
 }> = ({ currentIcon, onSelect, onClose }) => {
-  const [custom, setCustom] = useState(currentIcon ?? '');
+  const [search, setSearch] = useState('');
+  const [activeCat, setActiveCat] = useState<string>('all');
+
+  const query = search
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
+
+  const filteredIcons = query
+    ? ALL_ICONS.filter(
+        (item) =>
+          item.emoji.includes(search.trim()) || item.keywords.includes(query)
+      )
+    : activeCat === 'all'
+      ? ALL_ICONS
+      : ICON_CATEGORIES.find((c) => c.id === activeCat)?.icons ?? ALL_ICONS;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/15"
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-3 bg-black/25 backdrop-blur-[1px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="w-72 rounded-xl border p-3 space-y-2.5"
+        className="w-full max-w-sm rounded-2xl border p-3.5 space-y-2.5 max-h-[80dvh] flex flex-col"
         style={{
           background: 'var(--toolbar-bg)',
           borderColor: 'var(--toolbar-border)',
           boxShadow: 'var(--shadow-float)',
         }}
       >
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
-            Escolher ícone
+        <div className="flex items-center justify-between gap-2 shrink-0">
+          <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+            Escolher ícone ({ALL_ICONS.length}+)
           </span>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                onSelect(pickRandomIcon());
+                onClose();
+              }}
+              title="Escolher ícone aleatório"
+              className="text-[11px] px-2 py-0.5 rounded-md border text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              🎲 Aleatório
+            </button>
             {currentIcon && (
               <button
                 type="button"
@@ -307,7 +338,7 @@ export const IconPickerPopover: React.FC<{
               onClick={onClose}
               className="p-0.5 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
             >
-              <X size={13} />
+              <X size={14} />
             </button>
           </div>
         </div>
@@ -315,46 +346,92 @@ export const IconPickerPopover: React.FC<{
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (custom.trim()) {
-              onSelect(custom.trim());
+            if (search.trim()) {
+              const firstMatch = filteredIcons[0]?.emoji;
+              onSelect(firstMatch && !/\p{Emoji}/u.test(search.trim()) ? firstMatch : search.trim());
               onClose();
             }
           }}
-          className="flex items-center gap-1.5"
+          className="flex items-center gap-1.5 shrink-0"
         >
           <input
             type="text"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            placeholder="Digite um emoji..."
-            className="flex-1 px-2.5 py-1 text-[12.5px] rounded-md border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+            autoFocus
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar (ex: direito, finanças, treino) ou colar emoji..."
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-[12.5px] rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             style={{ borderColor: 'var(--border-subtle)' }}
           />
           <button
             type="submit"
-            className="px-2.5 py-1 rounded-md text-[12px] font-medium text-white cursor-pointer"
-            style={{ background: 'var(--accent)' }}
+            className="px-2.5 py-1.5 rounded-lg text-[12px] font-medium cursor-pointer shrink-0"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-foreground, #ffffff)',
+            }}
           >
-            OK
+            Usar
           </button>
         </form>
 
-        <div className="grid grid-cols-8 gap-1">
-          {EMOJI_PRESETS.map((em) => (
+        {/* Category Pills */}
+        {!query && (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 shrink-0">
             <button
-              key={em}
               type="button"
-              onClick={() => {
-                onSelect(em);
-                onClose();
-              }}
-              className={`h-8 rounded-md text-lg flex items-center justify-center hover:bg-[var(--bg-hover)] cursor-pointer ${
-                currentIcon === em ? 'bg-[var(--bg-active)]' : ''
+              onClick={() => setActiveCat('all')}
+              className={`px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                activeCat === 'all'
+                  ? 'bg-[var(--accent-soft)] text-[var(--text-active)] font-semibold'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {em}
+              Todos
             </button>
-          ))}
+            {ICON_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setActiveCat(cat.id)}
+                className={`px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                  activeCat === cat.id
+                    ? 'bg-[var(--accent-soft)] text-[var(--text-active)] font-semibold'
+                    : 'bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Scrollable Emoji Grid */}
+        <div className="flex-1 overflow-y-auto min-h-0 pr-0.5">
+          {filteredIcons.length === 0 ? (
+            <div className="py-6 text-center text-[12px] text-[var(--text-muted)]">
+              Nenhum ícone encontrado. Pressione Enter para usar "{search.trim()}".
+            </div>
+          ) : (
+            <div className="grid grid-cols-8 gap-1">
+              {filteredIcons.map((item, idx) => (
+                <button
+                  key={`${item.emoji}-${idx}`}
+                  type="button"
+                  title={item.keywords}
+                  onClick={() => {
+                    onSelect(item.emoji);
+                    onClose();
+                  }}
+                  className={`h-9 rounded-lg text-[19px] flex items-center justify-center hover:bg-[var(--bg-hover)] hover:scale-110 transition-transform cursor-pointer ${
+                    currentIcon === item.emoji ? 'bg-[var(--bg-active)] ring-1 ring-[var(--accent)]' : ''
+                  }`}
+                >
+                  {item.emoji}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

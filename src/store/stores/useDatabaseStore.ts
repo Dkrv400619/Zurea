@@ -13,6 +13,7 @@ import {
   ViewType,
 } from '../../types/workspace';
 import { uid } from '../../utils/id';
+import { pickDefaultIcon } from '../../utils/iconLibrary';
 import { parseCsv } from '../../utils/csv';
 import { commitWorkspaceMutation } from './syncBridge';
 import { useNavigationStore } from './useNavigationStore';
@@ -204,11 +205,13 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
 
   createDatabase: (spaceId, name, color = '#6366F1') => {
     const now = new Date().toISOString();
+    const cleanName = name.trim() || 'New Database';
+    const dbIcon = pickDefaultIcon('database', cleanName);
     const db: Database = {
       id: uid('db'),
       spaceId,
-      name: name.trim() || 'New Database',
-      icon: 'database',
+      name: cleanName,
+      icon: dbIcon,
       color,
       createdAt: now,
       fields: [
@@ -231,6 +234,7 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
       spaceId,
       databaseId: db.id,
       name: `All ${db.name}s`,
+      icon: pickDefaultIcon('view', db.name, 'table'),
       type: 'table',
       createdAt: now,
     };
@@ -744,11 +748,15 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
     }
     Object.assign(mergedValues, initialValues);
 
+    const entityName = name.trim() || defaultTpl?.name || 'Untitled';
+    const dbFallbackIcon =
+      dbForTpl?.icon && dbForTpl.icon !== 'database' ? dbForTpl.icon : undefined;
+
     const baseEntity: Entity = {
       id: uid('ent'),
       databaseId,
-      name: name.trim() || defaultTpl?.name || 'Untitled',
-      icon: options?.icon ?? defaultTpl?.icon,
+      name: entityName,
+      icon: options?.icon || defaultTpl?.icon || dbFallbackIcon || pickDefaultIcon('entity', entityName),
       values: mergedValues,
       content: options?.content ?? defaultTpl?.defaultContent ?? '<p></p>',
       createdAt: now,
@@ -1024,10 +1032,12 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
           values[fieldId] = raw;
         }
       }
+      const itemName = row[nameColIdx]?.trim() || 'Imported Item';
       return {
         id: uid('ent'),
         databaseId,
-        name: row[nameColIdx]?.trim() || 'Imported Item',
+        name: itemName,
+        icon: (db.icon && db.icon !== 'database' ? db.icon : null) || pickDefaultIcon('entity', itemName),
         values,
         content: '<p></p>',
         createdAt: now,
@@ -1058,11 +1068,13 @@ export const useDatabaseStore = create<DatabaseStoreState>((set, get) => ({
   },
 
   createView: (spaceId, databaseId, name, type, groupByFieldId) => {
+    const cleanName = name.trim() || 'New View';
     const view: DatabaseView = {
       id: uid('view'),
       spaceId,
       databaseId,
-      name: name.trim() || 'New View',
+      name: cleanName,
+      icon: pickDefaultIcon('view', cleanName, type),
       type,
       groupByFieldId,
       createdAt: new Date().toISOString(),
