@@ -14,6 +14,7 @@ import {
 } from '../../core/security/vaultCrypto';
 import { useKnowledgeStore } from './useKnowledgeStore';
 import { useWorkspaceSyncStore } from './useWorkspaceSyncStore';
+import { commitWorkspaceMutation } from './syncBridge';
 
 // Strictly RAM-only CryptoKey (never written to localStorage, IndexedDB, or server)
 let activeVaultKey: CryptoKey | null = null;
@@ -124,8 +125,8 @@ interface VaultStoreState {
   enableBiometricOnDevice: (userName?: string) => Promise<void>;
   disableBiometricOnDevice: () => void;
   updateVaultPolicy: (patch: Partial<Pick<VaultConfig, 'autoLockMinutes' | 'lockOnHidden'>>) => void;
-  toggleSpaceLocked: (spaceId: string, locked: boolean) => Promise<void>;
-  toggleDocumentLocked: (docId: string, locked: boolean) => Promise<void>;
+  toggleSpaceLocked: (spaceId: string, locked: boolean) => Promise<boolean>;
+  toggleDocumentLocked: (docId: string, locked: boolean) => Promise<boolean>;
 }
 
 async function unsealAllInMemory(key: CryptoKey): Promise<void> {
@@ -397,25 +398,43 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       throw new Error('Ative o Cofre em Configurações → Segurança & Backups antes de proteger um espaço.');
     }
     if (!activeVaultKey) {
-      get().openUnlockModal('Desbloqueie o cofre para alterar a proteção deste espaço.', () => {
-        void get().toggleSpaceLocked(spaceId, locked);
-      });
-      return;
+      get().openUnlockModal(
+        locked
+          ? 'Digite seu PIN para proteger este espaço no Cofre.'
+          : 'Desbloqueie o cofre para remover a proteção deste espaço.',
+        () => {
+          void get().toggleSpaceLocked(spaceId, locked);
+        }
+      );
+      return false;
     }
 
+    const key = activeVaultKey;
     const now = new Date().toISOString();
     const { spaces, documents } = useKnowledgeStore.getState();
+
+    // Collect spaceId and all nested descendant space IDs
+    const affectedSpaceIds = new Set<string>([spaceId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const s of spaces) {
+        if (s.parentSpaceId && affectedSpaceIds.has(s.parentSpaceId) && !affectedSpaceIds.has(s.id)) {
+          affectedSpaceIds.add(s.id);
+          added = true;
+        }
+      }
+    }
+
     const nextSpaces = spaces.map((s) => (s.id === spaceId ? { ...s, isLocked: locked } : s));
 
     const nextDocs: DocumentItem[] = [];
     for (const d of documents) {
-      if (d.spaceId === spaceId) {
+      if (d.spaceId && affectedSpaceIds.has(d.spaceId)) {
         if (locked) {
-          const sealed = await sealDocument(d, activeVaultKey);
+          const sealed = await sealDocument(d, key);
           nextDocs.push({
-            ...d,
-            isLocked: true,
-            encryptedPayload: sealed.encryptedPayload,
+            ...sealed,
             updatedAt: now,
           });
         } else {
@@ -431,8 +450,16 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       }
     }
 
-    useKnowledgeStore.getState().updateSpace(spaceId, { isLocked: locked });
-    useKnowledgeStore.setState({ spaces: nextSpaces, documents: nextDocs });
+    commitWorkspaceMutation(() => {
+      useKnowledgeStore.setState({ spaces: nextSpaces, documents: nextDocs });
+    });
+
+    // Immediately seal & lock the vault when protecting a space so it locks on the very first click
+    // and never leaves other previously-locked spaces unlocked!
+    if (locked) {
+      await get().lockVault();
+    }
+    return true;
   },
 
   toggleDocumentLocked: async (docId, locked) => {
@@ -441,35 +468,43 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       throw new Error('Ative o Cofre em Configurações → Segurança & Backups antes de proteger uma nota.');
     }
     if (!activeVaultKey) {
-      get().openUnlockModal('Desbloqueie o cofre para alterar a proteção desta nota.', () => {
-        void get().toggleDocumentLocked(docId, locked);
-      });
-      return;
+      get().openUnlockModal(
+        locked
+          ? 'Digite seu PIN para proteger esta nota no Cofre.'
+          : 'Desbloqueie o cofre para remover a proteção desta nota.',
+        () => {
+          void get().toggleDocumentLocked(docId, locked);
+        }
+      );
+      return false;
     }
 
+    const key = activeVaultKey;
     const now = new Date().toISOString();
     const doc = useKnowledgeStore.getState().documents.find((d) => d.id === docId);
-    if (!doc) return;
+    if (!doc) return false;
 
     if (locked) {
-      const sealed = await sealDocument(doc, activeVaultKey);
-      useKnowledgeStore.setState((s) => ({
-        documents: s.documents.map((d) =>
-          d.id === docId
-            ? { ...d, isLocked: true, encryptedPayload: sealed.encryptedPayload, updatedAt: now }
-            : d
-        ),
-      }));
-      useKnowledgeStore.getState().updateDocument(docId, {});
+      const sealed = await sealDocument(doc, key);
+      commitWorkspaceMutation(() => {
+        useKnowledgeStore.setState((s) => ({
+          documents: s.documents.map((d) =>
+            d.id === docId ? { ...sealed, updatedAt: now } : d
+          ),
+        }));
+      });
+      await get().lockVault();
     } else {
-      useKnowledgeStore.setState((s) => ({
-        documents: s.documents.map((d) =>
-          d.id === docId
-            ? { ...d, isLocked: false, encryptedPayload: undefined, updatedAt: now }
-            : d
-        ),
-      }));
-      useKnowledgeStore.getState().updateDocument(docId, {});
+      commitWorkspaceMutation(() => {
+        useKnowledgeStore.setState((s) => ({
+          documents: s.documents.map((d) =>
+            d.id === docId
+              ? { ...d, isLocked: false, encryptedPayload: undefined, updatedAt: now }
+              : d
+          ),
+        }));
+      });
     }
+    return true;
   },
 }));
