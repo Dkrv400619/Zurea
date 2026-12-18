@@ -44,9 +44,14 @@ export const config = {
   refreshTokenDays: Number(process.env.JWT_REFRESH_DAYS || 14),
   dataDir,
   dbPath: process.env.DB_PATH || path.join(dataDir, 'zurea.db'),
+  backupsDir: path.join(dataDir, 'backups'),
   attachmentsDir:
     process.env.ATTACHMENTS_DIR || path.join(dataDir, 'attachments'),
   maxAttachmentBytes: Number(process.env.MAX_ATTACHMENT_BYTES || 25 * 1024 * 1024),
+  adminEmails: (process.env.ADMIN_EMAIL || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
   enforceHttps: process.env.ENFORCE_HTTPS === 'true',
   maxFailedLoginAttempts: Number(process.env.MAX_FAILED_LOGINS || 5),
   lockoutMinutes: Number(process.env.LOCKOUT_MINUTES || 15),

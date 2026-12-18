@@ -32,7 +32,7 @@ import {
 import { useNavigationStore } from './stores/useNavigationStore';
 import { useKnowledgeStore } from './stores/useKnowledgeStore';
 import { useDatabaseStore } from './stores/useDatabaseStore';
-import { applyAppearanceToDom, resolveAppearance } from '../utils/appearance';
+import { applyAppearanceToDom, resolveAppearance, resolveEditorSettings } from '../utils/appearance';
 import { isRouteValid } from '../utils/navMeta';
 import {
   clearWorkspaceSyncTimers,
@@ -343,18 +343,34 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
   }, [user, accessToken, refreshSession, initialized]);
 
-  // 4. Theme, Accent, Density & Font CSS variables (semantic data-theme / data-accent / data-density)
+  // 4. Theme, Accent, Density, Surface Style & Editor CSS variables (plus system theme listener)
   useEffect(() => {
     if (!initialized) return;
-    const appearance = resolveAppearance(theme, settings);
-    applyAppearanceToDom(appearance, {
-      borderRadius: settings?.borderRadius,
-      reduceMotion: settings?.reduceMotion,
-    });
+    const apply = () => {
+      const appearance = resolveAppearance(theme, settings);
+      const editor = resolveEditorSettings(settings);
+      applyAppearanceToDom(appearance, {
+        borderRadius: settings?.borderRadius,
+        reduceMotion: settings?.reduceMotion,
+        editor,
+      });
+    };
+    apply();
+
+    if (
+      settings?.appearance?.followSystemTheme &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function'
+    ) {
+      const mql = window.matchMedia('(prefers-color-scheme: dark)');
+      mql.addEventListener?.('change', apply);
+      return () => mql.removeEventListener?.('change', apply);
+    }
   }, [
     initialized,
     theme,
     settings?.appearance,
+    settings?.editor,
     settings?.visualTheme,
     settings?.uiDensity,
     settings?.borderRadius,

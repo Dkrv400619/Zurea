@@ -1,9 +1,13 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
+  ArrowLeft,
+  Menu,
   Star,
   Trash2,
   Maximize2,
   Lock,
+  Unlock,
+  Shield,
   FileText,
   Database as DbIcon,
   Kanban,
@@ -47,6 +51,7 @@ import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { sanitizeMobileNavConfig } from '../core/navigation/mobileNavConfig';
 import { RichTextEditor } from './RichTextEditor';
 import { MermaidPanel } from './MermaidPanel';
 import { formatRelativeDate } from '../utils/id';
@@ -74,10 +79,15 @@ import {
 import {
   EDITORIAL_COVERS,
   getEditorFontMetrics,
+  getEditorLineHeightValue,
+  getEditorParagraphSpacingValue,
   getFontFamilyStack,
   getPageWidthMax,
   resolveAppearance,
+  resolveEditorSettings,
 } from '../utils/appearance';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 
 const EMOJI_CHOICES = ['🚀', '📄', '📝', '📖', '💡', '🎯', '📌', '⚡', '🧠', '📋', '🔥', '✅'];
 
@@ -86,6 +96,9 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   isSecondary,
 }) => {
   const setRoute = useNavigationStore((s) => s.setRoute);
+  const goBack = useNavigationStore((s) => s.goBack);
+  const tabs = useNavigationStore((s) => s.tabs);
+  const activeTabId = useNavigationStore((s) => s.activeTabId);
   const openInSplit = useNavigationStore((s) => s.openInSplit);
   const focusMode = useNavigationStore((s) => s.focusMode);
   const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
@@ -111,12 +124,23 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
+  const showMenuInMobileHeader = !sanitizeMobileNavConfig(settings?.mobileNav).items.includes('spaces');
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
+  const toggleDocumentLocked = useVaultStore((s) => s.toggleDocumentLocked);
+  const vaultEnabled = Boolean(settings?.vaultConfig?.enabled);
 
+  const { isMobile, isKeyboardOpen } = useVirtualKeyboard();
   const [showToc, setShowToc] = useState(false);
+  const [mobileTocSheetOpen, setMobileTocSheetOpen] = useState(false);
+  const [mobileBacklinksSheetOpen, setMobileBacklinksSheetOpen] = useState(false);
+  const [mobileActionsSheetOpen, setMobileActionsSheetOpen] = useState(false);
+  const [mobileHeaderHidden, setMobileHeaderHidden] = useState(false);
+  const [scrolledPastTitle, setScrolledPastTitle] = useState(false);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollTopRef = useRef(0);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
@@ -168,6 +192,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   }, [exportMenuOpen, pagePrefsOpen, moreMenuOpen]);
 
   const globalAppearance = useMemo(() => resolveAppearance(theme, settings), [theme, settings]);
+  const editorSettings = useMemo(() => resolveEditorSettings(settings), [settings]);
+
+  // Reset mobile header visibility when switching documents
+  useEffect(() => {
+    setMobileHeaderHidden(false);
+    setScrolledPastTitle(false);
+    lastScrollTopRef.current = 0;
+  }, [doc?.id]);
 
   // Keep document.title synced with current note title so Ctrl+P / Save as PDF uses the note's title as filename
   useEffect(() => {
@@ -279,7 +311,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     : null;
   const childDocs = documents.filter((d) => d.parentId === doc.id && !d.deletedAt);
   const backlinks = getBacklinksForTitle(doc.title, doc.id, {
-    documents,
+    documents: documents.filter((d) => !isItemLockedAndSealed(d, spaces, isVaultUnlocked)),
     entities,
   } as WorkspaceState);
 
@@ -396,12 +428,57 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const effectiveFontSize: 'sm' | 'md' | 'lg' =
     doc.displayPrefs?.fontSize ?? globalAppearance.fontSize;
   const effectivePageWidth: PageWidthMode =
-    doc.displayPrefs?.pageWidth ?? globalAppearance.pageWidth;
+    doc.displayPrefs?.pageWidth ?? editorSettings.desktopWidth ?? globalAppearance.pageWidth;
   const hasPageOverride = Boolean(
     doc.displayPrefs?.fontFamily || doc.displayPrefs?.fontSize || doc.displayPrefs?.pageWidth
   );
-  const editorFontMetrics = getEditorFontMetrics(effectiveFontSize);
+  const editorFontMetrics = doc.displayPrefs?.fontSize
+    ? getEditorFontMetrics(effectiveFontSize)
+    : {
+        fontSize: `${editorSettings.fontSizePx}px`,
+        lineHeight: getEditorLineHeightValue(editorSettings.lineHeight),
+      };
+  const editorParagraphSpacing = getEditorParagraphSpacingValue(editorSettings.paragraphSpacing);
   const editorFontStack = getFontFamilyStack(effectiveFontFamily);
+
+  const activeNavTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const canGoBack = (activeNavTab?.historyIndex ?? 0) > 0;
+
+  const handleMobileBack = () => {
+    if (canGoBack) {
+      goBack();
+    } else if (space) {
+      setRoute({ page: 'space', id: space.id, parentDocId: doc.parentId ?? null });
+    } else {
+      window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'));
+    }
+  };
+
+  const handleCanvasScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const st = e.currentTarget.scrollTop;
+    setScrolledPastTitle(st > 56);
+    if (isMobile && editorSettings.autoHideHeaderOnScroll && !focusMode) {
+      const delta = st - lastScrollTopRef.current;
+      if (st > 72 && delta > 8) {
+        setMobileHeaderHidden(true);
+      } else if (delta < -6 || st < 32) {
+        setMobileHeaderHidden(false);
+      }
+    } else if (mobileHeaderHidden) {
+      setMobileHeaderHidden(false);
+    }
+    lastScrollTopRef.current = st;
+  };
+
+  const scrollToHeadingIndex = (idx: number) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const nodes = container.querySelectorAll('.zurea-editor h1, .zurea-editor h2, .zurea-editor h3');
+    const target = nodes[idx] as HTMLElement | undefined;
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   // Resolve editorial cover (supports new doc.cover and legacy doc.coverUrl)
   const activeCover: DocumentCover | null = doc.cover
@@ -425,11 +502,76 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   });
 
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative zurea-print-root">
-      {/* Top Bar (hidden in Zen Focus Mode) */}
+    <div
+      className={`h-full flex flex-col bg-[var(--bg-canvas)] relative zurea-print-root ${
+        focusMode ? 'zurea-focus-mode' : ''
+      }`}
+    >
+      {/* Mobile Minimalist Auto-Hide Header (max 3 elements: Back, Title on scroll, More ...) */}
+      {!focusMode && !isSecondary && (
+        <header
+          className={`zurea-no-print md:hidden shrink-0 border-b flex items-center justify-between gap-2 px-2 transition-all duration-200 overflow-hidden ${
+            mobileHeaderHidden
+              ? 'max-h-0 opacity-0 border-transparent pointer-events-none pt-0'
+              : 'min-h-12 max-h-24 opacity-100 pt-[env(safe-area-inset-top)]'
+          }`}
+          style={{
+            background: 'color-mix(in srgb, var(--bg-canvas) 94%, transparent)',
+            borderColor: mobileHeaderHidden ? 'transparent' : 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center shrink-0">
+            {showMenuInMobileHeader && (
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'))}
+                aria-label="Abrir menu de espaços"
+                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              >
+                <Menu size={20} />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleMobileBack}
+              aria-label="Voltar"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={20} />
+            </button>
+          </div>
+
+          <div className="flex-1 min-w-0 text-center px-1">
+            <div
+              className={`truncate text-[13.5px] font-semibold text-[var(--text-primary)] transition-opacity duration-200 ${
+                scrolledPastTitle ? 'opacity-100' : 'opacity-65 font-medium text-[12px] text-[var(--text-muted)]'
+              }`}
+            >
+              {scrolledPastTitle
+                ? doc.title || 'Sem título'
+                : space
+                  ? space.name
+                  : doc.isPrivate
+                    ? 'Privado'
+                    : ''}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileActionsSheetOpen(true)}
+            aria-label="Mais ações da nota"
+            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+          >
+            <MoreHorizontal size={20} />
+          </button>
+        </header>
+      )}
+
+      {/* Desktop Top Bar (hidden in Zen Focus Mode and on Mobile) */}
       {!focusMode && (
       <header
-        className="h-10 px-3 sm:px-4 flex items-center justify-between border-b shrink-0 text-[12.5px]"
+        className="hidden md:flex h-10 px-3 sm:px-4 items-center justify-between border-b shrink-0 text-[12.5px]"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         {/* Left: Calm status strip (primary view already shows full breadcrumbs in NavigationChrome) */}
@@ -999,7 +1141,11 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
       {/* Main Editor Canvas + optional TOC sidebar */}
       <div className="flex-1 flex min-h-0 overflow-hidden zurea-print-scroll">
-        <div className="flex-1 overflow-y-auto overflow-x-hidden zurea-print-scroll">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleCanvasScroll}
+          className="flex-1 overflow-y-auto overflow-x-hidden zurea-print-scroll"
+        >
           {/* Editorial Cover Banner */}
           {activeCover && (
             <div className="relative w-full h-36 sm:h-48 group overflow-hidden shrink-0 zurea-print-cover">
@@ -1175,8 +1321,8 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           )}
 
           <div
-            className={`px-4 sm:px-10 transition-all zurea-print-container ${
-              focusMode ? 'py-14 sm:py-20 pb-24' : 'py-5 sm:py-9'
+            className={`zurea-doc-canvas-pad px-4 sm:px-10 transition-all zurea-print-container ${
+              focusMode ? 'py-14 sm:py-20 pb-24' : 'py-5 sm:py-9 pb-20 md:pb-12'
             }`}
           >
             <div
@@ -1186,6 +1332,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 ['--editor-font-family' as string]: editorFontStack,
                 ['--editor-font-size' as string]: editorFontMetrics.fontSize,
                 ['--editor-line-height' as string]: editorFontMetrics.lineHeight,
+                ['--editor-paragraph-spacing' as string]: editorParagraphSpacing,
               }}
             >
               {/* Discreet Hover Actions above Title */}
@@ -1590,23 +1737,462 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
         </div>
       )}
 
-      {/* Minimalist Zen Focus Mode Footer */}
-      {focusMode && (
+      {/* Minimalist Word Count & Reading Time Footer (Focus Mode or Editor Setting) */}
+      {(focusMode || editorSettings.showWordCountFooter) && !isKeyboardOpen && (
         <div
-          className="fixed bottom-3 inset-x-0 flex justify-center pointer-events-none z-30"
+          className="zurea-no-print fixed bottom-16 md:bottom-3 inset-x-0 flex justify-center pointer-events-none z-20"
           aria-live="polite"
         >
           <div
-            className="px-3.5 py-1 rounded-full text-[11.5px] tracking-wide backdrop-blur-sm select-none"
+            className="px-3 py-0.5 rounded-full text-[11px] tracking-wide backdrop-blur-sm select-none border"
             style={{
-              background: 'color-mix(in srgb, var(--bg-canvas) 75%, transparent)',
+              background: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)',
+              borderColor: 'var(--border-subtle)',
               color: 'var(--text-muted)',
             }}
           >
-            {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'} · {readingMinutes} min
+            {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'} · {readingMinutes} min de leitura
           </div>
         </div>
       )}
+
+      {/* Mobile Note Actions Bottom Sheet (Organized in clear sections) */}
+      <MobileBottomSheet
+        open={mobileActionsSheetOpen}
+        onClose={() => setMobileActionsSheetOpen(false)}
+        title={doc.title || 'Sem título'}
+        subtitle={`Editado ${formatRelativeDate(doc.updatedAt)} · ${wordCount} palavras`}
+      >
+        <div className="space-y-4 text-[13.5px]">
+          {/* Section 1: Visualização */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Visualização
+            </div>
+            <div
+              className="rounded-2xl overflow-hidden divide-y"
+              style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  toggleFavorite({ kind: 'document', id: doc.id });
+                  setMobileActionsSheetOpen(false);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
+                  <Star size={17} className={fav ? 'text-amber-500 fill-amber-500' : 'text-[var(--text-secondary)]'} />
+                  <span>{fav ? 'Remover dos favoritos' : 'Favoritar nota'}</span>
+                </span>
+              </button>
+
+              <div className="px-3.5 py-3 space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex items-center justify-between">
+                  <span className="text-[12.5px] font-medium text-[var(--text-secondary)]">Tipografia da nota</span>
+                  {hasPageOverride && (
+                    <button
+                      type="button"
+                      onClick={() => updateDocument(doc.id, { displayPrefs: undefined })}
+                      className="text-[11.5px] font-medium cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Herdar global
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl" style={{ background: 'var(--surface-2)' }}>
+                  {(
+                    [
+                      { id: 'sans', label: 'Sans' },
+                      { id: 'serif', label: 'Serif' },
+                      { id: 'mono', label: 'Mono' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = effectiveFontFamily === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          updateDocument(doc.id, {
+                            displayPrefs: { ...doc.displayPrefs, fontFamily: opt.id },
+                          })
+                        }
+                        className={`min-h-[38px] rounded-lg text-[12.5px] cursor-pointer ${
+                          active ? 'font-semibold text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-secondary)]'
+                        }`}
+                        style={{
+                          fontFamily: getFontFamilyStack(opt.id),
+                          background: active ? 'var(--bg-elevated)' : 'transparent',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  setEditorialCoverOpen(true);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <ImageIcon size={17} className="text-[var(--text-secondary)]" />
+                <span>{activeCover ? 'Alterar capa' : 'Adicionar capa'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  toggleFocusMode();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Maximize2 size={17} className="text-[var(--text-secondary)]" />
+                <span>Modo Foco (Leitura limpa)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Section 2: Histórico e Links */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Histórico e Links
+            </div>
+            <div
+              className="rounded-2xl overflow-hidden divide-y"
+              style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  setHistoryOpen(true);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3">
+                  <History size={17} className="text-[var(--text-secondary)]" />
+                  <span>Histórico Diário & Versões</span>
+                </span>
+                {(doc.versions?.length ?? 0) > 0 && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--text-muted)]">
+                    {doc.versions!.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  setMobileTocSheetOpen(true);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3">
+                  <ListTree size={17} className="text-[var(--text-secondary)]" />
+                  <span>Sumário (Outline)</span>
+                </span>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--text-muted)]">
+                  {headings.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  setMobileBacklinksSheetOpen(true);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Link2 size={17} className="text-[var(--text-secondary)]" />
+                  <span>Backlinks</span>
+                </span>
+                <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--surface-2)] text-[var(--text-muted)]">
+                  {backlinks.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  createDocument(doc.spaceId, 'Sub-documento', '📄', doc.id);
+                  setMobileActionsSheetOpen(false);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <FilePlus2 size={17} className="text-[var(--text-secondary)]" />
+                <span>Criar sub-documento</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  duplicateDocument(doc.id);
+                  setMobileActionsSheetOpen(false);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Copy size={17} className="text-[var(--text-secondary)]" />
+                <span>Duplicar nota</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const currentlyVisible = mermaidOpen ?? Boolean(doc.mermaidCode?.trim());
+                  if (!currentlyVisible && !doc.mermaidCode?.trim()) {
+                    updateDocument(doc.id, {
+                      mermaidCode: `flowchart LR\n  A[Espaço] --> B[Banco de Dados]\n  B --> C[Tabela / Kanban / Calendário]`,
+                    });
+                  }
+                  setMermaidOpen(!currentlyVisible);
+                  setMobileActionsSheetOpen(false);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3">
+                  <Workflow size={17} className="text-[var(--text-secondary)]" />
+                  <span>Diagrama Mermaid</span>
+                </span>
+                {(mermaidOpen ?? Boolean(doc.mermaidCode?.trim())) && (
+                  <Check size={15} style={{ color: 'var(--accent)' }} />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Section 3: Segurança / Cofre */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Segurança / Cofre
+            </div>
+            <div
+              className="rounded-2xl overflow-hidden"
+              style={{ background: 'var(--surface-1)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  if (!vaultEnabled) {
+                    setRoute({ page: 'settings' });
+                    return;
+                  }
+                  void toggleDocumentLocked(doc.id, !doc.isLocked);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <span className="inline-flex items-center gap-3">
+                  {doc.isLocked ? (
+                    <Unlock size={17} className="text-emerald-500" />
+                  ) : (
+                    <Shield size={17} style={{ color: 'var(--accent)' }} />
+                  )}
+                  <span>
+                    {!vaultEnabled
+                      ? 'Configurar Cofre criptografado'
+                      : doc.isLocked
+                        ? 'Remover proteção do Cofre'
+                        : 'Proteger nota no Cofre'}
+                  </span>
+                </span>
+                {doc.isLocked && (
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-medium">
+                    Protegida
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Section 4: Exportar */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Exportar
+            </div>
+            <div
+              className="rounded-2xl overflow-hidden divide-y"
+              style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  handlePrintPdf();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Printer size={17} className="text-[var(--text-secondary)]" />
+                <span>Exportar PDF Diagramado (A4)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  handleExportMd();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Download size={17} className="text-[var(--text-secondary)]" />
+                <span>Baixar Markdown (.md)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  void handleCopyMarkdown();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <FileCode2 size={17} className="text-[var(--text-secondary)]" />
+                <span>Copiar como Markdown</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  void handleCopyRichHtml();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <ClipboardCopy size={17} className="text-[var(--text-secondary)]" />
+                <span>Copiar como HTML Rico</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  mdInputRef.current?.click();
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Upload size={17} className="text-[var(--text-secondary)]" />
+                <span>Importar Markdown (.md)</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Section 5: Perigo */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-red-500/80">
+              Perigo
+            </div>
+            <div
+              className="rounded-2xl overflow-hidden"
+              style={{ background: 'var(--surface-1)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  deleteDocument(doc.id);
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-red-500 active:bg-red-500/10 cursor-pointer"
+              >
+                <Trash2 size={17} />
+                <span className="font-medium">Mover para Lixeira</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </MobileBottomSheet>
+
+      {/* Mobile Outline / Sumário Bottom Sheet */}
+      <MobileBottomSheet
+        open={mobileTocSheetOpen}
+        onClose={() => setMobileTocSheetOpen(false)}
+        title="Sumário"
+        subtitle={headings.length > 0 ? `${headings.length} seção(ões) nesta nota` : 'Nenhum título encontrado'}
+      >
+        {headings.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+            Adicione títulos (H1, H2 ou H3) na nota para navegar rapidamente pelo sumário.
+          </p>
+        ) : (
+          <div className="space-y-1">
+            {headings.map((h, idx) => (
+              <button
+                key={h.id}
+                type="button"
+                onClick={() => {
+                  setMobileTocSheetOpen(false);
+                  window.setTimeout(() => scrollToHeadingIndex(idx), 120);
+                }}
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left text-[13.5px] text-[var(--text-primary)] active:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer"
+                style={{ paddingLeft: `${12 + (h.level - 1) * 16}px` }}
+              >
+                <span className="text-[10.5px] font-mono text-[var(--text-muted)] shrink-0">
+                  H{h.level}
+                </span>
+                <span className="truncate">{h.text}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </MobileBottomSheet>
+
+      {/* Mobile Backlinks Bottom Sheet */}
+      <MobileBottomSheet
+        open={mobileBacklinksSheetOpen}
+        onClose={() => setMobileBacklinksSheetOpen(false)}
+        title="Backlinks"
+        subtitle={`${backlinks.length} ${backlinks.length === 1 ? 'referência' : 'referências'}`}
+      >
+        {backlinks.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+            Nenhuma página cita <code>[[{doc.title}]]</code> ainda.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {backlinks.map((ref) => (
+              <button
+                key={`${ref.sourceKind}-${ref.sourceId}`}
+                type="button"
+                onClick={() => {
+                  setMobileBacklinksSheetOpen(false);
+                  setRoute(ref.route);
+                }}
+                className="w-full p-3.5 rounded-2xl text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ background: 'var(--surface-1)' }}
+              >
+                <div className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-primary)]">
+                  <span>{ref.sourceIcon}</span>
+                  <span className="truncate">{ref.sourceTitle}</span>
+                </div>
+                {ref.snippet && (
+                  <p className="text-[12px] text-[var(--text-muted)] mt-1 line-clamp-2">
+                    {ref.snippet}
+                  </p>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
+      </MobileBottomSheet>
 
       {coverPickerOpen && (
         <CoverPickerPopover

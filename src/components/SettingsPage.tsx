@@ -27,6 +27,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  ServerCog,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
@@ -57,6 +58,8 @@ import { ZureaLogo } from './ZureaLogo';
 import { MarkdownPortabilityCard } from './MarkdownPortabilityCard';
 import { VaultSettingsCard } from './VaultSettingsCard';
 import { StorageSettingsPanel } from './StorageSettingsPanel';
+import { MobileNavSettingsCard } from './MobileNavSettingsCard';
+import { AdminPanelPage } from './admin/AdminPanelPage';
 import { toAppFailure } from '../core/errors/AppFailure';
 import {
   DEFAULT_CUSTOM_HEADINGS,
@@ -68,10 +71,18 @@ import {
 import { uid } from '../utils/id';
 import {
   ACCENT_PRESETS as APPEARANCE_ACCENT_PRESETS,
+  DEFAULT_APPEARANCE_SETTINGS,
+  DEFAULT_EDITOR_SETTINGS,
+  EDITOR_FONT_SIZE_MAX,
+  EDITOR_FONT_SIZE_MIN,
   getAccentDisplayHex,
+  getEditorLineHeightValue,
+  getEditorParagraphSpacingValue,
   getFontFamilyStack,
   isDarkSurfaceTheme,
   resolveAppearance,
+  resolveEditorSettings,
+  resolveEffectiveSurfaceTheme,
   SURFACE_THEMES,
 } from '../utils/appearance';
 
@@ -81,6 +92,7 @@ type SettingsTab =
   | 'preferences'
   | 'notifications'
   | 'storage'
+  | 'admin'
   | 'lab'
   | 'general'
   | 'users'
@@ -254,7 +266,7 @@ export const SettingsPage: React.FC = () => {
     restoreServerBackup,
     deleteServerBackup,
   } = useWorkspace();
-  const { user, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
+  const { user, isServerAdmin, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const removeTutorialWorkspace = useWorkspaceSyncStore((s) => s.removeTutorialWorkspace);
   const { showAlert, showConfirm } = useDialog();
@@ -267,6 +279,22 @@ export const SettingsPage: React.FC = () => {
   }, []);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+
+  useEffect(() => {
+    const onOpenTab = (e: Event) => {
+      const tab = (e as CustomEvent<SettingsTab>).detail;
+      if (tab === 'admin' && !isServerAdmin) return;
+      if (tab) setActiveTab(tab);
+    };
+    window.addEventListener('zurea:open-settings-tab', onOpenTab);
+    return () => window.removeEventListener('zurea:open-settings-tab', onOpenTab);
+  }, [isServerAdmin]);
+
+  useEffect(() => {
+    if (activeTab === 'admin' && !isServerAdmin) {
+      setActiveTab('appearance');
+    }
+  }, [activeTab, isServerAdmin]);
   const [settingsSearch, setSettingsSearch] = useState('');
   const [notifSourceFilter, setNotifSourceFilter] = useState<'inbox' | 'email' | 'desktop' | 'slack'>('inbox');
   const [serverBackups, setServerBackups] = useState<ServerBackupItem[]>([]);
@@ -363,7 +391,7 @@ export const SettingsPage: React.FC = () => {
         {
           id: 'preferences',
           label: 'Navegação & Regional',
-          keywords: 'idioma portugues ingles data hora semana inicio painel navegacao',
+          keywords: 'idioma portugues ingles data hora semana inicio painel navegacao barra inferior celular mobile atalhos',
           icon: <SlidersHorizontal size={15} />,
         },
         {
@@ -401,6 +429,16 @@ export const SettingsPage: React.FC = () => {
           keywords: 'criptografia backup restaurar servidor senha',
           icon: <Shield size={15} />,
         },
+        ...(isServerAdmin
+          ? [
+              {
+                id: 'admin' as SettingsTab,
+                label: 'Painel Admin',
+                keywords: 'admin master servidor saude usuarios backup sqlite wal auditoria politicas',
+                icon: <ServerCog size={15} />,
+              },
+            ]
+          : []),
         {
           id: 'public-sharing',
           label: 'Compartilhamento',
@@ -643,8 +681,13 @@ export const SettingsPage: React.FC = () => {
           {/* ==================== 0. APPEARANCE & PLATFORM THEME ==================== */}
           {activeTab === 'appearance' && (() => {
             const ap = resolveAppearance(state.theme, settings);
-            const isDark = isDarkSurfaceTheme(ap.theme);
+            const ed = resolveEditorSettings(settings);
+            const effectiveTheme = resolveEffectiveSurfaceTheme(ap);
+            const isDark = isDarkSurfaceTheme(effectiveTheme);
             const accentHex = getAccentDisplayHex(ap.accentColor, isDark);
+            const previewFontStack = getFontFamilyStack(ap.fontFamily);
+            const previewLineHeight = getEditorLineHeightValue(ed.lineHeight);
+            const previewParaSpacing = getEditorParagraphSpacingValue(ed.paragraphSpacing);
 
             const updateAppearance = (patch: Partial<typeof ap>) => {
               const next = { ...ap, ...patch };
@@ -658,9 +701,24 @@ export const SettingsPage: React.FC = () => {
               });
             };
 
+            const handleResetAppearanceAndEditor = () => {
+              setTheme(DEFAULT_APPEARANCE_SETTINGS.theme);
+              updateSettings({
+                appearance: { ...DEFAULT_APPEARANCE_SETTINGS },
+                editor: { ...DEFAULT_EDITOR_SETTINGS },
+                accentColor: DEFAULT_APPEARANCE_SETTINGS.accentColor,
+                editorFontSize: DEFAULT_APPEARANCE_SETTINGS.fontSize,
+                defaultWideDocs: false,
+                fontFamily: 'inter',
+                uiDensity: 'default',
+                borderRadius: 'soft',
+                reduceMotion: false,
+              });
+            };
+
             return (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div
                     className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full mb-1.5"
@@ -669,58 +727,168 @@ export const SettingsPage: React.FC = () => {
                     <Sparkles size={11} /> Personalização Visual
                   </div>
                   <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                    Aparência & Design Editorial
+                    Aparência & Tema
                   </h1>
                   <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                    Escolha o tema de superfície, cor de acento, tipografia, largura de leitura e densidade com prévia ao vivo.
+                    Personalize tema, cor de acento, estilo de superfície, densidade e tipografia com prévia instantânea.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setTheme('pure');
-                    updateSettings({
-                      appearance: {
-                        theme: 'pure',
-                        accentColor: 'indigo',
-                        fontFamily: 'sans',
-                        fontSize: 'md',
-                        pageWidth: 'standard',
-                        uiDensity: 'comfortable',
-                      },
-                      accentColor: 'indigo',
-                      editorFontSize: 'md',
-                      defaultWideDocs: false,
-                      fontFamily: 'inter',
-                      uiDensity: 'comfortable',
-                      borderRadius: 'soft',
-                      reduceMotion: false,
-                    });
-                  }}
+                  onClick={handleResetAppearanceAndEditor}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
-                  <RotateCcw size={13} /> Restaurar padrão
+                  <RotateCcw size={13} /> Restaurar padrões de Aparência e Editor
                 </button>
               </div>
 
-              {/* 1. Surface Theme Mini-Swatch Cards (Puro / Papel Quente / Grafite / AMOLED) */}
+              {/* 0. Live Interactive Editorial Preview Card */}
               <section
-                className="p-5 rounded-2xl border space-y-4"
+                className="zurea-card p-5 rounded-2xl border space-y-3"
+                style={{
+                  background: ap.surfaceStyle === 'minimal' ? 'var(--surface-1)' : 'var(--bg-elevated)',
+                  borderColor: ap.surfaceStyle === 'minimal' ? 'transparent' : 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Prévia ao vivo da nota
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    {ed.fontSizePx}px · entrelinha {previewLineHeight} · {ap.surfaceStyle === 'minimal' ? 'Minimalista' : 'Estruturado'}
+                  </span>
+                </div>
+                <div
+                  className="p-4 rounded-xl border"
+                  style={{
+                    background: 'var(--bg-canvas)',
+                    borderColor: ap.surfaceStyle === 'minimal' ? 'transparent' : 'var(--border-subtle)',
+                    fontFamily: previewFontStack,
+                    fontSize: `${ed.fontSizePx}px`,
+                    lineHeight: previewLineHeight,
+                  }}
+                >
+                  <div
+                    className="font-bold tracking-tight text-[var(--text-primary)]"
+                    style={{
+                      fontSize: ed.headingScale === 'editorial' ? '1.45em' : '1.25em',
+                      marginBottom: previewParaSpacing,
+                    }}
+                  >
+                    Planejamento Editorial do Zurea
+                  </div>
+                  <p
+                    className="text-[var(--text-primary)]"
+                    style={{ margin: `0 0 ${previewParaSpacing} 0` }}
+                  >
+                    Combine leitura limpa com{' '}
+                    <mark
+                      style={{
+                        background: 'var(--hl-yellow)',
+                        color: 'inherit',
+                        borderRadius: '4px',
+                        padding: '0.04em 0.24em',
+                      }}
+                    >
+                      marca-texto calibrado
+                    </mark>{' '}
+                    e conexões como{' '}
+                    <span
+                      className="px-1.5 py-0.5 rounded-md font-medium"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}
+                    >
+                      [[Projeto Mobile]]
+                    </span>
+                    .
+                  </p>
+                  <div
+                    className="rounded-xl px-3 py-2 text-[0.9em]"
+                    style={{
+                      background: 'var(--callout-info-bg)',
+                      borderLeft: '3px solid var(--callout-info-border)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <strong style={{ color: 'var(--callout-info-border)' }}>Dica:</strong> Todas as alterações refletem instantaneamente no desktop e no celular.
+                  </div>
+                </div>
+              </section>
+
+              {/* 1. Surface Theme + System Theme Sync */}
+              <section
+                className="zurea-card p-5 rounded-2xl border space-y-4"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
-                <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Tema de Superfície
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Tema de Superfície
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-[12.5px] font-medium text-[var(--text-secondary)] cursor-pointer">
+                    <span>Seguir tema do sistema</span>
+                    <ToggleSwitch
+                      checked={Boolean(ap.followSystemTheme)}
+                      onChange={(v) => updateAppearance({ followSystemTheme: v })}
+                      ariaLabel="Seguir tema do sistema"
+                    />
+                  </label>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {ap.followSystemTheme && (
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <div className="space-y-1">
+                      <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
+                        Tema claro preferido
+                      </div>
+                      <select
+                        value={ap.preferredLightTheme ?? 'pure'}
+                        onChange={(e) =>
+                          updateAppearance({
+                            preferredLightTheme: e.target.value as 'pure' | 'warm-paper',
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <option value="pure">Puro</option>
+                        <option value="warm-paper">Papel Quente</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
+                        Tema escuro preferido
+                      </div>
+                      <select
+                        value={ap.preferredDarkTheme ?? 'graphite'}
+                        onChange={(e) =>
+                          updateAppearance({
+                            preferredDarkTheme: e.target.value as 'graphite' | 'amoled',
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <option value="graphite">Grafite</option>
+                        <option value="amoled">AMOLED (Preto puro)</option>
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                   {SURFACE_THEMES.map((tm) => {
-                    const active = ap.theme === tm.id;
+                    const active = effectiveTheme === tm.id;
                     return (
                       <button
                         key={tm.id}
                         type="button"
-                        onClick={() => setTheme(tm.id)}
+                        onClick={() => {
+                          updateAppearance({ theme: tm.id, followSystemTheme: false });
+                          setTheme(tm.id);
+                        }}
                         className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                           active
                             ? 'ring-2 ring-[var(--accent)] border-transparent'
@@ -733,25 +901,24 @@ export const SettingsPage: React.FC = () => {
                       >
                         {/* Mini UI Swatch */}
                         <div
-                          className="h-20 rounded-lg border overflow-hidden flex mb-2.5"
+                          className="h-16 sm:h-20 rounded-lg border overflow-hidden flex mb-2.5"
                           style={{ background: tm.bg, borderColor: tm.border }}
                         >
                           <div
                             className="w-1/4 h-full p-1.5 space-y-1 border-r"
                             style={{ background: tm.surface, borderColor: tm.border }}
                           >
-                            <div className="h-1.5 w-8 rounded-full" style={{ background: accentHex }} />
-                            <div className="h-1 w-6 rounded-full opacity-35" style={{ background: tm.text }} />
-                            <div className="h-1 w-7 rounded-full opacity-25" style={{ background: tm.text }} />
+                            <div className="h-1.5 w-6 rounded-full" style={{ background: accentHex }} />
+                            <div className="h-1 w-5 rounded-full opacity-35" style={{ background: tm.text }} />
+                            <div className="h-1 w-6 rounded-full opacity-25" style={{ background: tm.text }} />
                           </div>
-                          <div className="flex-1 p-2.5 space-y-1.5">
-                            <div className="h-2 w-16 rounded-full opacity-80" style={{ background: tm.text }} />
-                            <div className="h-1.5 w-24 rounded-full opacity-30" style={{ background: tm.text }} />
-                            <div className="h-1.5 w-20 rounded-full opacity-25" style={{ background: tm.text }} />
+                          <div className="flex-1 p-2 space-y-1.5">
+                            <div className="h-2 w-14 rounded-full opacity-80" style={{ background: tm.text }} />
+                            <div className="h-1.5 w-20 rounded-full opacity-30" style={{ background: tm.text }} />
                             <div className="pt-1 flex gap-1.5">
-                              <div className="h-3.5 w-10 rounded-md" style={{ background: accentHex }} />
+                              <div className="h-3 w-8 rounded-md" style={{ background: accentHex }} />
                               <div
-                                className="h-3.5 w-12 rounded-md border"
+                                className="h-3 w-10 rounded-md border"
                                 style={{ background: tm.surface, borderColor: tm.border }}
                               />
                             </div>
@@ -759,11 +926,11 @@ export const SettingsPage: React.FC = () => {
                         </div>
 
                         <div className="flex items-center justify-between gap-2">
-                          <div>
-                            <div className="font-semibold text-[13px] text-[var(--text-primary)]">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[13px] text-[var(--text-primary)] truncate">
                               {tm.name}
                             </div>
-                            <div className="text-[11px] text-[var(--text-muted)]">{tm.description}</div>
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">{tm.description}</div>
                           </div>
                           {active && (
                             <span
@@ -783,9 +950,9 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </section>
 
-              {/* 2. Cor de Acento (7 Bolinhas Calibradas + Custom + Live Preview) */}
+              {/* 2. Cor de Acento (7 Cores Calibradas + Personalizada) */}
               <section
-                className="p-5 rounded-2xl border space-y-4"
+                className="zurea-card p-5 rounded-2xl border space-y-4"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -794,7 +961,7 @@ export const SettingsPage: React.FC = () => {
                       Cor de Acento
                     </div>
                     <div className="text-[12px] text-[var(--text-muted)]">
-                      Aplicada em links <code>[[...]]</code>, sidebar ativa, botões primários, checkboxes e seleção
+                      Aplicada em links <code>[[...]]</code>, seleção, botões primários e navegação ativa
                     </div>
                   </div>
                   <label
@@ -812,8 +979,7 @@ export const SettingsPage: React.FC = () => {
                   </label>
                 </div>
 
-                {/* Clickable Accent Dots */}
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {APPEARANCE_ACCENT_PRESETS.map((preset) => {
                     const active = ap.accentColor === preset.id;
                     const swatchColor = isDark ? preset.darkHex : preset.lightHex;
@@ -823,7 +989,7 @@ export const SettingsPage: React.FC = () => {
                         type="button"
                         onClick={() => updateAppearance({ accentColor: preset.id })}
                         title={preset.name}
-                        className={`inline-flex items-center gap-2 px-2.5 py-1.5 rounded-full border text-[12px] font-medium transition-all cursor-pointer ${
+                        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-[12px] font-medium transition-all cursor-pointer ${
                           active
                             ? 'ring-2 ring-[var(--accent)] border-transparent font-semibold text-[var(--text-primary)]'
                             : 'text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
@@ -844,170 +1010,60 @@ export const SettingsPage: React.FC = () => {
                     );
                   })}
                 </div>
-
-                {/* Live Accent Preview Strip */}
-                <div
-                  className="p-3 rounded-xl border flex flex-wrap items-center justify-between gap-3"
-                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className="px-3 py-1 rounded-lg text-[12px] font-semibold"
-                      style={{
-                        background: 'var(--accent)',
-                        color: 'var(--accent-foreground, #ffffff)',
-                      }}
-                    >
-                      Botão Primário
-                    </span>
-                    <span
-                      className="px-2.5 py-1 rounded-lg text-[12px] font-semibold"
-                      style={{ background: 'var(--bg-active)', color: 'var(--text-active)' }}
-                    >
-                      Item Ativo
-                    </span>
-                    <span
-                      className="px-2 py-0.5 rounded-md text-[12px] font-medium"
-                      style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}
-                    >
-                      [[Link Interno]]
-                    </span>
-                  </div>
-                  <span className="text-[11.5px] text-[var(--text-muted)]">
-                    Prévia aplicada em toda a plataforma
-                  </span>
-                </div>
               </section>
 
-              {/* 3. Tipografia, Tamanho, Largura de Leitura & Densidade (Segmented Controls + Live Preview) */}
+              {/* 3. Estilo Visual, Densidade & Tipografia Separada */}
               <section
-                className="p-5 rounded-2xl border space-y-5"
+                className="zurea-card p-5 rounded-2xl border space-y-5"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <Type size={14} /> Tipografia, Leitura & Densidade
+                  <Type size={14} /> Estilo Visual, Densidade & Tipografia
                 </div>
 
-                {/* Typography Segmented Control */}
-                <div className="space-y-2">
-                  <div className="text-[13px] font-medium text-[var(--text-primary)]">
-                    Tipografia padrão
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        { id: 'sans', label: 'Sans', sub: 'Moderna e limpa' },
-                        { id: 'serif', label: 'Serif', sub: 'Editorial / leitura' },
-                        { id: 'mono', label: 'Mono', sub: 'Técnica / código' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = ap.fontFamily === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => updateAppearance({ fontFamily: opt.id })}
-                          className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                            active
-                              ? 'ring-2 ring-[var(--accent)] border-transparent'
-                              : 'hover:border-[var(--border-strong)]'
-                          }`}
-                          style={{
-                            background: active ? 'var(--accent-soft)' : 'var(--bg-canvas)',
-                            borderColor: 'var(--border-subtle)',
-                          }}
-                        >
-                          <div
-                            className="text-xl font-semibold leading-none mb-1 text-[var(--text-primary)]"
-                            style={{ fontFamily: getFontFamilyStack(opt.id) }}
-                          >
-                            Ag
-                          </div>
-                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                            {opt.label}
-                          </div>
-                          <div className="text-[11px] text-[var(--text-muted)]">{opt.sub}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Font Size + Page Width + UI Density Segmented Controls */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                {/* Surface Style (Estruturado vs Minimalista) & Density (Compacta, Padrão, Confortável) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                      Tamanho do texto
-                    </div>
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
-                      {(
-                        [
-                          { id: 'sm', label: 'P' },
-                          { id: 'md', label: 'M' },
-                          { id: 'lg', label: 'G' },
-                        ] as const
-                      ).map((opt) => {
-                        const active = ap.fontSize === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateAppearance({ fontSize: opt.id })}
-                            className={`py-1.5 rounded-lg text-[12px] transition-all cursor-pointer ${
-                              active
-                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                            }`}
-                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                      Largura da página
-                    </div>
-                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
-                      {(
-                        [
-                          { id: 'narrow', label: '680px' },
-                          { id: 'standard', label: '820px' },
-                          { id: 'full', label: 'Total' },
-                        ] as const
-                      ).map((opt) => {
-                        const active = ap.pageWidth === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateAppearance({ pageWidth: opt.id })}
-                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
-                              active
-                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                            }`}
-                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
-                      Densidade da UI
+                      Estilo Visual (Depoluição)
                     </div>
                     <div className="grid grid-cols-2 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
                       {(
                         [
-                          { id: 'comfortable', label: 'Confortável' },
+                          { id: 'structured', label: 'Estruturado' },
+                          { id: 'minimal', label: 'Minimalista' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (ap.surfaceStyle ?? 'structured') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ surfaceStyle: opt.id })}
+                            className={`py-2 rounded-lg text-[12px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Densidade da Interface
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
                           { id: 'compact', label: 'Compacta' },
+                          { id: 'default', label: 'Padrão' },
+                          { id: 'comfortable', label: 'Confortável' },
                         ] as const
                       ).map((opt) => {
                         const active = ap.uiDensity === opt.id;
@@ -1016,12 +1072,81 @@ export const SettingsPage: React.FC = () => {
                             key={opt.id}
                             type="button"
                             onClick={() => updateAppearance({ uiDensity: opt.id })}
-                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                            className={`py-2 rounded-lg text-[11.5px] transition-all cursor-pointer ${
                               active
                                 ? 'shadow-xs font-semibold text-[var(--text-primary)]'
                                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                             }`}
                             style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Separate UI Font & Editor Font */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Fonte da Interface
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'sans', label: 'Inter (Sans)' },
+                          { id: 'system', label: 'Sistema' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (ap.uiFontFamily ?? 'sans') === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ uiFontFamily: opt.id })}
+                            className={`py-2 rounded-lg text-[12px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Fonte do Editor
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'sans', label: 'Sans' },
+                          { id: 'serif', label: 'Serif' },
+                          { id: 'mono', label: 'Mono' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ap.fontFamily === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateAppearance({ fontFamily: opt.id })}
+                            className={`py-2 rounded-lg text-[12px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                            style={{
+                              fontFamily: getFontFamilyStack(opt.id),
+                              background: active ? 'var(--bg-elevated)' : 'transparent',
+                            }}
                           >
                             {opt.label}
                           </button>
@@ -1034,8 +1159,8 @@ export const SettingsPage: React.FC = () => {
                 {/* Extra ergonomics */}
                 <div className="divide-y pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <SettingRow
-                    title="Barra de abas (estilo Obsidian)"
-                    description="Exibe abas abertas no topo do desktop (Ctrl+Clique abre em nova aba; oculta no Modo Foco e mobile)"
+                    title="Barra de abas (Desktop)"
+                    description="Exibe abas abertas no topo do desktop (oculta no Modo Foco e mobile)"
                     control={
                       <ToggleSwitch
                         checked={Boolean(settings?.showTabBar)}
@@ -1074,18 +1199,6 @@ export const SettingsPage: React.FC = () => {
                         checked={Boolean(settings?.reduceMotion)}
                         onChange={(v) => updateSettings({ reduceMotion: v })}
                         ariaLabel="Reduzir animações"
-                      />
-                    }
-                  />
-
-                  <SettingRow
-                    title="Animar avatares"
-                    description="Ativa micro-animações sutis nos avatares de usuário"
-                    control={
-                      <ToggleSwitch
-                        checked={Boolean(settings?.animateAvatars)}
-                        onChange={(v) => updateSettings({ animateAvatars: v })}
-                        ariaLabel="Animar avatares"
                       />
                     }
                   />
@@ -1318,75 +1431,339 @@ export const SettingsPage: React.FC = () => {
                   }
                 />
               </section>
+
+              {/* Personalização da Barra Inferior Mobile */}
+              <MobileNavSettingsCard />
             </>
           )}
 
           {/* ==================== 1B. EDITOR & PALETTES ==================== */}
-          {activeTab === 'editor' && (
+          {activeTab === 'editor' && (() => {
+            const ed = resolveEditorSettings(settings);
+            const updateEditor = (patch: Partial<typeof ed>) => {
+              updateSettings({
+                editor: { ...ed, ...patch },
+              });
+            };
+            const handleResetEditorAndAppearance = () => {
+              setTheme(DEFAULT_APPEARANCE_SETTINGS.theme);
+              updateSettings({
+                appearance: { ...DEFAULT_APPEARANCE_SETTINGS },
+                editor: { ...DEFAULT_EDITOR_SETTINGS },
+                accentColor: DEFAULT_APPEARANCE_SETTINGS.accentColor,
+                editorFontSize: DEFAULT_APPEARANCE_SETTINGS.fontSize,
+                defaultWideDocs: false,
+                fontFamily: 'inter',
+                uiDensity: 'default',
+                borderRadius: 'soft',
+                reduceMotion: false,
+              });
+            };
+            return (
             <>
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-                  Editor & Paletas
-                </h1>
-                <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
-                  Ajuste tamanho de leitura, largura das páginas, paletas de cores e títulos personalizados.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                    Editor & Paletas
+                  </h1>
+                  <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+                    Ajuste tipografia fina, entrelinha, margens de leitura, comportamento no celular e paletas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetEditorAndAppearance}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <RotateCcw size={13} /> Restaurar padrões de Aparência e Editor
+                </button>
               </div>
 
+              {/* Group 1: Fine Typography & Reading Layout */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="zurea-card p-5 rounded-2xl border space-y-5"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <Type size={14} /> Tipografia & Conforto de Leitura
+                </div>
+
+                {/* Font Size Slider 14px - 20px */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[13.5px] font-medium text-[var(--text-primary)]">
+                        Tamanho da fonte do editor
+                      </div>
+                      <div className="text-[12px] text-[var(--text-muted)]">
+                        Ajuste fino entre {EDITOR_FONT_SIZE_MIN}px e {EDITOR_FONT_SIZE_MAX}px
+                      </div>
+                    </div>
+                    <span
+                      className="px-2.5 py-0.5 rounded-full text-[12px] font-semibold font-mono"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--text-active)' }}
+                    >
+                      {ed.fontSizePx}px
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-[11px] text-[var(--text-muted)]">{EDITOR_FONT_SIZE_MIN}px</span>
+                    <input
+                      type="range"
+                      min={EDITOR_FONT_SIZE_MIN}
+                      max={EDITOR_FONT_SIZE_MAX}
+                      step={1}
+                      value={ed.fontSizePx}
+                      onChange={(e) => updateEditor({ fontSizePx: Number(e.target.value) })}
+                      aria-label="Tamanho da fonte do editor"
+                      className="flex-1 accent-[var(--accent)] cursor-pointer"
+                    />
+                    <span className="text-[11px] text-[var(--text-muted)]">{EDITOR_FONT_SIZE_MAX}px</span>
+                  </div>
+                </div>
+
+                {/* Line Height + Paragraph Spacing + Heading Scale */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Altura de linha
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'compact', label: '1.45' },
+                          { id: 'comfortable', label: '1.65' },
+                          { id: 'wide', label: '1.85' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ed.lineHeight === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateEditor({ lineHeight: opt.id })}
+                            className={`py-1.5 rounded-lg text-[12px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Espaçamento entre parágrafos
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'compact', label: 'Compacto' },
+                          { id: 'normal', label: 'Normal' },
+                          { id: 'wide', label: 'Amplo' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ed.paragraphSpacing === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateEditor({ paragraphSpacing: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Estilo dos Títulos
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'balanced', label: 'Equilibrado' },
+                          { id: 'editorial', label: 'Editorial' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ed.headingScale === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateEditor({ headingScale: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Reading Width (Desktop) & Horizontal Margin (Mobile) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Largura de leitura (Desktop)
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'narrow', label: '680px' },
+                          { id: 'standard', label: '780px' },
+                          { id: 'wide', label: '960px' },
+                          { id: 'full', label: 'Cheia' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ed.desktopWidth === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateEditor({ desktopWidth: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                      Margens laterais (Mobile)
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
+                      {(
+                        [
+                          { id: 'compact', label: '14px' },
+                          { id: 'standard', label: '20px' },
+                          { id: 'comfortable', label: '26px' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = ed.mobileMargin === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateEditor({ mobileMargin: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
+                              active
+                                ? 'shadow-xs font-semibold text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                            style={active ? { background: 'var(--bg-elevated)' } : undefined}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <SettingRow
+                    title="Tamanho da fonte da Tabela"
+                    description="Escala de leitura nas visualizações em Tabela"
+                    control={
+                      <select
+                        value={tableFontSize}
+                        onChange={(e) => updateSettings({ tableFontSize: e.target.value })}
+                        className={selectClass}
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        {['11px', '12px', '13px', '14px', '15px', '16px'].map((sz) => (
+                          <option key={sz} value={sz}>
+                            {sz}
+                          </option>
+                        ))}
+                      </select>
+                    }
+                  />
+                </div>
+              </section>
+
+              {/* Group 2: Mobile & Focus Mode Behavior */}
+              <section
+                className="zurea-card p-5 rounded-2xl border divide-y"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  <Type size={14} /> Leitura & Escrita
+                  <SlidersHorizontal size={14} /> Comportamento no Mobile e Foco
                 </div>
 
                 <SettingRow
-                  title="Tamanho da fonte do Editor"
-                  description="Conforto de leitura nos Documentos e Notas"
-                  control={
-                    <select
-                      value={currentFontSize}
-                      onChange={(e) =>
-                        updateSettings({ editorFontSize: e.target.value as 'sm' | 'md' | 'lg' })
-                      }
-                      className={selectClass}
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      <option value="sm">Pequeno (13.5px)</option>
-                      <option value="md">Médio (15px)</option>
-                      <option value="lg">Grande (17px)</option>
-                    </select>
-                  }
-                />
-
-                <SettingRow
-                  title="Tamanho da fonte da Tabela"
-                  description="Escala de leitura nas visualizações em Tabela"
-                  control={
-                    <select
-                      value={tableFontSize}
-                      onChange={(e) => updateSettings({ tableFontSize: e.target.value })}
-                      className={selectClass}
-                      style={{ borderColor: 'var(--border-strong)' }}
-                    >
-                      {['11px', '12px', '13px', '14px', '15px', '16px'].map((sz) => (
-                        <option key={sz} value={sz}>
-                          {sz}
-                        </option>
-                      ))}
-                    </select>
-                  }
-                />
-
-                <SettingRow
-                  title="Páginas largas por padrão"
-                  description="Abre novas notas e documentos em largura expandida"
+                  title="Ocultar cabeçalho ao rolar (mobile)"
+                  description="Recolhe o cabeçalho da nota ao rolar para baixo e traz de volta ao rolar para cima"
                   control={
                     <ToggleSwitch
-                      checked={Boolean(settings?.defaultWideDocs)}
-                      onChange={(v) => updateSettings({ defaultWideDocs: v })}
-                      ariaLabel="Páginas largas por padrão"
+                      checked={ed.autoHideHeaderOnScroll}
+                      onChange={(v) => updateEditor({ autoHideHeaderOnScroll: v })}
+                      ariaLabel="Ocultar cabeçalho ao rolar"
+                    />
+                  }
+                />
+
+                <SettingRow
+                  title="Abrir notas sem acionar teclado automaticamente (mobile)"
+                  description="Inicia em modo leitura confortável; toque no texto ou em 'Editar' para abrir o teclado"
+                  control={
+                    <ToggleSwitch
+                      checked={ed.openMobileInReadMode}
+                      onChange={(v) => updateEditor({ openMobileInReadMode: v })}
+                      ariaLabel="Abrir notas sem acionar teclado automaticamente"
+                    />
+                  }
+                />
+
+                <SettingRow
+                  title="Exibir contagem de palavras e tempo de leitura no rodapé"
+                  description="Mostra um indicador discreto na parte inferior das notas"
+                  control={
+                    <ToggleSwitch
+                      checked={ed.showWordCountFooter}
+                      onChange={(v) => updateEditor({ showWordCountFooter: v })}
+                      ariaLabel="Exibir contagem de palavras"
+                    />
+                  }
+                />
+
+                <SettingRow
+                  title="Destacar parágrafo atual no Modo Foco"
+                  description="Suaviza os demais parágrafos para manter foco total na linha em edição (typewriter dim)"
+                  control={
+                    <ToggleSwitch
+                      checked={ed.focusModeDimParagraphs}
+                      onChange={(v) => updateEditor({ focusModeDimParagraphs: v })}
+                      ariaLabel="Destacar parágrafo atual no Modo Foco"
                     />
                   }
                 />
@@ -1693,7 +2070,8 @@ export const SettingsPage: React.FC = () => {
                 </SettingsDropdownSection>
               </section>
             </>
-          )}
+            );
+          })()}
 
           {/* ==================== 2. NOTIFICATIONS ==================== */}
           {activeTab === 'notifications' && (
@@ -2428,6 +2806,9 @@ export const SettingsPage: React.FC = () => {
 
           {/* ==================== 4B. LOCAL STORAGE (Anytype / AFFiNE style) ==================== */}
           {activeTab === 'storage' && <StorageSettingsPanel />}
+
+          {/* ==================== 4C. SERVER ADMIN MASTER PANEL ==================== */}
+          {activeTab === 'admin' && isServerAdmin && <AdminPanelPage />}
 
           {/* ==================== 5. USERS & SYNC ==================== */}
           {activeTab === 'users' && (

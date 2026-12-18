@@ -23,6 +23,8 @@ services:
       ATTACHMENTS_DIR: /app/server/data/attachments
       MAX_ATTACHMENT_BYTES: ${MAX_ATTACHMENT_BYTES:-26214400}
       ENFORCE_HTTPS: ${ENFORCE_HTTPS:-false}
+      # (Opcional) E-mail(s) Master para o Painel Admin (o 1º usuário já vira Master automaticamente)
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     volumes:
       - zurea_data:/app/server/data
 

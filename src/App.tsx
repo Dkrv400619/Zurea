@@ -1,5 +1,5 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { CalendarCheck, Cloud, CloudOff, FolderTree, Home, Loader2, Menu, Minimize2, Plus, RefreshCw, Search, Settings, X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Cloud, CloudOff, Loader2, Menu, Minimize2, RefreshCw, Search, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
@@ -18,6 +18,7 @@ import { WorkspaceSyncChoiceModal } from './components/WorkspaceSyncChoiceModal'
 import { OnboardingWorkspaceChoiceModal } from './components/OnboardingWorkspaceChoiceModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { SearchModal } from './components/SearchModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -104,15 +105,12 @@ const WorkspaceShell: React.FC = () => {
     loadError,
     retryLoad,
     route,
-    setRoute,
     secondaryRoute,
     setSecondaryRoute,
     setSearchOpen,
-    openOrCreateDailyNote,
     syncStatus,
     syncNow,
   } = useWorkspace();
-  const setQuickCaptureOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
   const focusMode = useNavigationStore((s) => s.focusMode);
   const setFocusMode = useNavigationStore((s) => s.setFocusMode);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
@@ -141,6 +139,63 @@ const WorkspaceShell: React.FC = () => {
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const edgeSwipeRef = useRef<{ startX: number; startY: number; active: boolean }>({
+    startX: 0,
+    startY: 0,
+    active: false,
+  });
+  const drawerSwipeRef = useRef<{ startX: number; startY: number; dx: number }>({
+    startX: 0,
+    startY: 0,
+    dx: 0,
+  });
+  const [drawerDragX, setDrawerDragX] = useState(0);
+
+  // Allow DocumentPage (or any mobile screen) to open the sidebar drawer cleanly
+  useEffect(() => {
+    const onOpenDrawer = () => setMobileMenuOpen(true);
+    window.addEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+    return () => window.removeEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+  }, []);
+
+  // Native-feeling left-edge swipe (initial 24px zone) to open the Mobile Sidebar Drawer
+  useEffect(() => {
+    if (focusMode || mobileMenuOpen) return;
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth >= 768 || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (t.clientX <= 24) {
+        edgeSwipeRef.current = { startX: t.clientX, startY: t.clientY, active: true };
+      } else {
+        edgeSwipeRef.current.active = false;
+      }
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!edgeSwipeRef.current.active || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - edgeSwipeRef.current.startX;
+      const dy = Math.abs(t.clientY - edgeSwipeRef.current.startY);
+      if (dy > 32 && dy > dx) {
+        edgeSwipeRef.current.active = false;
+        return;
+      }
+      if (dx > 56 && dx > dy * 1.4) {
+        edgeSwipeRef.current.active = false;
+        setMobileMenuOpen(true);
+      }
+    };
+    const onTouchEnd = () => {
+      edgeSwipeRef.current.active = false;
+    };
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+    };
+  }, [focusMode, mobileMenuOpen]);
 
   // Vault Auto-Lock: inactivity timeout & visibilitychange (lockOnHidden)
   useEffect(() => {
@@ -173,6 +228,12 @@ const WorkspaceShell: React.FC = () => {
       window.clearInterval(timer);
     };
   }, [vaultConfig?.enabled, vaultConfig?.autoLockMinutes, vaultConfig?.lockOnHidden, isVaultUnlocked]);
+
+  useEffect(() => {
+    const onOpenDrawer = () => setMobileMenuOpen(true);
+    window.addEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+    return () => window.removeEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+  }, []);
 
   useEffect(() => {
     if (!syncToast) return;
@@ -218,8 +279,8 @@ const WorkspaceShell: React.FC = () => {
 
   return (
     <div className="h-[100dvh] w-screen flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Mobile Top Header Bar */}
-      {!focusMode && (
+      {/* Mobile Top Header Bar (hidden on DocumentPage so the note owns its single minimalist auto-hide header) */}
+      {!focusMode && route.page !== 'document' && (
       <header
         className="md:hidden min-h-12 pt-[env(safe-area-inset-top)] px-3 border-b flex items-center justify-between gap-2 shrink-0"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
@@ -229,14 +290,14 @@ const WorkspaceShell: React.FC = () => {
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Abrir menu"
-            className="p-2 -ml-1 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
           >
-            <Menu size={19} />
+            <Menu size={20} />
           </button>
           <ZureaLogo size={24} showWordmark />
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => (user ? syncNow() : openAuthModal('login'))}
@@ -249,7 +310,7 @@ const WorkspaceShell: React.FC = () => {
                     : 'Clique para sincronizar'
                 : 'Entrar para sincronizar PC e Celular'
             }
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            className="min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             {syncStatus === 'syncing' ? (
               <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)' }} />
@@ -265,9 +326,9 @@ const WorkspaceShell: React.FC = () => {
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Buscar"
-            className="p-2 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
-            <Search size={17} />
+            <Search size={18} />
           </button>
         </div>
       </header>
@@ -283,16 +344,51 @@ const WorkspaceShell: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile Slide-Over Drawer Sidebar */}
+      {/* Mobile Slide-Over Drawer Sidebar with Swipe-Left to Close */}
       {!focusMode && mobileMenuOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu de espaços"
           className="md:hidden fixed inset-0 z-50 flex"
           onMouseDown={() => setMobileMenuOpen(false)}
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            drawerSwipeRef.current = {
+              startX: e.touches[0].clientX,
+              startY: e.touches[0].clientY,
+              dx: 0,
+            };
+          }}
+          onTouchMove={(e) => {
+            if (e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - drawerSwipeRef.current.startX;
+            const dy = Math.abs(e.touches[0].clientY - drawerSwipeRef.current.startY);
+            if (dx < 0 && Math.abs(dx) > dy) {
+              drawerSwipeRef.current.dx = dx;
+              setDrawerDragX(Math.max(-280, dx));
+            }
+          }}
+          onTouchEnd={() => {
+            if (drawerSwipeRef.current.dx < -64) {
+              setMobileMenuOpen(false);
+            }
+            drawerSwipeRef.current.dx = 0;
+            setDrawerDragX(0);
+          }}
+          onTouchCancel={() => {
+            drawerSwipeRef.current.dx = 0;
+            setDrawerDragX(0);
+          }}
         >
           <div className="zurea-backdrop-enter fixed inset-0 bg-black/50 backdrop-blur-[2px]" />
           <div
-            className="zurea-drawer-enter relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
-            style={{ background: 'var(--bg-sidebar)' }}
+            className="zurea-drawer-enter zurea-mobile-drawer relative z-10 h-full w-[292px] max-w-[86vw] shadow-2xl flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            style={{
+              background: 'var(--bg-sidebar)',
+              transform: drawerDragX < 0 ? `translateX(${drawerDragX}px)` : undefined,
+              transition: drawerDragX === 0 ? 'transform 160ms ease-out' : 'none',
+            }}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <Sidebar
@@ -354,86 +450,11 @@ const WorkspaceShell: React.FC = () => {
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation Bar */}
-      {!focusMode && (
-      <nav
-        className="md:hidden shrink-0 border-t grid grid-cols-5 px-1 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
-        style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
-        aria-label="Navegação mobile"
-      >
-        {(
-          [
-            {
-              id: 'home',
-              label: 'Início',
-              icon: <Home size={19} />,
-              active: route.page === 'home',
-              onClick: () => setRoute({ page: 'home' }),
-            },
-            {
-              id: 'spaces',
-              label: 'Espaços',
-              icon: <FolderTree size={19} />,
-              active:
-                mobileMenuOpen ||
-                route.page === 'space' ||
-                route.page === 'document' ||
-                route.page === 'view' ||
-                route.page === 'entity',
-              onClick: () => setMobileMenuOpen(true),
-            },
-            {
-              id: 'today',
-              label: 'Hoje',
-              icon: <CalendarCheck size={19} />,
-              active: false,
-              onClick: () => openOrCreateDailyNote(),
-            },
-            {
-              id: 'search',
-              label: 'Buscar',
-              icon: <Search size={19} />,
-              active: false,
-              onClick: () => setSearchOpen(true),
-            },
-            {
-              id: 'settings',
-              label: 'Ajustes',
-              icon: <Settings size={19} />,
-              active: route.page === 'settings',
-              onClick: () => setRoute({ page: 'settings' }),
-            },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={item.onClick}
-            className={`flex flex-col items-center justify-center gap-0.5 py-1 rounded-lg transition-colors cursor-pointer ${
-              item.active ? 'font-semibold' : 'text-[var(--text-muted)]'
-            }`}
-            style={item.active ? { color: 'var(--accent)' } : undefined}
-          >
-            {item.icon}
-            <span className="text-[10.5px] leading-none">{item.label}</span>
-          </button>
-        ))}
-      </nav>
-      )}
-
-      {/* Mobile Quick Capture FAB (positioned above bottom navigation bar) */}
-      {!focusMode && (
-        <button
-          type="button"
-          onClick={() => setQuickCaptureOpen(true)}
-          aria-label="Captura rápida"
-          title="Captura rápida (Alt+Shift+N)"
-          className="zurea-no-print md:hidden fixed right-4 bottom-[calc(4.35rem+env(safe-area-inset-bottom))] z-30 w-12 h-12 rounded-full text-white shadow-lg flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-          style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
-        >
-          <Plus size={22} />
-        </button>
-      )}
+      {/* Mobile Bottom Navigation Bar (auto-hidden when virtual keyboard is open or in Focus Mode) */}
+      <MobileBottomNav
+        mobileMenuOpen={mobileMenuOpen}
+        onOpenSpacesDrawer={() => setMobileMenuOpen(true)}
+      />
 
       {/* Floating Exit Focus Mode Button (Zen Mode) */}
       {focusMode && (

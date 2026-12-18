@@ -292,9 +292,11 @@ export const NavigationChrome: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Browser Navigation Bar: Back / Forward + Clickable Breadcrumbs + Tab Bar Toggle */}
+      {/* 2. Browser Navigation Bar: Back / Forward + Clickable Breadcrumbs + Tab Bar Toggle (hidden on mobile documents to avoid stacked headers) */}
       <div
-        className="h-9 px-2.5 sm:px-3.5 border-b flex items-center justify-between gap-2 min-w-0"
+        className={`${
+          route.page === 'document' ? 'hidden md:flex' : 'flex'
+        } h-9 px-2.5 sm:px-3.5 border-b items-center justify-between gap-2 min-w-0`}
         style={{
           background: 'var(--bg-canvas)',
           borderColor: 'var(--border-subtle)',

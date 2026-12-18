@@ -103,6 +103,7 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
       `INSERT INTO workspaces (user_id, version, data_json, updated_at)
        VALUES (?, 1, ?, ?)`
     ).run(userId, json, now);
+    db.prepare('UPDATE users SET last_sync_at = ? WHERE id = ?').run(Date.now(), userId);
     createServerBackup(userId, 'Backup inicial automático', 1, json);
     res.json({ version: 1, merged: false, updatedAt: now, state: clientState });
     return;
@@ -139,6 +140,7 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
   db.prepare(
     `UPDATE workspaces SET version = ?, data_json = ?, updated_at = ? WHERE user_id = ?`
   ).run(nextVersion, finalJson, now, userId);
+  db.prepare('UPDATE users SET last_sync_at = ? WHERE id = ?').run(Date.now(), userId);
 
   // Automatic versioned backup every 10 synced versions
   if (nextVersion % 10 === 0) {

@@ -4,7 +4,12 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { db } from '../db.js';
+import {
+  countAllAdmins,
+  db,
+  getDynamicServerSettings,
+  isAdminEmailConfigured,
+} from '../db.js';
 import { config } from '../config.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 
@@ -113,6 +118,17 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
   }
 
   const { name, email, password } = parsed.data;
+  const adminCount = countAllAdmins();
+  const isConfiguredAdmin = isAdminEmailConfigured(email);
+  const { allowRegistration } = getDynamicServerSettings();
+
+  if (adminCount > 0 && !isConfiguredAdmin && !allowRegistration) {
+    res.status(403).json({
+      error: 'Cadastros públicos desativados pelo administrador deste servidor.',
+    });
+    return;
+  }
+
   const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as
     | { id: string }
     | undefined;
@@ -121,21 +137,24 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
     return;
   }
 
+  const role: 'admin' | 'user' = adminCount === 0 || isConfiguredAdmin ? 'admin' : 'user';
+  const status: 'active' = 'active';
   const passwordHash = await bcrypt.hash(password, config.bcryptRounds);
   const userId = crypto.randomUUID();
   const now = new Date().toISOString();
+  const nowMs = Date.now();
 
   db.prepare(
-    `INSERT INTO users (id, email, name, password_hash, failed_attempts, locked_until, created_at, updated_at)
-     VALUES (?, ?, ?, ?, 0, NULL, ?, ?)`
-  ).run(userId, email, name, passwordHash, now, now);
+    `INSERT INTO users (id, email, name, password_hash, role, status, last_login_at, failed_attempts, locked_until, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`
+  ).run(userId, email, name, passwordHash, role, status, nowMs, now, now);
 
   const accessToken = signAccessToken(userId, email);
   issueRefreshToken(userId, res);
 
   res.status(201).json({
     accessToken,
-    user: { id: userId, email, name },
+    user: { id: userId, email, name, role, status },
   });
 });
 
@@ -149,7 +168,7 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
   const { email, password } = parsed.data;
   const user = db
     .prepare(
-      'SELECT id, email, name, password_hash, failed_attempts, locked_until FROM users WHERE email = ?'
+      'SELECT id, email, name, password_hash, role, status, failed_attempts, locked_until FROM users WHERE email = ?'
     )
     .get(email) as
     | {
@@ -157,6 +176,8 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
         email: string;
         name: string;
         password_hash: string;
+        role: string;
+        status: string;
         failed_attempts: number;
         locked_until: string | null;
       }
@@ -166,6 +187,13 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
     // Constant-time-ish dummy compare to resist timing enumeration
     await bcrypt.compare(password, '$2a$12$invalidhashpaddingtopreventtiming000000000000000000000');
     res.status(401).json({ error: 'E-mail ou senha inválidos.' });
+    return;
+  }
+
+  if (user.status !== 'active') {
+    res.status(403).json({
+      error: 'Sua conta foi desativada pelo administrador deste servidor.',
+    });
     return;
   }
 
@@ -198,17 +226,18 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
     return;
   }
 
-  // Reset failed attempts on success
+  // Reset failed attempts & record last_login_at on success
+  const role: 'admin' | 'user' = user.role === 'admin' ? 'admin' : 'user';
   db.prepare(
-    'UPDATE users SET failed_attempts = 0, locked_until = NULL, updated_at = ? WHERE id = ?'
-  ).run(new Date().toISOString(), user.id);
+    'UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = ?, updated_at = ? WHERE id = ?'
+  ).run(Date.now(), new Date().toISOString(), user.id);
 
   const accessToken = signAccessToken(user.id, user.email);
   issueRefreshToken(user.id, res);
 
   res.json({
     accessToken,
-    user: { id: user.id, email: user.email, name: user.name },
+    user: { id: user.id, email: user.email, name: user.name, role, status: 'active' as const },
   });
 });
 
@@ -222,7 +251,7 @@ authRouter.post('/refresh', (req: Request, res: Response) => {
   const tokenHash = sha256(rawToken);
   const record = db
     .prepare(
-      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email, u.name
+      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked_at, u.email, u.name, u.role, u.status
        FROM refresh_tokens rt
        JOIN users u ON u.id = rt.user_id
        WHERE rt.token_hash = ?`
@@ -235,6 +264,8 @@ authRouter.post('/refresh', (req: Request, res: Response) => {
         revoked_at: string | null;
         email: string;
         name: string;
+        role: string;
+        status: string;
       }
     | undefined;
 
@@ -251,18 +282,37 @@ authRouter.post('/refresh', (req: Request, res: Response) => {
     return;
   }
 
+  if (record.status !== 'active') {
+    db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(
+      new Date().toISOString(),
+      record.user_id
+    );
+    res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/auth' });
+    res.status(403).json({
+      error: 'Sua conta foi desativada pelo administrador deste servidor.',
+    });
+    return;
+  }
+
   // Rotate refresh token
   db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE id = ?').run(
     new Date().toISOString(),
     record.id
   );
 
+  const role: 'admin' | 'user' = record.role === 'admin' ? 'admin' : 'user';
   const accessToken = signAccessToken(record.user_id, record.email);
   issueRefreshToken(record.user_id, res);
 
   res.json({
     accessToken,
-    user: { id: record.user_id, email: record.email, name: record.name },
+    user: {
+      id: record.user_id,
+      email: record.email,
+      name: record.name,
+      role,
+      status: 'active' as const,
+    },
   });
 });
 
@@ -280,15 +330,37 @@ authRouter.post('/logout', (req: Request, res: Response) => {
 
 authRouter.get('/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   const user = db
-    .prepare('SELECT id, email, name, created_at FROM users WHERE id = ?')
+    .prepare(
+      'SELECT id, email, name, role, status, created_at, last_login_at, last_sync_at FROM users WHERE id = ?'
+    )
     .get(req.auth!.userId) as
-    | { id: string; email: string; name: string; created_at: string }
+    | {
+        id: string;
+        email: string;
+        name: string;
+        role: string;
+        status: string;
+        created_at: string;
+        last_login_at: number | null;
+        last_sync_at: number | null;
+      }
     | undefined;
   if (!user) {
     res.status(404).json({ error: 'Usuário não encontrado.' });
     return;
   }
-  res.json({ user });
+  res.json({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role === 'admin' ? 'admin' : 'user',
+      status: user.status === 'disabled' ? 'disabled' : 'active',
+      createdAt: user.created_at,
+      lastLoginAt: user.last_login_at,
+      lastSyncAt: user.last_sync_at,
+    },
+  });
 });
 
 authRouter.post('/forgot-password', authLimiter, (req: Request, res: Response) => {

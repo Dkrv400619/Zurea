@@ -188,4 +188,111 @@ describe('mergeWorkspaceStates', () => {
     expect(merged.spaces?.map((s) => s.id)).toEqual(['sp-user']);
     expect(merged.documents?.map((d) => d.id)).toEqual(['doc-real']);
   });
+
+  it('merges settings.appearance and settings.editor with fontSizePx clamping and legacy fallback', () => {
+    const server: AnyWorkspaceState = {
+      theme: 'warm-paper',
+      settings: {
+        appearance: {
+          theme: 'warm-paper',
+          accentColor: 'amber',
+          surfaceStyle: 'minimal',
+          followSystemTheme: true,
+          preferredLightTheme: 'warm-paper',
+          preferredDarkTheme: 'amoled',
+          uiFontFamily: 'system',
+          fontFamily: 'serif',
+        },
+        editor: {
+          fontSizePx: 17,
+          lineHeight: 'wide',
+          paragraphSpacing: 'normal',
+          autoHideHeaderOnScroll: true,
+          openMobileInReadMode: true,
+        },
+      },
+    };
+
+    const client: AnyWorkspaceState = {
+      theme: 'warm-paper',
+      settings: {
+        appearance: {
+          accentColor: 'terracotta',
+          uiDensity: 'compact',
+        },
+        editor: {
+          fontSizePx: 99, // must clamp to 20
+          headingScale: 'editorial',
+          showWordCountFooter: true,
+        },
+      },
+    };
+
+    const merged = mergeWorkspaceStates(server, client);
+    const settings = merged.settings as Record<string, Record<string, unknown>>;
+    expect(settings.appearance.surfaceStyle).toBe('minimal');
+    expect(settings.appearance.followSystemTheme).toBe(true);
+    expect(settings.appearance.accentColor).toBe('terracotta');
+    expect(settings.appearance.uiDensity).toBe('compact');
+
+    expect(settings.editor.fontSizePx).toBe(20);
+    expect(settings.editor.lineHeight).toBe('wide');
+    expect(settings.editor.headingScale).toBe('editorial');
+    expect(settings.editor.autoHideHeaderOnScroll).toBe(true);
+    expect(settings.editor.showWordCountFooter).toBe(true);
+
+    // Lower-bound clamping + legacy workspace without editor object
+    const legacyMerged = mergeWorkspaceStates(
+      { theme: 'light', settings: { accentColor: 'indigo' } },
+      { theme: 'pure', settings: { editor: { fontSizePx: 6 } } }
+    );
+    const legacySettings = legacyMerged.settings as Record<string, Record<string, unknown>>;
+    expect(legacySettings.editor.fontSizePx).toBe(14);
+  });
+
+  it('merges settings.mobileNav using LWW by updatedAt and preserves backward compatibility', () => {
+    const serverNewer: AnyWorkspaceState = {
+      settings: {
+        mobileNav: {
+          items: ['home', 'recent', 'new-note', 'vault', 'settings'],
+          showLabels: false,
+          updatedAt: 2000,
+        },
+      },
+    };
+    const clientOlder: AnyWorkspaceState = {
+      settings: {
+        mobileNav: {
+          items: ['home', 'spaces', 'search'],
+          showLabels: true,
+          updatedAt: 1000,
+        },
+      },
+    };
+
+    const res1 = mergeWorkspaceStates(serverNewer, clientOlder);
+    const nav1 = (res1.settings as Record<string, Record<string, unknown>>).mobileNav;
+    expect(nav1.items).toEqual(['home', 'recent', 'new-note', 'vault', 'settings']);
+    expect(nav1.showLabels).toBe(false);
+    expect(nav1.updatedAt).toBe(2000);
+
+    const clientNewer: AnyWorkspaceState = {
+      settings: {
+        mobileNav: {
+          items: ['home', 'databases', 'new-note', 'graph'],
+          showLabels: true,
+          updatedAt: 3000,
+        },
+      },
+    };
+    const res2 = mergeWorkspaceStates(serverNewer, clientNewer);
+    const nav2 = (res2.settings as Record<string, Record<string, unknown>>).mobileNav;
+    expect(nav2.items).toEqual(['home', 'databases', 'new-note', 'graph']);
+    expect(nav2.showLabels).toBe(true);
+    expect(nav2.updatedAt).toBe(3000);
+
+    // Legacy workspaces without mobileNav remain clean
+    const legacy = mergeWorkspaceStates({ settings: { accentColor: 'indigo' } }, { settings: {} });
+    expect((legacy.settings as Record<string, unknown>).mobileNav).toBeUndefined();
+  });
 });

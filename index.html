@@ -37,6 +37,7 @@
           root.dataset.theme = theme;
           if (ap.accentColor) root.dataset.accent = ap.accentColor;
           if (ap.uiDensity) root.dataset.density = ap.uiDensity;
+          if (ap.surfaceStyle) root.dataset.surfaceStyle = ap.surfaceStyle;
           if (isDark) root.classList.add('dark');
           if (theme === 'amoled') root.classList.add('dark-deep');
           if (ap.uiDensity === 'compact') root.classList.add('density-compact');

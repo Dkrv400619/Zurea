@@ -804,6 +804,15 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                 </div>
               )}
 
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/35 text-[12.5px] font-medium text-red-600 dark:text-red-400 leading-relaxed"
+                >
+                  {errorMsg}
+                </div>
+              )}
+
               <button
                 type="submit"
                 disabled={submitting}
@@ -811,7 +820,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                 style={{ background: 'var(--accent)' }}
               >
                 {submitting && <Loader2 size={15} className="animate-spin" />}
-                {mode === 'login' && 'Entrar e Sincronizar'}
+                {mode === 'login' && (isServerDown ? 'Tentar entrar (ou Offline)' : 'Entrar e Sincronizar')}
                 {mode === 'register' && 'Criar Conta Segura'}
                 {mode === 'forgot' && (resetStep === 'request' ? 'Enviar Código' : 'Redefinir Senha')}
                 {mode === 'change-password' && 'Salvar Nova Senha'}

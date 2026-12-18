@@ -3,14 +3,50 @@ import {
   AppearanceFontFamily,
   AppearanceSettings,
   DocumentCover,
+  EditorHeadingScaleMode,
+  EditorLineHeightMode,
+  EditorMobileMarginMode,
+  EditorParagraphSpacingMode,
+  EditorSettings,
   PageWidthMode,
+  SurfaceStyleMode,
   SurfaceTheme,
   ThemeMode,
   UiDensityMode,
+  UiFontFamily,
   WorkspaceSettings,
 } from '../types/workspace';
 
 export const APPEARANCE_STORAGE_KEY = 'zurea-appearance-v1';
+export const EDITOR_FONT_SIZE_MIN = 14;
+export const EDITOR_FONT_SIZE_MAX = 20;
+
+export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
+  theme: 'pure',
+  followSystemTheme: false,
+  preferredLightTheme: 'pure',
+  preferredDarkTheme: 'graphite',
+  accentColor: 'indigo',
+  surfaceStyle: 'structured',
+  uiFontFamily: 'sans',
+  fontFamily: 'sans',
+  fontSize: 'md',
+  pageWidth: 'standard',
+  uiDensity: 'default',
+};
+
+export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
+  fontSizePx: 16,
+  lineHeight: 'comfortable',
+  paragraphSpacing: 'normal',
+  desktopWidth: 'standard',
+  mobileMargin: 'standard',
+  headingScale: 'balanced',
+  autoHideHeaderOnScroll: true,
+  openMobileInReadMode: true,
+  showWordCountFooter: false,
+  focusModeDimParagraphs: true,
+};
 
 export interface SurfaceThemeMeta {
   id: SurfaceTheme;
@@ -214,15 +250,125 @@ export function normalizeFontFamily(
 export function normalizeUiDensity(
   density?: UiDensityMode | WorkspaceSettings['uiDensity'] | string
 ): UiDensityMode {
-  return density === 'compact' ? 'compact' : 'comfortable';
+  if (density === 'compact') return 'compact';
+  if (density === 'comfortable') return 'comfortable';
+  return 'default';
+}
+
+export function normalizeSurfaceStyle(style?: SurfaceStyleMode | string): SurfaceStyleMode {
+  return style === 'minimal' ? 'minimal' : 'structured';
+}
+
+export function normalizeUiFontFamily(font?: UiFontFamily | string): UiFontFamily {
+  return font === 'system' ? 'system' : 'sans';
 }
 
 export function normalizePageWidth(
   width?: PageWidthMode | string,
   defaultWideDocs?: boolean
 ): PageWidthMode {
-  if (width === 'narrow' || width === 'standard' || width === 'full') return width;
+  if (width === 'narrow' || width === 'standard' || width === 'wide' || width === 'full') {
+    return width;
+  }
   return defaultWideDocs ? 'full' : 'standard';
+}
+
+export function clampEditorFontSizePx(value: unknown, fallback = DEFAULT_EDITOR_SETTINGS.fontSizePx): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.round(Math.max(EDITOR_FONT_SIZE_MIN, Math.min(EDITOR_FONT_SIZE_MAX, num)));
+}
+
+export function legacyFontSizeToPx(size?: 'sm' | 'md' | 'lg'): number {
+  if (size === 'sm') return 14;
+  if (size === 'lg') return 18;
+  return 16;
+}
+
+export function fontSizePxToLegacy(px: number): 'sm' | 'md' | 'lg' {
+  if (px <= 14) return 'sm';
+  if (px >= 18) return 'lg';
+  return 'md';
+}
+
+export function resolveEditorSettings(settings?: WorkspaceSettings | null): EditorSettings {
+  const ed = settings?.editor;
+  const legacyPx = legacyFontSizeToPx(settings?.appearance?.fontSize ?? settings?.editorFontSize);
+  const fontSizePx =
+    ed?.fontSizePx !== undefined
+      ? clampEditorFontSizePx(ed.fontSizePx, legacyPx)
+      : legacyPx;
+
+  const lineHeight: EditorLineHeightMode =
+    ed?.lineHeight === 'compact' || ed?.lineHeight === 'comfortable' || ed?.lineHeight === 'wide'
+      ? ed.lineHeight
+      : DEFAULT_EDITOR_SETTINGS.lineHeight;
+
+  const paragraphSpacing: EditorParagraphSpacingMode =
+    ed?.paragraphSpacing === 'compact' ||
+    ed?.paragraphSpacing === 'normal' ||
+    ed?.paragraphSpacing === 'wide'
+      ? ed.paragraphSpacing
+      : DEFAULT_EDITOR_SETTINGS.paragraphSpacing;
+
+  const desktopWidth = normalizePageWidth(
+    ed?.desktopWidth ?? settings?.appearance?.pageWidth,
+    settings?.defaultWideDocs
+  );
+
+  const mobileMargin: EditorMobileMarginMode =
+    ed?.mobileMargin === 'compact' ||
+    ed?.mobileMargin === 'standard' ||
+    ed?.mobileMargin === 'comfortable'
+      ? ed.mobileMargin
+      : DEFAULT_EDITOR_SETTINGS.mobileMargin;
+
+  const headingScale: EditorHeadingScaleMode =
+    ed?.headingScale === 'editorial' ? 'editorial' : 'balanced';
+
+  return {
+    fontSizePx,
+    lineHeight,
+    paragraphSpacing,
+    desktopWidth,
+    mobileMargin,
+    headingScale,
+    autoHideHeaderOnScroll:
+      typeof ed?.autoHideHeaderOnScroll === 'boolean'
+        ? ed.autoHideHeaderOnScroll
+        : DEFAULT_EDITOR_SETTINGS.autoHideHeaderOnScroll,
+    openMobileInReadMode:
+      typeof ed?.openMobileInReadMode === 'boolean'
+        ? ed.openMobileInReadMode
+        : DEFAULT_EDITOR_SETTINGS.openMobileInReadMode,
+    showWordCountFooter:
+      typeof ed?.showWordCountFooter === 'boolean'
+        ? ed.showWordCountFooter
+        : DEFAULT_EDITOR_SETTINGS.showWordCountFooter,
+    focusModeDimParagraphs:
+      typeof ed?.focusModeDimParagraphs === 'boolean'
+        ? ed.focusModeDimParagraphs
+        : DEFAULT_EDITOR_SETTINGS.focusModeDimParagraphs,
+  };
+}
+
+export function resolveEffectiveSurfaceTheme(
+  appearance: Pick<AppearanceSettings, 'theme' | 'followSystemTheme' | 'preferredLightTheme' | 'preferredDarkTheme'>,
+  prefersDarkOverride?: boolean
+): SurfaceTheme {
+  if (!appearance.followSystemTheme) {
+    return normalizeSurfaceTheme(appearance.theme);
+  }
+  const prefersDark =
+    typeof prefersDarkOverride === 'boolean'
+      ? prefersDarkOverride
+      : typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        : false;
+  if (prefersDark) {
+    return appearance.preferredDarkTheme === 'amoled' ? 'amoled' : 'graphite';
+  }
+  return appearance.preferredLightTheme === 'warm-paper' ? 'warm-paper' : 'pure';
 }
 
 export function resolveAppearance(
@@ -234,17 +380,38 @@ export function resolveAppearance(
   const resolvedAccent = ap?.accentColor || settings?.accentColor || 'indigo';
   const resolvedFont = normalizeFontFamily(ap?.fontFamily ?? settings?.fontFamily);
   const resolvedFontSize = ap?.fontSize ?? settings?.editorFontSize ?? 'md';
-  const resolvedWidth = normalizePageWidth(ap?.pageWidth, settings?.defaultWideDocs);
+  const resolvedWidth = normalizePageWidth(
+    settings?.editor?.desktopWidth ?? ap?.pageWidth,
+    settings?.defaultWideDocs
+  );
   const resolvedDensity = normalizeUiDensity(ap?.uiDensity ?? settings?.uiDensity);
+  const resolvedSurfaceStyle = normalizeSurfaceStyle(ap?.surfaceStyle);
+  const resolvedUiFont = normalizeUiFontFamily(ap?.uiFontFamily);
+  const preferredLightTheme: 'pure' | 'warm-paper' =
+    ap?.preferredLightTheme === 'warm-paper' ? 'warm-paper' : 'pure';
+  const preferredDarkTheme: 'graphite' | 'amoled' =
+    ap?.preferredDarkTheme === 'amoled' ? 'amoled' : 'graphite';
 
   return {
     theme: resolvedTheme,
+    followSystemTheme: Boolean(ap?.followSystemTheme),
+    preferredLightTheme,
+    preferredDarkTheme,
     accentColor: resolvedAccent,
+    surfaceStyle: resolvedSurfaceStyle,
+    uiFontFamily: resolvedUiFont,
     fontFamily: resolvedFont,
     fontSize: resolvedFontSize,
     pageWidth: resolvedWidth,
     uiDensity: resolvedDensity,
   };
+}
+
+export function getUiFontFamilyStack(font: UiFontFamily): string {
+  if (font === 'system') {
+    return "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif";
+  }
+  return "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 }
 
 export function getFontFamilyStack(font: AppearanceFontFamily): string {
@@ -259,18 +426,54 @@ export function getFontFamilyStack(font: AppearanceFontFamily): string {
   }
 }
 
+export function getEditorLineHeightValue(mode: EditorLineHeightMode): string {
+  switch (mode) {
+    case 'compact':
+      return '1.45';
+    case 'wide':
+      return '1.85';
+    case 'comfortable':
+    default:
+      return '1.65';
+  }
+}
+
+export function getEditorParagraphSpacingValue(mode: EditorParagraphSpacingMode): string {
+  switch (mode) {
+    case 'compact':
+      return '0.4em';
+    case 'wide':
+      return '0.95em';
+    case 'normal':
+    default:
+      return '0.65em';
+  }
+}
+
+export function getEditorMobileMarginValue(mode: EditorMobileMarginMode): string {
+  switch (mode) {
+    case 'compact':
+      return '14px';
+    case 'comfortable':
+      return '26px';
+    case 'standard':
+    default:
+      return '20px';
+  }
+}
+
 export function getEditorFontMetrics(size: 'sm' | 'md' | 'lg'): {
   fontSize: string;
   lineHeight: string;
 } {
   switch (size) {
     case 'sm':
-      return { fontSize: '14px', lineHeight: '1.62' };
+      return { fontSize: '14px', lineHeight: '1.6' };
     case 'lg':
-      return { fontSize: '17.5px', lineHeight: '1.78' };
+      return { fontSize: '18px', lineHeight: '1.78' };
     case 'md':
     default:
-      return { fontSize: '15.5px', lineHeight: '1.7' };
+      return { fontSize: '16px', lineHeight: '1.65' };
   }
 }
 
@@ -278,11 +481,13 @@ export function getPageWidthMax(width: PageWidthMode): string {
   switch (width) {
     case 'narrow':
       return '680px';
+    case 'wide':
+      return '960px';
     case 'full':
       return '100%';
     case 'standard':
     default:
-      return '820px';
+      return '780px';
   }
 }
 
@@ -296,15 +501,21 @@ function getRelativeLuminance(r: number, g: number, b: number): number {
 
 export function applyAppearanceToDom(
   appearance: AppearanceSettings,
-  extra?: { borderRadius?: string; reduceMotion?: boolean }
+  extra?: { borderRadius?: string; reduceMotion?: boolean; editor?: EditorSettings }
 ): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  const surface = getSurfaceThemeMeta(appearance.theme);
+  const effectiveTheme = resolveEffectiveSurfaceTheme(appearance);
+  const surface = getSurfaceThemeMeta(effectiveTheme);
   const isDark = surface.isDark;
+  const surfaceStyle = normalizeSurfaceStyle(appearance.surfaceStyle);
+  const editorCfg = extra?.editor ?? DEFAULT_EDITOR_SETTINGS;
 
   root.dataset.theme = surface.id;
   root.dataset.density = appearance.uiDensity;
+  root.dataset.surfaceStyle = surfaceStyle;
+  root.dataset.headingScale = editorCfg.headingScale;
+  root.dataset.focusDim = editorCfg.focusModeDimParagraphs ? 'true' : 'false';
 
   root.classList.toggle('dark', isDark);
   root.classList.toggle('dark-deep', surface.id === 'amoled');
@@ -357,13 +568,22 @@ export function applyAppearanceToDom(
     }
   }
 
-  // Typography & editor metrics
-  const fontStack = getFontFamilyStack(appearance.fontFamily);
-  const { fontSize, lineHeight } = getEditorFontMetrics(appearance.fontSize);
-  root.style.setProperty('--app-font-family', fontStack);
-  root.style.setProperty('--editor-font-family', fontStack);
-  root.style.setProperty('--editor-font-size', fontSize);
+  // Separate UI typography and Editor typography + fine editor CSS custom properties
+  const uiFontStack = getUiFontFamilyStack(normalizeUiFontFamily(appearance.uiFontFamily));
+  const editorFontStack = getFontFamilyStack(appearance.fontFamily);
+  const clampedFontSizePx = clampEditorFontSizePx(editorCfg.fontSizePx);
+  const lineHeight = getEditorLineHeightValue(editorCfg.lineHeight);
+  const paragraphSpacing = getEditorParagraphSpacingValue(editorCfg.paragraphSpacing);
+  const mobileMargin = getEditorMobileMarginValue(editorCfg.mobileMargin);
+  const desktopWidth = getPageWidthMax(editorCfg.desktopWidth);
+
+  root.style.setProperty('--app-font-family', uiFontStack);
+  root.style.setProperty('--editor-font-family', editorFontStack);
+  root.style.setProperty('--editor-font-size', `${clampedFontSizePx}px`);
   root.style.setProperty('--editor-line-height', lineHeight);
+  root.style.setProperty('--editor-paragraph-spacing', paragraphSpacing);
+  root.style.setProperty('--editor-mobile-margin', mobileMargin);
+  root.style.setProperty('--editor-max-width', desktopWidth);
 
   // Dynamic PWA theme-color
   const metaTheme = document.querySelector('meta[name="theme-color"]');
@@ -392,6 +612,8 @@ export function applyAppearanceToDom(
       JSON.stringify({
         theme: surface.id,
         accentColor: appearance.accentColor,
+        surfaceStyle,
+        uiFontFamily: appearance.uiFontFamily ?? 'sans',
         fontFamily: appearance.fontFamily,
         fontSize: appearance.fontSize,
         pageWidth: appearance.pageWidth,

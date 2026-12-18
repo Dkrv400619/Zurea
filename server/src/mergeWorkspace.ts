@@ -206,6 +206,51 @@ function normalizeSurfaceTheme(theme: unknown): string {
   }
 }
 
+function clampEditorFontSizePx(val: unknown): number | undefined {
+  if (val === undefined || val === null) return undefined;
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.round(Math.max(14, Math.min(20, num)));
+}
+
+function mergeEditorSettings(
+  serverEditor: Record<string, unknown>,
+  clientEditor: Record<string, unknown>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = {
+    ...serverEditor,
+    ...clientEditor,
+  };
+  if (merged.fontSizePx !== undefined) {
+    const clamped = clampEditorFontSizePx(merged.fontSizePx);
+    if (clamped !== undefined) {
+      merged.fontSizePx = clamped;
+    } else {
+      delete merged.fontSizePx;
+    }
+  }
+  return merged;
+}
+
+function mergeMobileNavSettings(
+  serverNav: unknown,
+  clientNav: unknown
+): Record<string, unknown> | undefined {
+  const sObj =
+    serverNav && typeof serverNav === 'object' ? (serverNav as Record<string, unknown>) : null;
+  const cObj =
+    clientNav && typeof clientNav === 'object' ? (clientNav as Record<string, unknown>) : null;
+
+  if (!sObj && !cObj) return undefined;
+  if (!sObj) return cObj!;
+  if (!cObj) return sObj;
+
+  const sTs = typeof sObj.updatedAt === 'number' && Number.isFinite(sObj.updatedAt) ? sObj.updatedAt : 0;
+  const cTs = typeof cObj.updatedAt === 'number' && Number.isFinite(cObj.updatedAt) ? cObj.updatedAt : 0;
+
+  return cTs >= sTs ? cObj : sObj;
+}
+
 export function mergeWorkspaceStates(
   serverState: AnyWorkspaceState,
   clientState: AnyWorkspaceState
@@ -254,10 +299,26 @@ export function mergeWorkspaceStates(
       ? (clientSettings.homeConfig as Record<string, unknown>)
       : {};
 
+  const serverEditor =
+    serverSettings.editor && typeof serverSettings.editor === 'object'
+      ? (serverSettings.editor as Record<string, unknown>)
+      : {};
+  const clientEditor =
+    clientSettings.editor && typeof clientSettings.editor === 'object'
+      ? (clientSettings.editor as Record<string, unknown>)
+      : {};
+  const mergedEditor = mergeEditorSettings(serverEditor, clientEditor);
+  const hasMergedEditor = Object.keys(mergedEditor).length > 0;
+
   const mergedVaultConfig =
     clientSettings.vaultConfig !== undefined
       ? clientSettings.vaultConfig
       : serverSettings.vaultConfig;
+
+  const mergedMobileNav = mergeMobileNavSettings(
+    serverSettings.mobileNav,
+    clientSettings.mobileNav
+  );
 
   return {
     ...serverState,
@@ -267,6 +328,7 @@ export function mergeWorkspaceStates(
       ...serverSettings,
       ...clientSettings,
       appearance: mergedAppearance,
+      ...(hasMergedEditor ? { editor: mergedEditor } : {}),
       sidebarPrefs: {
         ...serverSidebarPrefs,
         ...clientSidebarPrefs,
@@ -276,6 +338,7 @@ export function mergeWorkspaceStates(
         ...clientHomeConfig,
       },
       ...(mergedVaultConfig !== undefined ? { vaultConfig: mergedVaultConfig } : {}),
+      ...(mergedMobileNav !== undefined ? { mobileNav: mergedMobileNav } : {}),
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces, true),
     databases: mergeDatabases(serverState.databases, clientState.databases),

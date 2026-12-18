@@ -60,6 +60,8 @@ import { EntityDetailPage } from './EntityDetailPage';
 import { DatabaseTemplateModal } from './DatabaseTemplateModal';
 import { CalendarView } from './database/CalendarView';
 import { TimelineView } from './database/TimelineView';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 
 export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean }> = ({
   viewId,
@@ -94,6 +96,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const settings = useWorkspaceSyncStore((s) => s.settings);
   const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const { showAlert, showConfirm, showPrompt } = useDialog();
+  const { isMobile } = useVirtualKeyboard();
 
   const csvInputRef = React.useRef<HTMLInputElement | null>(null);
   const [timelineOffsetDays, setTimelineOffsetDays] = useState(-5);
@@ -685,7 +688,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       <ListFilter size={15} />
                     </button>
 
-                    {filterPopoverOpen && (
+                    {filterPopoverOpen && !isMobile && (
                       <div
                         className="absolute right-0 top-9 z-30 w-72 p-3 rounded-xl border space-y-2.5 text-[12.5px]"
                         style={{
@@ -818,7 +821,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       <ArrowUpDown size={15} />
                     </button>
 
-                    {sortPopoverOpen && (
+                    {sortPopoverOpen && !isMobile && (
                       <div
                         className="absolute right-0 top-9 z-30 w-64 p-3 rounded-xl border space-y-2.5 text-[12.5px]"
                         style={{
@@ -2102,6 +2105,233 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
       {templatesModalOpen && (
         <DatabaseTemplateModal database={db} onClose={() => setTemplatesModalOpen(false)} />
       )}
+
+      {/* Mobile Filter Bottom Sheet */}
+      <MobileBottomSheet
+        open={filterPopoverOpen && isMobile}
+        onClose={() => setFilterPopoverOpen(false)}
+        title="Filtrar registros"
+        headerRight={
+          hasActiveFilter ? (
+            <button
+              type="button"
+              onClick={() =>
+                updateView(view.id, {
+                  filterFieldId: undefined,
+                  filterOperator: undefined,
+                  filterValue: undefined,
+                })
+              }
+              className="text-[12.5px] font-medium text-red-500 px-2 py-1 cursor-pointer"
+            >
+              Limpar
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-3 text-[14px]">
+          <div className="space-y-1">
+            <label className="text-[12px] font-medium text-[var(--text-muted)]">Propriedade</label>
+            <select
+              value={view.filterFieldId ?? ''}
+              onChange={(e) =>
+                updateView(view.id, {
+                  filterFieldId: e.target.value || undefined,
+                  filterOperator: view.filterOperator ?? 'contains',
+                  filterValue: '',
+                })
+              }
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <option value="">Selecionar propriedade...</option>
+              <option value="__name">Nome</option>
+              {db.fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {view.filterFieldId && (
+            <>
+              <div className="space-y-1">
+                <label className="text-[12px] font-medium text-[var(--text-muted)]">Condição</label>
+                <select
+                  value={view.filterOperator ?? 'contains'}
+                  onChange={(e) =>
+                    updateView(view.id, {
+                      filterOperator: e.target.value as
+                        | 'equals'
+                        | 'not_equals'
+                        | 'contains'
+                        | 'is_empty'
+                        | 'is_not_empty',
+                    })
+                  }
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                  style={{ borderColor: 'var(--border-strong)' }}
+                >
+                  <option value="contains">Contém</option>
+                  <option value="equals">É igual a</option>
+                  <option value="not_equals">Diferente de</option>
+                  <option value="is_not_empty">Não está vazio</option>
+                  <option value="is_empty">Está vazio</option>
+                </select>
+              </div>
+
+              {view.filterOperator !== 'is_empty' &&
+                view.filterOperator !== 'is_not_empty' && (() => {
+                  const ff = db.fields.find((f) => f.id === view.filterFieldId);
+                  if (ff && (ff.type === 'select' || ff.type === 'multi-select')) {
+                    return (
+                      <div className="space-y-1">
+                        <label className="text-[12px] font-medium text-[var(--text-muted)]">Valor</label>
+                        <select
+                          value={view.filterValue ?? ''}
+                          onChange={(e) => updateView(view.id, { filterValue: e.target.value })}
+                          className="w-full min-h-[44px] px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          <option value="">Qualquer valor</option>
+                          {(ff.options ?? []).map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="space-y-1">
+                      <label className="text-[12px] font-medium text-[var(--text-muted)]">Valor</label>
+                      <input
+                        type="text"
+                        value={view.filterValue ?? ''}
+                        onChange={(e) => updateView(view.id, { filterValue: e.target.value })}
+                        placeholder="Digite o valor..."
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      />
+                    </div>
+                  );
+                })()}
+            </>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setFilterPopoverOpen(false)}
+            className="w-full min-h-[44px] rounded-xl text-[14px] font-semibold cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
+          >
+            Aplicar filtro
+          </button>
+        </div>
+      </MobileBottomSheet>
+
+      {/* Mobile Sort Bottom Sheet */}
+      <MobileBottomSheet
+        open={sortPopoverOpen && isMobile}
+        onClose={() => setSortPopoverOpen(false)}
+        title="Ordenar registros"
+        headerRight={
+          hasActiveSort ? (
+            <button
+              type="button"
+              onClick={() =>
+                updateView(view.id, {
+                  sortFieldId: undefined,
+                  sortDirection: undefined,
+                })
+              }
+              className="text-[12.5px] font-medium text-red-500 px-2 py-1 cursor-pointer"
+            >
+              Limpar
+            </button>
+          ) : undefined
+        }
+      >
+        <div className="space-y-3 text-[14px]">
+          <div className="space-y-1">
+            <label className="text-[12px] font-medium text-[var(--text-muted)]">Ordenar por</label>
+            <select
+              value={view.sortFieldId ?? ''}
+              onChange={(e) =>
+                updateView(view.id, {
+                  sortFieldId: e.target.value || undefined,
+                  sortDirection: view.sortDirection ?? 'asc',
+                })
+              }
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <option value="">Sem ordenação</option>
+              <option value="__name">Nome</option>
+              <option value="__updatedAt">Última edição</option>
+              {db.fields.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {view.sortFieldId && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => updateView(view.id, { sortDirection: 'asc' })}
+                className={`min-h-[44px] rounded-xl border text-[13.5px] font-medium cursor-pointer ${
+                  (view.sortDirection ?? 'asc') === 'asc'
+                    ? 'border-[var(--accent)] text-[var(--text-active)] font-semibold'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+                style={{
+                  background:
+                    (view.sortDirection ?? 'asc') === 'asc'
+                      ? 'var(--accent-soft)'
+                      : 'var(--surface-1)',
+                  borderColor:
+                    (view.sortDirection ?? 'asc') === 'asc'
+                      ? 'var(--accent)'
+                      : 'var(--border-subtle)',
+                }}
+              >
+                Crescente (A → Z)
+              </button>
+              <button
+                type="button"
+                onClick={() => updateView(view.id, { sortDirection: 'desc' })}
+                className={`min-h-[44px] rounded-xl border text-[13.5px] font-medium cursor-pointer ${
+                  view.sortDirection === 'desc'
+                    ? 'border-[var(--accent)] text-[var(--text-active)] font-semibold'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+                style={{
+                  background:
+                    view.sortDirection === 'desc' ? 'var(--accent-soft)' : 'var(--surface-1)',
+                  borderColor:
+                    view.sortDirection === 'desc' ? 'var(--accent)' : 'var(--border-subtle)',
+                }}
+              >
+                Decrescente (Z → A)
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSortPopoverOpen(false)}
+            className="w-full min-h-[44px] rounded-xl text-[14px] font-semibold cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
+          >
+            Concluir
+          </button>
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 };

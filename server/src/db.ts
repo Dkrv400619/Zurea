@@ -10,6 +10,9 @@ if (!fs.existsSync(dir)) {
 if (!fs.existsSync(config.attachmentsDir)) {
   fs.mkdirSync(config.attachmentsDir, { recursive: true });
 }
+if (!fs.existsSync(config.backupsDir)) {
+  fs.mkdirSync(config.backupsDir, { recursive: true });
+}
 
 export const db = new DatabaseSync(config.dbPath);
 
@@ -101,4 +104,136 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_doc_daily_versions_date ON document_daily_versions(user_id, date_key);
+
+  CREATE TABLE IF NOT EXISTS server_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS admin_audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    admin_user_id TEXT NOT NULL,
+    admin_email TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT,
+    details TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
 `);
+
+// Safe, idempotent migration for `users` columns on existing databases
+const userColumns = new Set(
+  (
+    db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
+  ).map((col) => col.name)
+);
+
+if (!userColumns.has('role')) {
+  db.exec(`ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user';`);
+}
+if (!userColumns.has('status')) {
+  db.exec(`ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active';`);
+}
+if (!userColumns.has('last_login_at')) {
+  db.exec(`ALTER TABLE users ADD COLUMN last_login_at INTEGER;`);
+}
+if (!userColumns.has('last_sync_at')) {
+  db.exec(`ALTER TABLE users ADD COLUMN last_sync_at INTEGER;`);
+}
+
+// Seed default server settings (idempotent)
+const nowMs = Date.now();
+const seedSetting = db.prepare(
+  'INSERT OR IGNORE INTO server_settings (key, value, updated_at) VALUES (?, ?, ?)'
+);
+seedSetting.run('allow_registration', 'true', nowMs);
+seedSetting.run('server_name', 'Zurea Server', nowMs);
+seedSetting.run('max_storage_mb_per_user', '0', nowMs);
+
+export function getServerSetting(key: string, fallback: string): string {
+  const row = db
+    .prepare('SELECT value FROM server_settings WHERE key = ?')
+    .get(key) as { value: string } | undefined;
+  return row ? row.value : fallback;
+}
+
+export function setServerSetting(key: string, value: string): void {
+  db.prepare(
+    `INSERT INTO server_settings (key, value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
+  ).run(key, value, Date.now());
+}
+
+export interface DynamicServerSettings {
+  allowRegistration: boolean;
+  serverName: string;
+  maxStorageMbPerUser: number;
+}
+
+export function getDynamicServerSettings(): DynamicServerSettings {
+  const allowRegistration = getServerSetting('allow_registration', 'true') === 'true';
+  const serverName = getServerSetting('server_name', 'Zurea Server') || 'Zurea Server';
+  const rawMax = Number(getServerSetting('max_storage_mb_per_user', '0'));
+  const maxStorageMbPerUser = Number.isFinite(rawMax) && rawMax >= 0 ? Math.round(rawMax) : 0;
+  return { allowRegistration, serverName, maxStorageMbPerUser };
+}
+
+export function countActiveAdmins(): number {
+  const row = db
+    .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin' AND status = 'active'")
+    .get() as { cnt: number } | undefined;
+  return Number(row?.cnt ?? 0);
+}
+
+export function countAllAdmins(): number {
+  const row = db
+    .prepare("SELECT COUNT(*) as cnt FROM users WHERE role = 'admin'")
+    .get() as { cnt: number } | undefined;
+  return Number(row?.cnt ?? 0);
+}
+
+export function isAdminEmailConfigured(email: string): boolean {
+  const norm = email.trim().toLowerCase();
+  if (!norm) return false;
+  const envEmails = (process.env.ADMIN_EMAIL || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  const combined = new Set([...config.adminEmails, ...envEmails]);
+  return combined.has(norm);
+}
+
+export function promoteConfiguredAdminEmails(emails: string[] = config.adminEmails): number {
+  let promoted = 0;
+  const stmt = db.prepare(
+    "UPDATE users SET role = 'admin', status = 'active', updated_at = ? WHERE LOWER(email) = ? AND (role != 'admin' OR status != 'active')"
+  );
+  const nowIso = new Date().toISOString();
+  for (const raw of emails) {
+    const email = raw.trim().toLowerCase();
+    if (!email) continue;
+    const info = stmt.run(nowIso, email);
+    promoted += Number(info.changes ?? 0);
+  }
+  return promoted;
+}
+
+export function logAdminAction(
+  adminUserId: string,
+  adminEmail: string,
+  action: string,
+  target?: string | null,
+  details?: string | null
+): void {
+  db.prepare(
+    `INSERT INTO admin_audit_logs (admin_user_id, admin_email, action, target, details, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(adminUserId, adminEmail, action, target ?? null, details ?? null, Date.now());
+}
+
+// Auto-promote configured ADMIN_EMAIL accounts on server boot
+promoteConfiguredAdminEmails();

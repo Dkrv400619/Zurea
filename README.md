@@ -270,7 +270,7 @@ O processo é idêntico no **Windows (`.exe`)**, **Linux (`.AppImage`/`.deb`)**,
 ### Passo 4 — Backup seguro e atualização do servidor
 
 * **Backup a quente do banco SQLite (modo WAL):**
-  Nunca copie apenas o arquivo `.db` enquanto o servidor estiver gravando; use o comando oficial de backup:
+  Você pode gerar e baixar backups a quente direto pelo **Painel Admin → Dados & Manutenção**, ou via terminal:
   ```bash
   sqlite3 server/data/zurea.db ".backup 'zurea-backup-$(date +%F).db'"
   ```
@@ -283,6 +283,19 @@ O processo é idêntico no **Windows (`.exe`)**, **Linux (`.AppImage`/`.deb`)**,
   git pull && npm ci && (cd server && npm ci) && npm run build:all
   # Depois reinicie o serviço (ex.: sudo systemctl restart zurea)
   ```
+
+---
+
+### 👑 Acesso Master e Painel Admin do Servidor
+
+Quem hospeda o servidor Zurea tem acesso exclusivo à aba **Configurações → Painel Admin** (visível apenas para contas com papel `admin` conectadas ao servidor — usuários comuns e Modo Local nunca veem a aba):
+
+- **Como receber Acesso Master:**
+  - **Servidor novo:** o **1º usuário cadastrado** recebe automaticamente `role = 'admin'` (Master).
+  - **Servidor já existente ou recuperação:** defina `ADMIN_EMAIL=seu@email.com` no `.env` / `server/.env` e reinicie o servidor — a conta será promovida automaticamente no boot.
+- **Tornar o servidor privado:** acesse **Painel Admin → Políticas & Auditoria** e desative **"Permitir novos cadastros públicos"**. Novos cadastros externos retornarão `403`, enquanto você continua podendo criar contas pelo próprio painel.
+- **Backups & Manutenção:** gere backups SQLite a quente (`VACUUM INTO`), baixe o arquivo `.db`, execute `Checkpoint WAL` e limpe anexos órfãos com verificação prévia (*dry-run*).
+- **Privacidade Zero-Knowledge:** o Painel Admin exibe apenas metadados e contagens — o conteúdo das notas e os payloads criptografados do Cofre (`AES-256-GCM`) nunca são expostos.
 
 ---
 
@@ -517,7 +530,7 @@ O processo é idêntico no **Windows (`.exe`)**, **Linux (`.AppImage`/`.deb`)**,
 ### Passo 4 — Backup seguro e atualização do servidor
 
 * **Backup a quente do banco SQLite (modo WAL):**
-  Nunca copie apenas o arquivo `.db` enquanto o servidor estiver gravando; use o comando oficial de backup:
+  Você pode gerar e baixar backups a quente direto pelo **Painel Admin → Dados & Manutenção**, ou via terminal:
   ```bash
   sqlite3 server/data/zurea.db ".backup 'zurea-backup-$(date +%F).db'"
   ```
@@ -530,6 +543,19 @@ O processo é idêntico no **Windows (`.exe`)**, **Linux (`.AppImage`/`.deb`)**,
   git pull && npm ci && (cd server && npm ci) && npm run build:all
   # Depois reinicie o serviço (ex.: sudo systemctl restart zurea)
   ```
+
+---
+
+### 👑 Acesso Master e Painel Admin do Servidor
+
+Quem hospeda o servidor Zurea tem acesso exclusivo à aba **Configurações → Painel Admin** (visível apenas para contas com papel `admin` conectadas ao servidor — usuários comuns e Modo Local nunca veem a aba):
+
+- **Como receber Acesso Master:**
+  - **Servidor novo:** o **1º usuário cadastrado** recebe automaticamente `role = 'admin'` (Master).
+  - **Servidor já existente ou recuperação:** defina `ADMIN_EMAIL=seu@email.com` no `.env` / `server/.env` e reinicie o servidor — a conta será promovida automaticamente no boot.
+- **Tornar o servidor privado:** acesse **Painel Admin → Políticas & Auditoria** e desative **"Permitir novos cadastros públicos"**. Novos cadastros externos retornarão `403`, enquanto você continua podendo criar contas pelo próprio painel.
+- **Backups & Manutenção:** gere backups SQLite a quente (`VACUUM INTO`), baixe o arquivo `.db`, execute `Checkpoint WAL` e limpe anexos órfãos com verificação prévia (*dry-run*).
+- **Privacidade Zero-Knowledge:** o Painel Admin exibe apenas metadados e contagens — o conteúdo das notas e os payloads criptografados do Cofre (`AES-256-GCM`) nunca são expostos.
 
 ## 📄 Licença
 

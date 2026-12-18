@@ -115,6 +115,8 @@ html[data-theme='pure'] {
   --bg-elevated: #ffffff;
   --bg-subtle: #f1f3f5;
   --bg-hover: #e9ecef;
+  --surface-1: #f8f9fa;
+  --surface-2: #f1f3f5;
   --border-subtle: #e8eaed;
   --border-strong: #d5d9df;
   --text-primary: #1a1c1e;
@@ -137,6 +139,8 @@ html[data-theme='warm-paper'] {
   --bg-elevated: #fffdf9;
   --bg-subtle: #ede6da;
   --bg-hover: #e5dccd;
+  --surface-1: #f5f0e7;
+  --surface-2: #ece5d8;
   --border-subtle: #e6dfd3;
   --border-strong: #d5cab9;
   --text-primary: #2a2520;
@@ -153,6 +157,8 @@ html[data-theme='graphite'] {
   --bg-elevated: #202227;
   --bg-subtle: #25282e;
   --bg-hover: #2d3138;
+  --surface-1: #1c1e22;
+  --surface-2: #24272d;
   --border-subtle: #2a2d33;
   --border-strong: #3b4049;
   --text-primary: #eceef2;
@@ -169,6 +175,8 @@ html[data-theme='amoled'] {
   --bg-elevated: #0e0e11;
   --bg-subtle: #151519;
   --bg-hover: #1d1d22;
+  --surface-1: #0b0b0e;
+  --surface-2: #141418;
   --border-subtle: #1e1e22;
   --border-strong: #2e2e36;
   --text-primary: #f2f2f5;
@@ -177,6 +185,15 @@ html[data-theme='amoled'] {
   --toolbar-bg: #111114;
   --toolbar-border: #26262e;
   --shadow-float: 0 16px 40px -4px rgba(0, 0, 0, 0.85), 0 4px 14px -2px rgba(0, 0, 0, 0.65);
+}
+
+/* Minimalist / Decluttered Surface Style: softer borders, separation by surface contrast */
+html[data-surface-style='minimal'] {
+  --border-subtle: transparent;
+}
+html[data-surface-style='minimal'] .zurea-card {
+  background: var(--surface-1) !important;
+  border-color: transparent !important;
 }
 
 /* Calibrated Accent Presets — Light Surfaces */
@@ -397,10 +414,44 @@ html.reduce-motion *::after {
 .zurea-editor {
   outline: none;
   font-family: var(--editor-font-family, var(--app-font-family, 'Inter', sans-serif));
-  font-size: var(--editor-font-size, 15.5px);
-  line-height: var(--editor-line-height, 1.7);
+  font-size: var(--editor-font-size, 16px);
+  line-height: var(--editor-line-height, 1.65);
   color: var(--text-primary);
   padding-left: 38px;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+/* Hide desktop left-gutter drag handles and free full text width on touch / mobile */
+@media (max-width: 767px), (pointer: coarse) {
+  .zurea-editor {
+    padding-left: 0 !important;
+  }
+  .zurea-drag-handle {
+    display: none !important;
+  }
+  .zurea-heading-toggle-btn {
+    left: -14px;
+  }
+}
+
+/* Responsive mobile editor horizontal padding driven by --editor-mobile-margin */
+@media (max-width: 767px) {
+  .zurea-doc-canvas-pad {
+    padding-left: var(--editor-mobile-margin, 20px);
+    padding-right: var(--editor-mobile-margin, 20px);
+  }
+}
+
+/* Focus Mode typewriter / active paragraph dim */
+html[data-focus-dim='true'] .zurea-focus-mode .zurea-editor > * {
+  opacity: 0.42;
+  transition: opacity 160ms ease;
+}
+html[data-focus-dim='true'] .zurea-focus-mode .zurea-editor > *:focus-within,
+html[data-focus-dim='true'] .zurea-focus-mode .zurea-editor > *.has-focus,
+html[data-focus-dim='true'] .zurea-focus-mode .zurea-editor > *:hover {
+  opacity: 1;
 }
 
 /* Mobile Experience Ergonomics */
@@ -498,7 +549,7 @@ input {
 }
 
 .zurea-editor p {
-  margin: 0.45em 0;
+  margin: var(--editor-paragraph-spacing, 0.65em) 0;
 }
 
 .zurea-editor p.is-editor-empty:first-child::before {
@@ -538,6 +589,25 @@ input {
   line-height: 1.4;
   margin: 0.8em 0 0.3em;
   color: var(--text-secondary);
+}
+
+/* Editorial Heading Scale (stronger hierarchy between H1 / H2 / H3) */
+html[data-heading-scale='editorial'] .zurea-editor h1 {
+  font-size: 2.15rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 1.35em 0 0.5em;
+}
+html[data-heading-scale='editorial'] .zurea-editor h2 {
+  font-size: 1.58rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 1.2em 0 0.45em;
+}
+html[data-heading-scale='editorial'] .zurea-editor h3 {
+  font-size: 1.22rem;
+  font-weight: 650;
+  margin: 1.05em 0 0.35em;
 }
 
 /* Callout block base layout (variant colors defined below) */
@@ -583,15 +653,38 @@ input {
   color: var(--text-primary);
 }
 
-/* Text Table */
+/* Text Table (contained horizontal scroll on narrow screens) */
+.zurea-editor .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0.9rem 0;
+  border-radius: 8px;
+}
 .zurea-editor table {
   border-collapse: collapse;
   width: 100%;
-  margin: 0.9rem 0;
-  table-layout: fixed;
+  min-width: 420px;
+  margin: 0;
+  table-layout: auto;
   overflow: hidden;
   border-radius: 8px;
   border: 1px solid var(--border-subtle);
+}
+.zurea-editor pre {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.zurea-editor svg {
+  max-width: 100%;
+}
+@media (max-width: 767px) {
+  .zurea-editor .zurea-cols-2,
+  .zurea-editor .zurea-cols-3,
+  .zurea-editor .zurea-cols-4 {
+    grid-template-columns: 1fr;
+  }
 }
 .zurea-editor th,
 .zurea-editor td {
@@ -1090,6 +1183,26 @@ textarea:focus-visible,
   .zurea-toast-enter {
     animation: none !important;
   }
+}
+
+@keyframes zureaSheetUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.zurea-sheet-enter {
+  animation: zureaSheetUp 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Mobile Sidebar Drawer: comfortable 44px touch targets & hide desktop hover clutter */
+.zurea-mobile-drawer .zurea-sidebar-row {
+  min-height: 44px;
 }
 
 /* Native Mobile / PWA Safe Area Utilities */

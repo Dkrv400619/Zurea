@@ -22,6 +22,8 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  role?: 'admin' | 'user';
+  status?: 'active' | 'disabled';
   isLocalOnly?: boolean;
 }
 
@@ -181,6 +183,7 @@ interface AuthContextValue {
   encryptionActive: boolean;
   connectionMode: ConnectionMode;
   isLocalMode: boolean;
+  isServerAdmin: boolean;
   serverUrl: string;
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
@@ -232,6 +235,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const isLocalMode = connectionMode === 'local' || Boolean(user?.isLocalOnly);
+  const isServerAdmin = Boolean(
+    connectionMode === 'server' &&
+      !isLocalMode &&
+      accessToken &&
+      user?.role === 'admin' &&
+      user?.status !== 'disabled'
+  );
 
   const rememberAccount = useCallback((u: AuthUser) => {
     const normEmail = u.email.trim().toLowerCase();
@@ -414,35 +424,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return res.user;
       } catch (err) {
         if (!isServerUnavailableError(err)) throw err;
-        // Offline Local Account Registration (requires full credentials)
-        const accounts = readLocalAccounts();
-        if (accounts.some((a) => a.email === normEmail)) {
-          throw new ConflictFailure(
-            'Local account exists',
-            'Este e-mail já está cadastrado neste dispositivo.'
-          );
-        }
-        const salt = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const passwordHash = await sha256Hex(`${salt}:${password}`);
-        const newAcc: LocalAccountRecord = {
-          id: `local-${Date.now().toString(36)}`,
-          name: name.trim(),
-          email: normEmail,
-          salt,
-          passwordHash,
-          createdAt: new Date().toISOString(),
-        };
-        writeLocalAccounts([...accounts, newAcc]);
-        const localUser: AuthUser = { id: newAcc.id, name: newAcc.name, email: newAcc.email };
-        await activateLocalEncryption(localUser.email, password);
-        setAccessToken(null);
-        setUser(localUser);
-        writeLocalSession(localUser);
-        rememberAccount(localUser);
-        setPrefillEmail(null);
-        setAuthModalOpen(false);
-        setNeedsOnboardingChoice(true);
-        return localUser;
+        throw new NetworkFailure(
+          'Server unavailable during register',
+          'Não foi possível criar conta: o servidor está desligado ou não respondeu. Ligue o servidor ou clique em "Iniciar Zurea sem uma conta".'
+        );
       }
     },
     [activateLocalEncryption, rememberAccount]
@@ -477,12 +462,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!found) {
           throw new AuthFailure(
             'Local account not found',
-            'Servidor indisponível e esta conta ainda não fez login neste dispositivo.'
+            'Não foi possível fazer login: o servidor está desligado ou não respondeu e esta conta ainda não possui login offline salvo neste dispositivo. Ligue o servidor ou clique em "Iniciar Zurea sem uma conta".'
           );
         }
         const hash = await sha256Hex(`${found.salt}:${password}`);
         if (hash !== found.passwordHash) {
-          throw new AuthFailure('Invalid local password', 'E-mail ou senha incorretos.');
+          throw new AuthFailure(
+            'Invalid local password',
+            'Não foi possível fazer login: o servidor está desligado e a senha não confere com a última senha salva neste dispositivo.'
+          );
         }
         const localUser: AuthUser = { id: found.id, name: found.name, email: found.email };
         await activateLocalEncryption(localUser.email, password);
@@ -492,6 +480,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rememberAccount(localUser);
         setPrefillEmail(null);
         setAuthModalOpen(false);
+        try {
+          const { useWorkspaceSyncStore } = await import('./stores/useWorkspaceSyncStore');
+          useWorkspaceSyncStore.setState({
+            syncToast:
+              'Servidor desligado — você entrou em modo offline local. A sincronização voltará quando o servidor ficar online.',
+          });
+        } catch {
+          // ignore
+        }
         return localUser;
       }
     },
@@ -668,6 +665,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       encryptionActive,
       connectionMode,
       isLocalMode,
+      isServerAdmin,
       serverUrl,
       authModalOpen,
       authModalMode,
@@ -699,6 +697,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       encryptionActive,
       connectionMode,
       isLocalMode,
+      isServerAdmin,
       serverUrl,
       authModalOpen,
       authModalMode,

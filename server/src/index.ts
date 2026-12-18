@@ -8,6 +8,7 @@ import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import './db.js';
 import { authRouter } from './routes/auth.js';
+import { adminRouter } from './routes/adminRoutes.js';
 import { workspaceRouter } from './routes/workspace.js';
 import { attachmentsRouter } from './routes/attachments.js';
 import {
@@ -137,6 +138,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
 });
 
 app.use('/api/auth', authRouter);
+app.use('/api/admin', adminRouter);
 app.use('/api', documentVersionsRouter);
 app.use('/api', workspaceRouter);
 

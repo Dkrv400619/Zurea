@@ -110,6 +110,9 @@ import {
 import { BlockActionMenu } from './editor/BlockActionMenu';
 import { InlineCommentsPopover } from './editor/InlineCommentsPopover';
 import { MobileEditorToolbar } from './editor/MobileEditorToolbar';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
+import { resolveEditorSettings } from '../utils/appearance';
 import { saveAttachmentBlob } from '../store/attachmentsDb';
 import { uid } from '../utils/id';
 
@@ -335,6 +338,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const docComments = useMemo(() => docCommentsRaw ?? [], [docCommentsRaw]);
   const openCommentsCount = useMemo(() => docComments.filter((c) => !c.resolved).length, [docComments]);
 
+  const { isMobile } = useVirtualKeyboard();
+  const editorSettings = useMemo(() => resolveEditorSettings(settings), [settings]);
+  const [mobileReadOnly, setMobileReadOnly] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768 && editorSettings.openMobileInReadMode
+  );
+  const [mobileSlashQuery, setMobileSlashQuery] = useState('');
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
+
   const highlightPalette = settings?.highlightColors ?? DEFAULT_HIGHLIGHT_COLORS;
   const textColorPalette = settings?.textColors ?? DEFAULT_TEXT_COLORS;
   const fontSizePalette = settings?.fontSizes ?? DEFAULT_FONT_SIZES;
@@ -485,6 +496,31 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       editor.commands.setContent(content || '<p></p>', false);
     }
   }, [content, editor]);
+
+  // Reset mobile read-mode whenever switching notes or toggling the editor preference
+  useEffect(() => {
+    setMobileReadOnly(isMobile && editorSettings.openMobileInReadMode);
+  }, [docKey, isMobile, editorSettings.openMobileInReadMode]);
+
+  // Keep TipTap editable flag synced with mobileReadOnly (prevents accidental keyboard popup on open/scroll)
+  useEffect(() => {
+    if (!editor) return;
+    const shouldBeEditable = !isMobile || !mobileReadOnly;
+    if (editor.isEditable !== shouldBeEditable) {
+      editor.setEditable(shouldBeEditable);
+    }
+  }, [editor, isMobile, mobileReadOnly]);
+
+  const activateMobileEditing = useCallback(() => {
+    if (!isMobile || !mobileReadOnly) return;
+    setMobileReadOnly(false);
+    window.requestAnimationFrame(() => {
+      if (editor) {
+        editor.setEditable(true);
+        editor.commands.focus();
+      }
+    });
+  }, [editor, isMobile, mobileReadOnly]);
 
   interface WikiCandidateItem {
     id: string;
@@ -2135,8 +2171,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         }}
       />
 
-      {/* Quick Media / Comments Action Bar */}
-      <div className="flex flex-wrap items-center justify-end gap-1.5 mb-2 pl-9">
+      {/* Quick Media / Comments Action Bar (Desktop only — mobile uses MobileEditorToolbar & Slash Sheet) */}
+      <div className="hidden md:flex flex-wrap items-center justify-end gap-1.5 mb-2 pl-9">
         <button
           type="button"
           onClick={() => imageUploadInputRef.current?.click()}
@@ -2234,7 +2270,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               }
             }}
             title="Arraste para mover o bloco • Clique para abrir ações"
-            className="absolute left-0.5 z-20 w-5 h-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity"
+            className="zurea-drag-handle absolute left-0.5 z-20 w-5 h-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity"
             style={{ top: Math.max(0, active.top + 2) }}
           >
             <GripVertical size={14} />
@@ -2963,7 +2999,49 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       </BubbleMenu>
       </div>
 
-      <EditorContent editor={editor} />
+      {/* Discreet Mobile Read-Mode Edit Pill (avoids accidental keyboard popups while reading) */}
+      {isMobile && mobileReadOnly && (
+        <div className="zurea-no-print md:hidden mb-2 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={activateMobileEditing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border active:scale-95 transition-transform cursor-pointer"
+            style={{
+              background: 'var(--surface-1)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <SquarePen size={13} style={{ color: 'var(--accent)' }} />
+            <span>Editar nota</span>
+          </button>
+        </div>
+      )}
+
+      <div
+        onTouchStart={(e) => {
+          if (!isMobile || !mobileReadOnly || e.touches.length !== 1) return;
+          tapStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchEnd={(e) => {
+          if (!isMobile || !mobileReadOnly || !tapStartRef.current) return;
+          const start = tapStartRef.current;
+          tapStartRef.current = null;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          const target = e.target as HTMLElement | null;
+          // Do not trigger edit mode when tapping interactive controls (links, checkboxes, toggles)
+          if (target?.closest?.('a, button, input, label, [data-toggle-control="true"], .zurea-wiki-link')) {
+            return;
+          }
+          const moved = Math.hypot(t.clientX - start.x, t.clientY - start.y);
+          if (moved < 10) {
+            activateMobileEditing();
+          }
+        }}
+      >
+        <EditorContent editor={editor} />
+      </div>
 
       {/* Fibery-style ⋮⋮ Block Action Menu */}
       {blockMenu && (
@@ -3089,8 +3167,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </div>
       )}
 
-      {/* Full Fibery-Style / Slash Command Menu */}
-      {slashState.open && filteredSlashItems.length > 0 && (
+      {/* Full Fibery-Style / Slash Command Menu (Desktop floating popover; Mobile Bottom Sheet) */}
+      {slashState.open && !isMobile && filteredSlashItems.length > 0 && (
         <div
           className="absolute z-30 w-72 py-1.5 rounded-xl border overflow-hidden"
           style={{
@@ -3135,6 +3213,103 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           </div>
         </div>
       )}
+
+      {/* Mobile Slash Menu Bottom Sheet (categorized: Texto, Blocos, Mídia, Bases) */}
+      <MobileBottomSheet
+        open={slashState.open && isMobile}
+        onClose={() => {
+          setSlashState((p) => ({ ...p, open: false }));
+          setMobileSlashQuery('');
+        }}
+        title="Inserir bloco"
+        maxHeight="76dvh"
+      >
+        {(() => {
+          const q = (mobileSlashQuery || slashState.query).trim().toLowerCase();
+          const mapToMobileCat = (group: string): 'Texto' | 'Blocos' | 'Mídia' | 'Bases' => {
+            const g = group.toLowerCase();
+            if (g.includes('mídia') || g.includes('media') || g.includes('embed') || g.includes('anexo')) {
+              return 'Mídia';
+            }
+            if (g.includes('base') || g.includes('database') || g.includes('link') || g.includes('página') || g.includes('gráfico')) {
+              return 'Bases';
+            }
+            if (g.includes('título') || g.includes('texto') || g.includes('básico') || g.includes('basic')) {
+              return 'Texto';
+            }
+            return 'Blocos';
+          };
+          const items = allSlashItems.filter(
+            (it) =>
+              !q ||
+              it.label.toLowerCase().includes(q) ||
+              (it.keywords ?? '').toLowerCase().includes(q) ||
+              it.group.toLowerCase().includes(q)
+          );
+          const categories: Array<'Texto' | 'Blocos' | 'Mídia' | 'Bases'> = [
+            'Texto',
+            'Blocos',
+            'Mídia',
+            'Bases',
+          ];
+          return (
+            <div className="space-y-3">
+              <div
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+              >
+                <Search size={15} className="text-[var(--text-muted)] shrink-0" />
+                <input
+                  type="search"
+                  value={mobileSlashQuery}
+                  onChange={(e) => setMobileSlashQuery(e.target.value)}
+                  placeholder="Filtrar blocos (título, lista, callout, tabela...)"
+                  className="flex-1 bg-transparent outline-none text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                />
+              </div>
+
+              {items.length === 0 ? (
+                <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
+                  Nenhum bloco encontrado para &ldquo;{q}&rdquo;.
+                </p>
+              ) : (
+                categories.map((cat) => {
+                  const catItems = items.filter((it) => mapToMobileCat(it.group) === cat);
+                  if (catItems.length === 0) return null;
+                  return (
+                    <div key={cat} className="space-y-1.5">
+                      <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                        {cat}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {catItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              setMobileSlashQuery('');
+                              runSlash(item.command);
+                            }}
+                            className="min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-left active:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                            style={{ background: 'var(--surface-1)' }}
+                          >
+                            <span className="w-6 h-6 flex items-center justify-center rounded-lg text-[var(--accent)] shrink-0">
+                              {item.icon}
+                            </span>
+                            <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                              {item.label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          );
+        })()}
+      </MobileBottomSheet>
 
       {/* PageCard Existing Target Picker Modal */}
       {pageCardPickerOpen && (() => {
@@ -3250,9 +3425,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         );
       })()}
 
-      {/* Mobile formatting toolbar positioned above virtual keyboard via visualViewport */}
+      {/* Mobile formatting toolbar positioned above virtual keyboard via visualViewport + Capacitor Keyboard */}
       <MobileEditorToolbar
         editor={editor}
+        onTriggerSlashSheet={() => {
+          if (!editor) return;
+          setMobileSlashQuery('');
+          setSlashState({
+            open: true,
+            query: '',
+            top: 0,
+            left: 0,
+            from: editor.state.selection.from,
+          });
+        }}
         onTriggerWikiLink={() => {
           editor?.chain().focus().insertContent('[[').run();
         }}
@@ -3261,6 +3447,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         }}
         onTriggerAttachment={() => {
           fileUploadInputRef.current?.click();
+        }}
+        onDismissKeyboard={() => {
+          if (editorSettings.openMobileInReadMode) {
+            setMobileReadOnly(true);
+          }
         }}
       />
     </div>

@@ -1,5 +1,9 @@
 export type SurfaceTheme = 'pure' | 'warm-paper' | 'graphite' | 'amoled';
 
+import type { MobileNavConfig } from '../core/navigation/mobileNavConfig';
+
+export type { MobileNavActionId, MobileNavConfig } from '../core/navigation/mobileNavConfig';
+
 export type ThemeMode = 'light' | 'dark' | 'dark-deep' | SurfaceTheme;
 
 export type AccentPresetId =
@@ -13,17 +17,47 @@ export type AccentPresetId =
 
 export type AppearanceFontFamily = 'sans' | 'serif' | 'mono';
 
-export type PageWidthMode = 'narrow' | 'standard' | 'full';
+export type UiFontFamily = 'system' | 'sans';
 
-export type UiDensityMode = 'comfortable' | 'compact';
+export type PageWidthMode = 'narrow' | 'standard' | 'wide' | 'full';
+
+export type UiDensityMode = 'compact' | 'default' | 'comfortable';
+
+export type SurfaceStyleMode = 'structured' | 'minimal';
+
+export type EditorLineHeightMode = 'compact' | 'comfortable' | 'wide';
+
+export type EditorParagraphSpacingMode = 'compact' | 'normal' | 'wide';
+
+export type EditorMobileMarginMode = 'compact' | 'standard' | 'comfortable';
+
+export type EditorHeadingScaleMode = 'balanced' | 'editorial';
 
 export interface AppearanceSettings {
   theme: SurfaceTheme;
+  followSystemTheme?: boolean;
+  preferredLightTheme?: 'pure' | 'warm-paper';
+  preferredDarkTheme?: 'graphite' | 'amoled';
   accentColor: AccentPresetId | string;
+  surfaceStyle?: SurfaceStyleMode;
+  uiFontFamily?: UiFontFamily;
   fontFamily: AppearanceFontFamily;
   fontSize: 'sm' | 'md' | 'lg';
   pageWidth: PageWidthMode;
   uiDensity: UiDensityMode;
+}
+
+export interface EditorSettings {
+  fontSizePx: number; // 14..20
+  lineHeight: EditorLineHeightMode; // 1.45 | 1.65 | 1.85
+  paragraphSpacing: EditorParagraphSpacingMode; // compact | normal | wide
+  desktopWidth: PageWidthMode; // narrow (680px) | standard (780px) | wide (960px) | full (100%)
+  mobileMargin: EditorMobileMarginMode; // compact (14px) | standard (20px) | comfortable (26px)
+  headingScale: EditorHeadingScaleMode; // balanced | editorial
+  autoHideHeaderOnScroll: boolean;
+  openMobileInReadMode: boolean;
+  showWordCountFooter: boolean;
+  focusModeDimParagraphs: boolean;
 }
 
 export interface DocumentCover {
@@ -559,10 +593,12 @@ export interface WorkspaceSettings {
   numberFormat?: '1.234.567,89' | '1,234,567.89';
   // Appearance & Navigation
   appearance?: AppearanceSettings;
+  editor?: Partial<EditorSettings>;
   showTabBar?: boolean;
   sidebarPrefs?: SidebarPrefs;
   homeConfig?: HomeConfig;
   vaultConfig?: VaultConfig;
+  mobileNav?: MobileNavConfig;
   tutorialsDismissed?: boolean;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';

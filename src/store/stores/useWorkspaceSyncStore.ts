@@ -24,7 +24,15 @@ import {
   parseObsidianVaultFolder,
   parseObsidianVaultZip,
 } from '../../utils/obsidianVault';
-import { normalizeSurfaceTheme, resolveAppearance } from '../../utils/appearance';
+import {
+  clampEditorFontSizePx,
+  fontSizePxToLegacy,
+  legacyFontSizeToPx,
+  normalizeSurfaceTheme,
+  normalizeUiDensity,
+  resolveAppearance,
+  resolveEditorSettings,
+} from '../../utils/appearance';
 import {
   applyTutorialSeedToWorkspace,
   removeTutorialItemsFromWorkspace,
@@ -383,15 +391,42 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   updateSettings: (patch) => {
     set((s) => {
       const currentAp = resolveAppearance(s.theme, s.settings);
+      const currentEditor = resolveEditorSettings(s.settings);
+      const nextEditor = {
+        ...currentEditor,
+        ...(patch.editor ?? {}),
+        ...(patch.editor?.fontSizePx !== undefined
+          ? { fontSizePx: clampEditorFontSizePx(patch.editor.fontSizePx, currentEditor.fontSizePx) }
+          : patch.editorFontSize && !patch.editor
+            ? { fontSizePx: legacyFontSizeToPx(patch.editorFontSize) }
+            : patch.appearance?.fontSize && !patch.editor
+              ? { fontSizePx: legacyFontSizeToPx(patch.appearance.fontSize) }
+              : {}),
+        ...(patch.appearance?.pageWidth && !patch.editor?.desktopWidth
+          ? { desktopWidth: patch.appearance.pageWidth }
+          : typeof patch.defaultWideDocs === 'boolean' && !patch.editor?.desktopWidth
+            ? { desktopWidth: patch.defaultWideDocs ? ('full' as const) : ('standard' as const) }
+            : {}),
+      };
+
       const nextAppearance = patch.appearance
-        ? { ...currentAp, ...patch.appearance }
+        ? {
+            ...currentAp,
+            ...patch.appearance,
+            pageWidth: patch.editor?.desktopWidth ?? patch.appearance.pageWidth ?? currentAp.pageWidth,
+            fontSize: patch.editor?.fontSizePx !== undefined
+              ? fontSizePxToLegacy(nextEditor.fontSizePx)
+              : (patch.appearance.fontSize ?? currentAp.fontSize),
+          }
         : {
             ...currentAp,
             ...(patch.accentColor ? { accentColor: patch.accentColor } : {}),
-            ...(patch.editorFontSize ? { fontSize: patch.editorFontSize } : {}),
-            ...(patch.uiDensity
-              ? { uiDensity: patch.uiDensity === 'compact' ? ('compact' as const) : ('comfortable' as const) }
-              : {}),
+            ...(patch.editor?.fontSizePx !== undefined
+              ? { fontSize: fontSizePxToLegacy(nextEditor.fontSizePx) }
+              : patch.editorFontSize
+                ? { fontSize: patch.editorFontSize }
+                : {}),
+            ...(patch.uiDensity ? { uiDensity: normalizeUiDensity(patch.uiDensity) } : {}),
             ...(patch.fontFamily
               ? {
                   fontFamily:
@@ -402,9 +437,11 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
                         : ('sans' as const),
                 }
               : {}),
-            ...(typeof patch.defaultWideDocs === 'boolean'
-              ? { pageWidth: patch.defaultWideDocs ? ('full' as const) : ('standard' as const) }
-              : {}),
+            ...(patch.editor?.desktopWidth
+              ? { pageWidth: patch.editor.desktopWidth }
+              : typeof patch.defaultWideDocs === 'boolean'
+                ? { pageWidth: patch.defaultWideDocs ? ('full' as const) : ('standard' as const) }
+                : {}),
           };
       const nextTheme = patch.appearance?.theme ? normalizeSurfaceTheme(patch.appearance.theme) : s.theme;
       return {
@@ -416,6 +453,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
           ...s.settings,
           ...patch,
           appearance: nextAppearance,
+          editor: nextEditor,
         },
       };
     });

@@ -52,6 +52,7 @@ import {
   Palette,
   BookOpen,
   Settings,
+  Shield,
   Link2,
   Copy,
   Pencil,
@@ -79,6 +80,8 @@ import { ZureaLogo } from './ZureaLogo';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { IconPickerPopover } from './NotionMediaPickers';
+import { MobileBottomSheet } from './MobileBottomSheet';
+import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import {
   DocumentItem,
   SidebarItemSort,
@@ -221,7 +224,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   onNavigateMobile,
 }) => {
-  const { user, isLocalMode, openAuthModal, openConnectionModal, logout, switchAccount } = useAuth();
+  const { user, isLocalMode, isServerAdmin, openAuthModal, openConnectionModal, logout, switchAccount } = useAuth();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const route = useNavigationStore((s) => s.route);
   const setRoute = useNavigationStore((s) => s.setRoute);
@@ -297,6 +300,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       }
     : null;
   const { showConfirm, showPrompt } = useDialog();
+  const { isMobile } = useVirtualKeyboard();
 
   const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const [localUi] = useState<LocalSidebarUiState>(() => loadLocalSidebarUi());
@@ -2486,8 +2490,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className="px-2.5 py-2 border-b mb-1"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
-                    <div className="font-semibold text-[13px] text-[var(--text-primary)] truncate">
-                      {user.name}
+                    <div className="font-semibold text-[13px] text-[var(--text-primary)] truncate flex items-center gap-1.5">
+                      <span className="truncate">{user.name}</span>
+                      {isServerAdmin && (
+                        <span
+                          className="shrink-0 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold uppercase tracking-wide"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          Master
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)] truncate">
                       {user.email}
@@ -2524,6 +2536,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </>
                   ) : (
                     <>
+                      {isServerAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            setRoute({ page: 'settings' });
+                            window.setTimeout(() => {
+                              window.dispatchEvent(
+                                new CustomEvent('zurea:open-settings-tab', { detail: 'admin' })
+                              );
+                            }, 40);
+                            onNavigateMobile?.();
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                        >
+                          <Shield size={13.5} style={{ color: 'var(--accent)' }} />
+                          <span>Painel Admin</span>
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() => {
@@ -2897,8 +2929,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       )}
 
-      {/* Fibery Fixed-Position "..." & Right-Click Context Menu (Space, Database, Document, View, Whiteboard) */}
-      {contextMenu && (() => {
+      {/* Fibery Fixed-Position "..." & Right-Click Context Menu (Desktop popover) */}
+      {contextMenu && !isMobile && (() => {
         if (contextMenu.kind === 'space') {
           const sp = state.spaces.find((s) => s.id === contextMenu.id);
           if (!sp) return null;
@@ -3487,6 +3519,266 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         );
       })()}
+
+      {/* Mobile Sidebar Context Menu Bottom Sheet (Renomear, Mover, Proteger no Cofre, Duplicar, Excluir) */}
+      <MobileBottomSheet
+        open={Boolean(contextMenu && isMobile)}
+        onClose={() => setContextMenu(null)}
+        title={(() => {
+          if (!contextMenu) return '';
+          if (contextMenu.kind === 'space') {
+            return state.spaces.find((s) => s.id === contextMenu.id)?.name ?? 'Espaço';
+          }
+          if (contextMenu.kind === 'document') {
+            const d = state.documents.find((x) => x.id === contextMenu.id);
+            return d && !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+              ? d.title || 'Sem título'
+              : 'Nota protegida';
+          }
+          if (contextMenu.kind === 'database') {
+            return state.databases.find((x) => x.id === contextMenu.id)?.name ?? 'Base';
+          }
+          if (contextMenu.kind === 'view') {
+            return state.views.find((x) => x.id === contextMenu.id)?.name ?? 'Visualização';
+          }
+          return state.whiteboards.find((x) => x.id === contextMenu.id)?.name ?? 'Whiteboard';
+        })()}
+      >
+        {contextMenu && (() => {
+          const sp = contextMenu.kind === 'space' ? state.spaces.find((s) => s.id === contextMenu.id) : null;
+          const doc = contextMenu.kind === 'document' ? state.documents.find((d) => d.id === contextMenu.id) : null;
+          const db = contextMenu.kind === 'database' ? state.databases.find((d) => d.id === contextMenu.id) : null;
+          const v = contextMenu.kind === 'view' ? state.views.find((x) => x.id === contextMenu.id) : null;
+          const wb = contextMenu.kind === 'whiteboard' ? state.whiteboards.find((x) => x.id === contextMenu.id) : null;
+          const docSealed = Boolean(doc && isItemLockedAndSealed(doc, state.spaces, isVaultUnlocked));
+          const vaultEnabled = Boolean(settings?.vaultConfig?.enabled);
+
+          return (
+            <div className="space-y-2 text-[14px]">
+              {sp && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      createDocument(sp.id, 'Sem título');
+                      setContextMenu(null);
+                      onNavigateMobile?.();
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <FileText size={17} className="text-[var(--accent)]" />
+                    <span>Nova Nota neste espaço</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenaming({ kind: 'space', id: sp.id, value: sp.name });
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Pencil size={17} className="text-[var(--text-secondary)]" />
+                    <span>Renomear espaço</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContextMenu(null);
+                      if (!vaultEnabled) {
+                        setRoute({ page: 'settings' });
+                        onNavigateMobile?.();
+                        return;
+                      }
+                      void useVaultStore.getState().toggleSpaceLocked(sp.id, !sp.isLocked);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    {sp.isLocked ? <Unlock size={17} className="text-emerald-500" /> : <Lock size={17} style={{ color: 'var(--accent)' }} />}
+                    <span>{sp.isLocked ? 'Remover do Cofre' : 'Proteger no Cofre'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const spId = sp.id;
+                      const spName = sp.name;
+                      setContextMenu(null);
+                      const ok = await showConfirm({
+                        title: `Excluir espaço "${spName}"?`,
+                        message: 'Todos os documentos, bases e visualizações dentro deste espaço serão removidos.',
+                        confirmLabel: 'Excluir',
+                        danger: true,
+                      });
+                      if (ok) deleteSpace(spId);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-red-500 active:bg-red-500/10 cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Trash2 size={17} />
+                    <span>Excluir espaço</span>
+                  </button>
+                </>
+              )}
+
+              {doc && !docSealed && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRenaming({ kind: 'document', id: doc.id, value: doc.title });
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Pencil size={17} className="text-[var(--text-secondary)]" />
+                    <span>Renomear</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      duplicateDocument(doc.id);
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Copy size={17} className="text-[var(--text-secondary)]" />
+                    <span>Duplicar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContextMenu(null);
+                      if (!vaultEnabled) {
+                        setRoute({ page: 'settings' });
+                        onNavigateMobile?.();
+                        return;
+                      }
+                      void useVaultStore.getState().toggleDocumentLocked(doc.id, !doc.isLocked);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    {doc.isLocked ? <Unlock size={17} className="text-emerald-500" /> : <Lock size={17} style={{ color: 'var(--accent)' }} />}
+                    <span>{doc.isLocked ? 'Remover do Cofre' : 'Proteger no Cofre'}</span>
+                  </button>
+                  <div className="space-y-1 pt-1">
+                    <div className="px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Mover para espaço
+                    </div>
+                    <div className="max-h-36 overflow-y-auto space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          moveDocument(doc.id, null, null);
+                          setContextMenu(null);
+                        }}
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-xl text-left text-[13px] text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                        style={{ background: 'var(--surface-1)' }}
+                      >
+                        🔒 Privado (Pessoal)
+                      </button>
+                      {state.spaces
+                        .filter((s) => !s.isTutorial && s.id !== doc.spaceId)
+                        .map((targetSp) => (
+                          <button
+                            key={targetSp.id}
+                            type="button"
+                            onClick={() => {
+                              moveDocument(doc.id, targetSp.id, null);
+                              setContextMenu(null);
+                            }}
+                            className="w-full min-h-[40px] px-3 py-1.5 rounded-xl text-left text-[13px] text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                            style={{ background: 'var(--surface-1)' }}
+                          >
+                            {targetSp.icon || '📁'} {targetSp.name}
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      deleteDocument(doc.id);
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-red-500 active:bg-red-500/10 cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Trash2 size={17} />
+                    <span>Mover para Lixeira</span>
+                  </button>
+                </>
+              )}
+
+              {doc && docSealed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setContextMenu(null);
+                    useVaultStore.getState().openUnlockModal('Desbloqueie o cofre para gerenciar esta nota.');
+                  }}
+                  className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left font-medium cursor-pointer"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  <Lock size={17} />
+                  <span>Desbloquear Cofre para gerenciar</span>
+                </button>
+              )}
+
+              {(db || v || wb) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (db) setRenaming({ kind: 'database', id: db.id, value: db.name });
+                      else if (v) setRenaming({ kind: 'view', id: v.id, value: v.name });
+                      else if (wb) setRenaming({ kind: 'whiteboard', id: wb.id, value: wb.name });
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Pencil size={17} className="text-[var(--text-secondary)]" />
+                    <span>Renomear</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (db) duplicateDatabase(db.id);
+                      else if (v) duplicateView(v.id);
+                      else if (wb) duplicateWhiteboard(wb.id);
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Copy size={17} className="text-[var(--text-secondary)]" />
+                    <span>Duplicar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (db) deleteDatabase(db.id);
+                      else if (v) deleteView(v.id);
+                      else if (wb) deleteWhiteboard(wb.id);
+                      setContextMenu(null);
+                    }}
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl flex items-center gap-3 text-left text-red-500 active:bg-red-500/10 cursor-pointer"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <Trash2 size={17} />
+                    <span>Excluir</span>
+                  </button>
+                </>
+              )}
+            </div>
+          );
+        })()}
+      </MobileBottomSheet>
 
       {/* Mini Toast Notification */}
       {toast && (

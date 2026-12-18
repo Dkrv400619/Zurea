@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { db } from '../db.js';
+import { db, getDynamicServerSettings } from '../db.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 
 export const attachmentsRouter = Router();
@@ -144,6 +144,22 @@ attachmentsRouter.post(
     if (body.length > config.maxAttachmentBytes) {
       res.status(413).json({ error: 'Arquivo excede o limite máximo permitido.' });
       return;
+    }
+
+    // Enforce optional per-user storage quota configured by server admin
+    const { maxStorageMbPerUser } = getDynamicServerSettings();
+    if (maxStorageMbPerUser > 0) {
+      const usageRow = db
+        .prepare('SELECT COALESCE(SUM(size_bytes), 0) as total FROM attachments WHERE user_id = ?')
+        .get(req.auth!.userId) as { total: number } | undefined;
+      const usedBytes = Number(usageRow?.total ?? 0);
+      const quotaBytes = maxStorageMbPerUser * 1024 * 1024;
+      if (usedBytes + body.length > quotaBytes) {
+        res.status(413).json({
+          error: `Limite de armazenamento por usuário atingido (${maxStorageMbPerUser} MB).`,
+        });
+        return;
+      }
     }
 
     const mimeType = normalizeMimeType(req.headers['content-type']);

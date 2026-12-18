@@ -128,24 +128,25 @@ export const HomePage: React.FC = () => {
     .slice(0, 6);
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-6 sm:px-10 py-10">
-      <div className="max-w-4xl mx-auto space-y-8">
+    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-10 py-6 sm:py-10 pb-20 md:pb-10">
+      <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
         {/* Header */}
-        <div className="space-y-4">
+        <div className="space-y-3 sm:space-y-4">
           <div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
               Bem-vindo ao {state.workspaceName}
             </h1>
-            <p className="text-[13.5px] text-[var(--text-secondary)] mt-1">
-              {state.spaces.length} Spaces · {state.databases.length} Databases ·{' '}
-              {state.documents.filter((d) => !d.deletedAt).length} Documentos ·{' '}
-              {state.entities.filter((e) => !e.deletedAt).length} Registros (salvo localmente)
+            <p className="text-[12.5px] sm:text-[13.5px] text-[var(--text-secondary)] mt-1">
+              {state.spaces.length} Espaços · {state.documents.filter((d) => !d.deletedAt).length} Notas
+              <span className="hidden sm:inline">
+                {' '}· {state.databases.length} Databases · {state.entities.filter((e) => !e.deletedAt).length} Registros (salvo localmente)
+              </span>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               onClick={() => setSearchOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <Search size={14} />
@@ -154,7 +155,7 @@ export const HomePage: React.FC = () => {
                 Ctrl K
               </kbd>
             </button>
-            <div className="relative">
+            <div className="relative hidden sm:block">
               <button
                 onClick={() => setVaultMenuOpen((v) => !v)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
@@ -201,7 +202,7 @@ export const HomePage: React.FC = () => {
             <button
               onClick={() => exportObsidianVault()}
               title="Exportar workspace inteiro como Vault do Obsidian (.zip com .md + .canvas)"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <Package size={14} className="text-purple-500" />
@@ -209,7 +210,7 @@ export const HomePage: React.FC = () => {
             </button>
             <button
               onClick={() => createDocument(state.spaces[0]?.id ?? null, 'New document')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white cursor-pointer whitespace-nowrap"
               style={{ background: 'var(--accent)' }}
             >
               <Plus size={15} />
@@ -234,7 +235,7 @@ export const HomePage: React.FC = () => {
                     <button
                       key={`doc-${doc.id}`}
                       onClick={() => setRoute({ page: 'document', id: doc.id })}
-                      className="flex items-center gap-3 p-3.5 rounded-xl border text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+                      className="zurea-card flex items-center gap-3 p-3 sm:p-3.5 rounded-xl border text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
                       style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                     >
                       <span className="text-xl">{doc.icon || '📄'}</span>
@@ -308,14 +309,14 @@ export const HomePage: React.FC = () => {
               Documentos Recentes
             </h2>
             <div
-              className="rounded-xl border divide-y"
+              className="zurea-card rounded-xl border divide-y"
               style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
               {recentDocs.map((doc) => (
                 <button
                   key={doc.id}
                   onClick={() => setRoute({ page: 'document', id: doc.id })}
-                  className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 sm:px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
