@@ -302,6 +302,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAccessToken(null);
     setUser(LOCAL_ONLY_USER);
     setAuthModalOpen(false);
+    setAuthLoading(false);
     try {
       if (localStorage.getItem(ONBOARDING_DONE_KEY) !== 'true') {
         setNeedsOnboardingChoice(true);
@@ -408,7 +409,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { name, email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 6000,
+          timeoutMs: 4000,
         });
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
@@ -441,7 +442,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 6000,
+          timeoutMs: 4000,
         });
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
@@ -508,11 +509,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
+      const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T | void> =>
+        Promise.race([p, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
+
       try {
-        // Best-effort final sync before revoking session so recent edits are saved to server
+        // Best-effort final sync capped at 1.5s so logout NEVER hangs when server is off
         if (accessToken) {
           const { useWorkspaceSyncStore } = await import('./stores/useWorkspaceSyncStore');
-          await useWorkspaceSyncStore.getState().syncNow().catch(() => {});
+          await withTimeout(
+            useWorkspaceSyncStore.getState().syncNow().catch(() => {}),
+            1500
+          );
         }
       } catch {
         // ignore
@@ -520,13 +527,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       try {
         const { useVaultStore } = await import('./stores/useVaultStore');
-        await useVaultStore.getState().lockVault().catch(() => {});
+        await withTimeout(useVaultStore.getState().lockVault().catch(() => {}), 1000);
       } catch {
         // ignore
       }
 
       try {
-        await httpRequest('/auth/logout', { method: 'POST', maxRetries: 0, timeoutMs: 3000 });
+        await httpRequest('/auth/logout', { method: 'POST', maxRetries: 0, timeoutMs: 1500 });
       } catch {
         // ignore if offline
       }
