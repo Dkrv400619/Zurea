@@ -1,0 +1,896 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  ClockAlert,
+  Eye,
+  EyeOff,
+  Globe,
+  HardDrive,
+  KeyRound,
+  Loader2,
+  Lock,
+  Mail,
+  RefreshCw,
+  Server,
+  ShieldCheck,
+  User,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { AuthModalMode, AuthModalView, useAuth } from '../../store/AuthContext';
+import { useServerStatusStore } from '../../core/http/serverStatus';
+import {
+  getRecentServerUrls,
+  getSavedServerUrl,
+  getServerDisplayHost,
+  removeRecentServerUrl,
+  ServerConnectionTestResult,
+  testServerConnection,
+} from '../../core/config/apiConfig';
+import { ZureaLogo } from '../ZureaLogo';
+import { toAppFailure } from '../../core/errors/AppFailure';
+import {
+  sanitizeTextInput,
+  validateEmail,
+  validateStrongPassword,
+} from '../../core/security/validation';
+
+export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required = false }) => {
+  const {
+    authModalOpen,
+    authModalMode,
+    authModalView,
+    closeAuthModal,
+    login,
+    register,
+    forgotPassword,
+    resetPassword,
+    changePassword,
+    startLocalMode,
+    updateServerUrl,
+    prefillEmail,
+    clearPrefillEmail,
+    recentAccounts,
+    removeRecentAccount,
+    user,
+    isLocalMode,
+    serverUrl,
+  } = useAuth();
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+
+  const serverStatus = useServerStatusStore((s) => s.status);
+  const serverHost = useServerStatusStore((s) => s.serverHost);
+  const checkServerHealth = useServerStatusStore((s) => s.checkServerHealth);
+  const isServerDown = !isLocalMode && serverStatus !== 'online';
+  const isCheckingServer = serverStatus === 'checking';
+
+  const [view, setView] = useState<AuthModalView>(authModalView);
+  const [mode, setMode] = useState<AuthModalMode>(authModalMode);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [resetCode, setResetCode] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // Custom server configuration view state
+  const [serverInput, setServerInput] = useState(() => getSavedServerUrl());
+  const [recentServers, setRecentServers] = useState<string[]>(() => getRecentServerUrls());
+  const [testingServer, setTestingServer] = useState(false);
+  const [testResult, setTestResult] = useState<ServerConnectionTestResult | null>(null);
+
+  useEffect(() => {
+    setMode(authModalMode);
+    setView(authModalMode === 'change-password' ? 'auth' : authModalView);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setDevCodeHint(null);
+    setResetStep('request');
+    setTestResult(null);
+    setServerInput(getSavedServerUrl());
+    setRecentServers(getRecentServerUrls());
+  }, [authModalMode, authModalView, authModalOpen]);
+
+  useEffect(() => {
+    if (prefillEmail !== null) {
+      setEmail(prefillEmail);
+      setPassword('');
+      setMode('login');
+      setView('auth');
+      clearPrefillEmail();
+      if (prefillEmail) {
+        window.setTimeout(() => passwordInputRef.current?.focus(), 60);
+      }
+    }
+  }, [prefillEmail, clearPrefillEmail]);
+
+  if (!required && !authModalOpen) return null;
+
+  const pwCheck = validateStrongPassword(password);
+  const activeServerLabel = serverUrl ? getServerDisplayHost() : 'Mesma origem (/api)';
+
+  const handleTestServer = async (targetUrl = serverInput) => {
+    setTestingServer(true);
+    setTestResult(null);
+    setErrorMsg(null);
+    try {
+      const res = await testServerConnection(targetUrl);
+      setTestResult(res);
+    } finally {
+      setTestingServer(false);
+    }
+  };
+
+  const handleSaveServer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    const saved = updateServerUrl(serverInput.trim() || null);
+    if (!saved.valid) {
+      setErrorMsg(saved.error || 'URL de servidor inválida.');
+      return;
+    }
+
+    setRecentServers(getRecentServerUrls());
+    setView('auth');
+    setMode('login');
+    setSuccessMsg(
+      saved.normalized
+        ? `Servidor configurado: ${saved.normalized}. Agora entre ou crie sua conta.`
+        : 'Usando o servidor da mesma origem (/api).'
+    );
+    checkServerHealth().catch(() => {});
+  };
+
+  const handleSubmitAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      setSubmitting(true);
+
+      if (mode === 'login') {
+        const em = validateEmail(email);
+        if (!em.valid) {
+          setErrorMsg(em.error || 'E-mail inválido.');
+          return;
+        }
+        if (!password) {
+          setErrorMsg('Informe sua senha.');
+          return;
+        }
+        await login(em.normalized, password);
+        setPassword('');
+        return;
+      }
+
+      if (mode === 'register') {
+        const cleanName = sanitizeTextInput(name, 80);
+        if (cleanName.length < 2) {
+          setErrorMsg('Informe seu nome (mín. 2 caracteres).');
+          return;
+        }
+        const em = validateEmail(email);
+        if (!em.valid) {
+          setErrorMsg(em.error || 'E-mail inválido.');
+          return;
+        }
+        if (!pwCheck.valid) {
+          setErrorMsg(`Senha fraca: ${pwCheck.errors[0]}.`);
+          return;
+        }
+        await register(cleanName, em.normalized, password);
+        setPassword('');
+        return;
+      }
+
+      if (mode === 'forgot') {
+        const em = validateEmail(email);
+        if (!em.valid) {
+          setErrorMsg(em.error || 'E-mail inválido.');
+          return;
+        }
+        if (resetStep === 'request') {
+          const res = await forgotPassword(em.normalized);
+          setSuccessMsg(res.message);
+          if (res.devResetCode) setDevCodeHint(res.devResetCode);
+          setResetStep('confirm');
+        } else {
+          if (!resetCode.trim()) {
+            setErrorMsg('Informe o código de recuperação.');
+            return;
+          }
+          if (!pwCheck.valid) {
+            setErrorMsg(`Nova senha fraca: ${pwCheck.errors[0]}.`);
+            return;
+          }
+          const msg = await resetPassword(em.normalized, resetCode.trim(), password);
+          setSuccessMsg(msg);
+          setPassword('');
+          setResetCode('');
+          setMode('login');
+        }
+        return;
+      }
+
+      if (mode === 'change-password') {
+        if (!currentPassword) {
+          setErrorMsg('Informe sua senha atual.');
+          return;
+        }
+        if (!pwCheck.valid) {
+          setErrorMsg(`Nova senha fraca: ${pwCheck.errors[0]}.`);
+          return;
+        }
+        const msg = await changePassword(currentPassword, password);
+        setSuccessMsg(msg);
+        setCurrentPassword('');
+        setPassword('');
+      }
+    } catch (err) {
+      setErrorMsg(toAppFailure(err).userMessage);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div
+      className={
+        required
+          ? 'min-h-screen w-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)] relative overflow-y-auto'
+          : 'fixed inset-0 z-[9990] flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs overflow-y-auto'
+      }
+      onMouseDown={(e) => {
+        if (!required && e.target === e.currentTarget) closeAuthModal();
+      }}
+    >
+      {required && (
+        <div
+          className="pointer-events-none absolute inset-0 opacity-25"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 25%, var(--accent) 0%, transparent 55%)',
+          }}
+        />
+      )}
+
+      <div
+        className="w-full max-w-md rounded-2xl border p-6 space-y-5 relative z-10 my-auto"
+        style={{
+          background: 'var(--bg-elevated)',
+          borderColor: 'var(--border-subtle)',
+          boxShadow: 'var(--shadow-float)',
+        }}
+      >
+        {!required && (
+          <button
+            type="button"
+            onClick={closeAuthModal}
+            className="absolute top-4 right-4 p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            aria-label="Fechar"
+          >
+            <X size={16} />
+          </button>
+        )}
+
+        {/* Brand header */}
+        <div className="flex flex-col items-center text-center gap-2">
+          <ZureaLogo size={44} />
+          <div>
+            <h2 className="text-[18px] font-bold text-[var(--text-primary)]">
+              {view === 'server'
+                ? 'Conectar ao servidor Zurea'
+                : mode === 'login'
+                  ? 'Entrar no Zurea'
+                  : mode === 'register'
+                    ? 'Criar conta no Zurea'
+                    : mode === 'forgot'
+                      ? 'Recuperar senha'
+                      : 'Alterar senha'}
+            </h2>
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              {view === 'server'
+                ? 'Informe o endereço do seu servidor self-hosted (Docker, Linux ou LAN).'
+                : mode === 'change-password'
+                  ? `Conta conectada: ${user?.email}`
+                  : 'Local-first com opção de sincronização no seu próprio servidor.'}
+            </p>
+          </div>
+        </div>
+
+        {/* ==================== SERVER CONNECTION VIEW ==================== */}
+        {view === 'server' ? (
+          <form onSubmit={handleSaveServer} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                Endereço do servidor (URL)
+              </label>
+              <div
+                className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+              >
+                <Globe size={15} className="text-[var(--text-muted)] shrink-0" />
+                <input
+                  type="url"
+                  value={serverInput}
+                  onChange={(e) => {
+                    setServerInput(e.target.value);
+                    setTestResult(null);
+                    setErrorMsg(null);
+                  }}
+                  placeholder="https://zurea.seudominio.com"
+                  className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                />
+                {serverInput && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setServerInput('');
+                      setTestResult(null);
+                    }}
+                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    aria-label="Limpar URL"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Ex.: <code>https://zurea.seudominio.com</code> ou <code>http://192.168.1.10:8080</code>. Deixe em branco para usar a mesma origem.
+              </p>
+            </div>
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-[12.5px] text-red-500">
+                {errorMsg}
+              </div>
+            )}
+
+            {testResult && (
+              <div
+                className={`px-3 py-2.5 rounded-xl border text-[12.5px] flex items-start gap-2 ${
+                  testResult.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+                }`}
+              >
+                {testResult.ok ? (
+                  <CheckCircle2 size={16} className="shrink-0 mt-0.5" />
+                ) : (
+                  <WifiOff size={16} className="shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  {testResult.ok ? (
+                    <>
+                      <div className="font-semibold">
+                        Servidor online · {testResult.latencyMs} ms
+                      </div>
+                      <div className="text-[11.5px] opacity-85">
+                        API {testResult.app || 'zurea'} v{testResult.version || '1.0.0'} pronta para sincronização.
+                      </div>
+                    </>
+                  ) : (
+                    <div>{testResult.error || 'Falha ao testar conexão.'}</div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {recentServers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Servidores recentes
+                </div>
+                <div className="space-y-1">
+                  {recentServers.map((url) => (
+                    <div
+                      key={url}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[12px]"
+                      style={{
+                        background: 'var(--bg-canvas)',
+                        borderColor:
+                          serverInput.trim() === url ? 'var(--accent)' : 'var(--border-subtle)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServerInput(url);
+                          setTestResult(null);
+                        }}
+                        className="flex items-center gap-1.5 truncate text-left flex-1 text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <Server size={13} className="text-[var(--text-muted)] shrink-0" />
+                        <span className="truncate">{url}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeRecentServerUrl(url);
+                          setRecentServers(getRecentServerUrls());
+                        }}
+                        title="Remover servidor recente"
+                        className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                disabled={testingServer}
+                onClick={() => handleTestServer()}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-[13px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
+                style={{ borderColor: 'var(--border-strong)' }}
+              >
+                {testingServer ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={14} />
+                )}
+                Testar conexão
+              </button>
+              <button
+                type="submit"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[13px] font-semibold text-white cursor-pointer"
+                style={{ background: 'var(--accent)' }}
+              >
+                <Check size={14} />
+                Salvar e continuar
+              </button>
+            </div>
+
+            <div
+              className="flex items-center justify-between pt-2 border-t text-[12px]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setView('auth');
+                  setErrorMsg(null);
+                }}
+                className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <ArrowLeft size={13} /> Voltar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setServerInput('');
+                  setTestResult(null);
+                  void handleTestServer('');
+                }}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                Usar mesma origem
+              </button>
+            </div>
+          </form>
+        ) : (
+          /* ==================== AUTH VIEW ==================== */
+          <>
+            {/* Active server badge */}
+            {mode !== 'change-password' && (
+              <div
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-[12px]"
+                style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
+                  <Server size={13} className="shrink-0" style={{ color: 'var(--accent)' }} />
+                  <span className="truncate">
+                    Servidor: <strong className="text-[var(--text-primary)]">{activeServerLabel}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('server');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  className="shrink-0 font-semibold hover:underline cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Trocar servidor
+                </button>
+              </div>
+            )}
+
+            {/* Mode switch tabs */}
+            {mode !== 'change-password' && (
+              <div
+                className="grid grid-cols-2 p-1 rounded-xl border text-[12.5px] font-semibold"
+                style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    mode === 'login'
+                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Entrar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setErrorMsg(null);
+                  }}
+                  className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                    mode === 'register'
+                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Criar conta
+                </button>
+              </div>
+            )}
+
+            {isServerDown && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[12px] space-y-2.5">
+                <div className="flex items-start gap-2 text-amber-700 dark:text-amber-300">
+                  {serverStatus === 'timeout' ? (
+                    <ClockAlert size={16} className="shrink-0 mt-0.5" />
+                  ) : (
+                    <WifiOff size={16} className="shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0 leading-relaxed">
+                    <p className="font-semibold">
+                      {serverStatus === 'browser-offline'
+                        ? 'Dispositivo sem internet'
+                        : serverStatus === 'timeout'
+                          ? `Servidor ${serverHost} demorou para responder`
+                          : `Não foi possível conectar ao servidor ${serverHost}`}
+                    </p>
+                    <p className="opacity-85 mt-0.5">
+                      Verifique sua conexão ou altere o servidor acima. Você também pode iniciar o Zurea em modo 100% local abaixo.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={isCheckingServer}
+                    onClick={async () => {
+                      setErrorMsg(null);
+                      const ok = await checkServerHealth();
+                      if (ok) {
+                        setSuccessMsg('Conexão restabelecida! Você já pode entrar na sua conta.');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-800 dark:text-amber-200 border border-amber-500/30 cursor-pointer disabled:opacity-60 transition-colors"
+                  >
+                    <RefreshCw size={12} className={isCheckingServer ? 'animate-spin' : ''} />
+                    {isCheckingServer ? 'Verificando...' : 'Tentar reconectar'}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {mode === 'login' && recentAccounts.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Contas recentes neste dispositivo
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {recentAccounts.map((acc) => {
+                    const selected = email.trim().toLowerCase() === acc.email;
+                    return (
+                      <div
+                        key={acc.email}
+                        className={`inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full border text-[11.5px] transition-colors ${
+                          selected
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEmail(acc.email);
+                            setErrorMsg(null);
+                            window.setTimeout(() => passwordInputRef.current?.focus(), 40);
+                          }}
+                          title={`Preencher e-mail ${acc.email}`}
+                          className="truncate max-w-[190px] cursor-pointer"
+                        >
+                          {acc.name} · <span className="opacity-75">{acc.email}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeRecentAccount(acc.email)}
+                          title="Remover da lista"
+                          aria-label={`Remover ${acc.email} da lista`}
+                          className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                        >
+                          <X size={11} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-[12.5px] text-red-500">
+                {errorMsg}
+              </div>
+            )}
+            {successMsg && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[12.5px] text-emerald-600 dark:text-emerald-400">
+                {successMsg}
+                {devCodeHint && (
+                  <div className="mt-1 font-mono font-bold">
+                    Código (modo dev): {devCodeHint}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <form onSubmit={handleSubmitAuth} className="space-y-3.5">
+              {mode === 'register' && (
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">Nome</label>
+                  <div
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                  >
+                    <User size={15} className="text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Seu nome"
+                      autoComplete="name"
+                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {mode !== 'change-password' && (
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">E-mail</label>
+                  <div
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                  >
+                    <Mail size={15} className="text-[var(--text-muted)]" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="voce@exemplo.com"
+                      autoComplete="email"
+                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {mode === 'change-password' && (
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                    Senha atual
+                  </label>
+                  <div
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                  >
+                    <Lock size={15} className="text-[var(--text-muted)]" />
+                    <input
+                      ref={passwordInputRef}
+                      type={showPassword ? 'text' : 'password'}
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="••••••••••"
+                      autoComplete="current-password"
+                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {mode === 'forgot' && resetStep === 'confirm' && (
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                    Código de recuperação (6 dígitos)
+                  </label>
+                  <div
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                  >
+                    <KeyRound size={15} className="text-[var(--text-muted)]" />
+                    <input
+                      type="text"
+                      value={resetCode}
+                      onChange={(e) => setResetCode(e.target.value)}
+                      placeholder="123456"
+                      className="flex-1 bg-transparent outline-none text-[13.5px] font-mono text-[var(--text-primary)]"
+                      required
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(mode !== 'forgot' || resetStep === 'confirm') && (
+                <div className="space-y-1">
+                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                    {mode === 'change-password' || mode === 'forgot' ? 'Nova senha' : 'Senha'}
+                  </label>
+                  <div
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                  >
+                    <Lock size={15} className="text-[var(--text-muted)]" />
+                    <input
+                      ref={passwordInputRef}
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••••"
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      aria-label="Mostrar senha"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+
+                  {mode !== 'login' && password.length > 0 && (
+                    <div className="pt-1.5 space-y-1">
+                      <div className="flex gap-1">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <div
+                            key={n}
+                            className="h-1 flex-1 rounded-full transition-colors"
+                            style={{
+                              background:
+                                pwCheck.score >= n
+                                  ? pwCheck.score >= 5
+                                    ? '#16a34a'
+                                    : pwCheck.score >= 3
+                                      ? '#f59e0b'
+                                      : '#ef4444'
+                                  : 'var(--border-subtle)',
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                        {pwCheck.valid ? (
+                          <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 font-medium">
+                            <Check size={12} /> Senha forte aprovada
+                          </span>
+                        ) : (
+                          pwCheck.errors.map((err) => <span key={err}>• {err}</span>)
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full py-2.5 rounded-xl text-[13.5px] font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                style={{ background: 'var(--accent)' }}
+              >
+                {submitting && <Loader2 size={15} className="animate-spin" />}
+                {mode === 'login' && 'Entrar e Sincronizar'}
+                {mode === 'register' && 'Criar Conta Segura'}
+                {mode === 'forgot' && (resetStep === 'request' ? 'Enviar Código' : 'Redefinir Senha')}
+                {mode === 'change-password' && 'Salvar Nova Senha'}
+              </button>
+            </form>
+
+            {/* Footer links for forgot/back */}
+            <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+              {mode === 'login' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('forgot');
+                    setErrorMsg(null);
+                  }}
+                  className="hover:underline cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Esqueci minha senha
+                </button>
+              ) : mode === 'forgot' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setErrorMsg(null);
+                  }}
+                  className="hover:underline cursor-pointer"
+                  style={{ color: 'var(--accent)' }}
+                >
+                  Voltar ao login
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)]">
+                  <ShieldCheck size={13} /> AES-256 + bcrypt + JWT
+                </span>
+              )}
+              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                <ShieldCheck size={12} /> Local-first
+              </span>
+            </div>
+
+            {/* Divider "ou" + 2 prominent self-hosted / local-only actions */}
+            {mode !== 'change-password' && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center gap-3 text-[11.5px] text-[var(--text-muted)]">
+                  <div className="h-px flex-1" style={{ background: 'var(--border-subtle)' }} />
+                  <span>ou</span>
+                  <div className="h-px flex-1" style={{ background: 'var(--border-subtle)' }} />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setView('server');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                >
+                  <Globe size={15} style={{ color: 'var(--accent)' }} />
+                  <span>Conectar ao seu servidor Zurea</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => startLocalMode()}
+                  className="w-full py-2.5 px-3 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <HardDrive size={15} className="text-[var(--text-secondary)]" />
+                  <span>Iniciar Zurea sem uma conta</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

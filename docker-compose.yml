@@ -1,0 +1,31 @@
+services:
+  zurea:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-/api}
+        VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
+        VITE_GITHUB_REPO_URL: ${VITE_GITHUB_REPO_URL:-https://github.com/zurea-app/zurea}
+    container_name: zurea
+    restart: unless-stopped
+    ports:
+      - "${ZUREA_PORT:-8080}:8080"
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      HOST: 0.0.0.0
+      # Defina uma chave aleatória forte com no mínimo 32 caracteres no seu .env
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET com pelo menos 32 caracteres no .env}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      DATA_DIR: /app/server/data
+      DB_PATH: /app/server/data/zurea.db
+      ATTACHMENTS_DIR: /app/server/data/attachments
+      MAX_ATTACHMENT_BYTES: ${MAX_ATTACHMENT_BYTES:-26214400}
+      ENFORCE_HTTPS: ${ENFORCE_HTTPS:-false}
+    volumes:
+      - zurea_data:/app/server/data
+
+volumes:
+  zurea_data:
+    driver: local

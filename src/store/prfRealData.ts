@@ -1,4 +1,4 @@
-// Auto-generated from C:\Users\kennedy\Documents\My_Cerebro\20_Concurso\21_PRF
+// Demonstration dataset for sample study database entities
 import { Entity } from '../types/workspace';
 
 export const PRF_REAL_ENTITIES: Entity[] = [

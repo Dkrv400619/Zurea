@@ -54,6 +54,7 @@ import { INSECURE_CONTEXT_CRYPTO_MESSAGE, isWebCryptoAvailable } from '../core/s
 import { ZureaLogo } from './ZureaLogo';
 import { MarkdownPortabilityCard } from './MarkdownPortabilityCard';
 import { VaultSettingsCard } from './VaultSettingsCard';
+import { StorageSettingsPanel } from './StorageSettingsPanel';
 import { toAppFailure } from '../core/errors/AppFailure';
 import {
   DEFAULT_CUSTOM_HEADINGS,
@@ -77,6 +78,7 @@ type SettingsTab =
   | 'editor'
   | 'preferences'
   | 'notifications'
+  | 'storage'
   | 'lab'
   | 'general'
   | 'users'
@@ -376,6 +378,12 @@ export const SettingsPage: React.FC = () => {
           label: 'Geral & Dados',
           keywords: 'nome logo limpar zerar demonstracao exportar importar obsidian json',
           icon: <Building2 size={15} />,
+        },
+        {
+          id: 'storage',
+          label: 'Armazenamento',
+          keywords: 'armazenamento local arquivos descarregar offload offline backup espaco disco indexeddb',
+          icon: <HardDrive size={15} />,
         },
         {
           id: 'users',
@@ -2363,6 +2371,9 @@ export const SettingsPage: React.FC = () => {
             </>
           )}
 
+          {/* ==================== 4B. LOCAL STORAGE (Anytype / AFFiNE style) ==================== */}
+          {activeTab === 'storage' && <StorageSettingsPanel />}
+
           {/* ==================== 5. USERS & SYNC ==================== */}
           {activeTab === 'users' && (
             <>
@@ -2733,6 +2744,44 @@ export const SettingsPage: React.FC = () => {
               </section>
             </>
           )}
+          {/* Open Source Footer */}
+          <footer
+            className="pt-6 mt-6 border-t flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <span>
+              Gosta do Zurea?{' '}
+              <a
+                href={
+                  (import.meta.env.VITE_GITHUB_REPO_URL as string | undefined) ||
+                  'https://github.com/zurea-app/zurea'
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium hover:underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                Dê uma estrela no GitHub
+              </a>{' '}
+              e{' '}
+              <a
+                href={`${
+                  (
+                    (import.meta.env.VITE_GITHUB_REPO_URL as string | undefined) ||
+                    'https://github.com/zurea-app/zurea'
+                  ).replace(/\/+$/, '')
+                }/issues`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium hover:underline"
+                style={{ color: 'var(--accent)' }}
+              >
+                abra uma issue
+              </a>
+              .
+            </span>
+            <span>Local-First · Open Source (MIT)</span>
+          </footer>
         </div>
       </div>
     </div>

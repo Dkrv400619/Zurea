@@ -1,0 +1,321 @@
+<div align="center">
+
+# Zurea
+
+**Workspace de conhecimento Local-First, modular e criptografado — pronto para rodar 100% offline ou sincronizado com seu próprio servidor self-hosted.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](Dockerfile)
+[![PWA](https://img.shields.io/badge/PWA-Offline--First-5A0FC8?logo=pwa&logoColor=white)](public/manifest.webmanifest)
+
+[Recursos Principais](#-recursos-principais) ·
+[Capturas de Tela](#-capturas-de-tela) ·
+[Local vs. Self-Hosted](#-modo-100-local-vs-servidor-self-hosted) ·
+[Instalação](#-instalação) ·
+[Multiplataforma (PWA)](#-instalar-no-windows-linux-android-e-ios) ·
+[Segurança](#-segurança--privacidade)
+
+<br />
+
+<img src="docs/screenshots/01-hero-editor.png" alt="Zurea — Editor editorial, barra lateral modular e blocos interativos" width="960" />
+
+</div>
+
+---
+
+## ✨ Recursos Principais
+
+- **Editor Rico Editorial (TipTap):**
+  - Blocos **Callout** com 6 variantes semânticas (`info`, `tip`, `warning`, `danger`, `note`, `law`), **Seções Recolhíveis (Toggle)** aninháveis, **Marca-Texto multicolor** calibrado para 4 temas (`Puro`, `Papel Quente`, `Grafite`, `AMOLED`), **Bubble Menu** translúcido, **Slash Menu (`/`)**, checklists, tabelas, código e diagramas Mermaid.
+- **Conhecimento Conectado (Estilo Obsidian):**
+  - Links internos `[[...]]` vinculados por **ID** (`WikiLinkNode`) com autocomplete em tempo real — renomear uma nota atualiza todos os links automaticamente sem quebrar conexões.
+  - **Cartões de Página (`PageCardNode`)**, painel de **Backlinks** memoizado, busca full-text (`MiniSearch`) e **Grafo de Conhecimento** interativo.
+- **Produtividade & Ergonomia:**
+  - **Tela Início Modular**, layout de **2 ou 3 colunas**, **Sumário (Outline)** flutuante, **Navegação estilo navegador** (`←` / `→`, breadcrumbs clicáveis, barra opcional de abas), **Modo Foco (`Ctrl+\`)**, **Notas Diárias (`Alt+D`)**, **Captura Rápida (`Alt+Shift+N`)** e barra de formatação mobile acima do teclado virtual.
+- **Bases de Dados Relacionais (Estilo Notion / Fibery):**
+  - Visualizações de **Tabela, Kanban, Lista, Calendário e Linha do Tempo (Timeline)** com drag-and-drop.
+  - Propriedades tipadas, **Relações**, motor determinístico de **Rollups** (`count`, `sum`, `avg`, `min`, `max`, `percent_checked`, etc.), **Fórmulas seguras** (sem `eval`), **Templates por Base** e **Blocos de Gráfico SVG** (`bar`, `line`, `donut`, `progress`) embutíveis em notas e na tela Início.
+- **Privacidade Real — Cofre Criptografado:**
+  - Proteção de espaços e notas individuais com **PBKDF2-SHA256 (310.000 iterações) + AES-256-GCM**, chave mantida **apenas em RAM**, desbloqueio opcional por **Biometria (WebAuthn PRF / Digital / Windows Hello)** e isolamento *zero-leak* em busca, abas, grafo, backlinks, histórico e exportação.
+- **Histórico Diário & Log por Edição:**
+  - Retenção automática de **15 dias** de versões diárias (preservando o estado inicial pré-edição de cada dia) + **Log de Edições de Hoje** com diff visual e restauração de blocos, com limpeza automática à meia-noite.
+- **Portabilidade & Saída Profissional:**
+  - **PDF Diagramado** multipágina com expansão automática de Toggles, **Exportação/Importação Markdown (`.md` / `.zip` compatível com Obsidian)**, **Backup Completo (`.zip` / `.zurea.enc`)** e painel dedicado de **Armazenamento Local** com offload seguro de anexos já sincronizados.
+
+---
+
+## 📸 Capturas de Tela
+
+| Editor Editorial & Blocos | Bases de Dados (Tabela, Kanban, Timeline & Gráficos) |
+| :---: | :---: |
+| ![Editor Editorial](docs/screenshots/01-hero-editor.png) | ![Bases de Dados](docs/screenshots/02-bases-dados.png) |
+
+| Visão de Calendário & Linha do Tempo | Cofre Privado (AES-256-GCM & Biometria) |
+| :---: | :---: |
+| ![Calendário e Timeline](docs/screenshots/03-calendario-timeline.png) | ![Cofre Privado](docs/screenshots/04-cofre-privacidade.png) |
+
+| Histórico Diário & Diff Visual | Armazenamento Local & Conexão Self-Hosted |
+| :---: | :---: |
+| ![Histórico e Diff](docs/screenshots/05-historico-diff.png) | ![Armazenamento Local](docs/screenshots/06-armazenamento-sync.png) |
+
+| Grafo de Conhecimento & Layout 3 Colunas |
+| :---: |
+| ![Grafo e 3 Colunas](docs/screenshots/07-grafo-3colunas.png) |
+
+---
+
+## 🔄 Modo 100% Local vs. Servidor Self-Hosted
+
+O mesmo aplicativo Zurea (PWA, Desktop ou Mobile) funciona em dois modos intercambiáveis:
+
+| Recurso | 🖥️ Modo 100% Local (Sem Conta) | 🌐 Servidor Próprio (Zurea Sync API) |
+| :--- | :---: | :---: |
+| Funciona sem internet e sem servidor | ✅ Sim | ✅ Sim (Local-First + Sync em segundo plano) |
+| Armazenamento em `IndexedDB` local | ✅ Sim | ✅ Sim (cache local com dirty tracking) |
+| Editor, Bases, Rollups, Gráficos, PDF e Markdown | ✅ Completo | ✅ Completo |
+| Cofre AES-256-GCM + Biometria WebAuthn | ✅ Completo | ✅ Completo (servidor só recebe `encryptedPayload`) |
+| Sincronização multi-dispositivo (PC ↔ Celular) | ❌ Apenas neste aparelho | ✅ Merge LWW + Anexos SHA-256 + Versões 15 dias |
+| Descarregar anexos do cache local (Offload) | ❌ Bloqueado (evita perda) | ✅ Permitido após confirmação no servidor |
+| Backups versionados no servidor | ❌ Backup manual `.zip`/`.md` | ✅ Automático + Snapshots no servidor |
+
+> **Upgrade sem perda:** Você pode começar em **Modo 100% Local** e, quando quiser, conectar-se ao seu servidor em **Configurações → Armazenamento → Ativar Zurea Sync**. Ao fazer login, suas notas locais são mescladas de forma segura com o servidor sem sobrescrever nada.
+
+---
+
+## 🚀 Instalação
+
+### Opção 1: Com Docker (Recomendado — Linux, Windows ou VPS)
+
+**Pré-requisitos:** Docker e Docker Compose.
+
+```bash
+# 1. Clone o repositório
+git clone https://github.com/zurea-app/zurea.git
+cd zurea
+
+# 2. Crie o arquivo .env a partir do exemplo
+cp .env.example .env
+
+# 3. Gere uma chave JWT segura (mínimo 32 caracteres) e coloque em JWT_SECRET no .env
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+
+# 4. Suba o Zurea em produção
+docker compose up -d --build
+```
+
+Acesse **`http://localhost:8080`** (ou a porta definida em `ZUREA_PORT`).
+Verifique a saúde da API:
+
+```bash
+curl http://127.0.0.1:8080/api/health
+```
+
+Os dados persistentes (banco SQLite e anexos) ficam preservados no volume Docker `zurea_data` (`/app/server/data`).
+
+---
+
+### Opção 2: Sem Docker no Linux (Debian / Ubuntu + `systemd`)
+
+**Pré-requisitos:** Node.js **22+** (obrigatório para `node:sqlite` nativo com `--experimental-sqlite`).
+
+```bash
+git clone https://github.com/zurea-app/zurea.git
+cd zurea
+
+# Instala dependências do frontend e backend
+npm run setup:local
+
+# Configure as variáveis do servidor
+cp server/.env.example server/.env
+nano server/.env   # Defina NODE_ENV=production, PORT=8080 e JWT_SECRET (>= 32 chars)
+
+# Compile frontend (dist/) e backend (server/dist/)
+npm run build:all
+```
+
+Crie o serviço `systemd` em `/etc/systemd/system/zurea.service`:
+
+```ini
+[Unit]
+Description=Zurea Self-Hosted API & Web App
+After=network.target
+
+[Service]
+Type=simple
+User=zurea
+WorkingDirectory=/home/zurea/apps/Zurea/server
+Environment=NODE_ENV=production
+EnvironmentFile=/home/zurea/apps/Zurea/server/.env
+ExecStart=/usr/bin/node --experimental-sqlite /home/zurea/apps/Zurea/server/dist/index.js
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Ative e inicie:
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now zurea
+sudo systemctl status zurea
+```
+
+---
+
+### Opção 3: Sem Docker no Windows (PowerShell) ou Modo 100% Local
+
+```powershell
+git clone https://github.com/zurea-app/zurea.git
+cd zurea
+
+# Instalar dependências (raiz + servidor)
+npm run setup:local
+
+# Rodar apenas em Modo 100% Local (sem backend):
+npm run dev
+# Acesse http://localhost:5173 e clique em "Iniciar Zurea sem uma conta"
+
+# OU rodar Frontend + Backend completos em desenvolvimento (em 2 terminais):
+npm run dev:server
+npm run dev
+```
+
+Para rodar em modo produção local no Windows após `npm run build:all`:
+
+```powershell
+$env:NODE_ENV="production"
+$env:PORT="8080"
+$env:JWT_SECRET="sua-chave-aleatoria-segura-com-mais-de-32-caracteres"
+cd server
+node --experimental-sqlite dist/index.js
+```
+
+---
+
+## 📱 Instalar no Windows, Linux, Android e iOS
+
+O Zurea é um **PWA (Progressive Web App)** completo com Service Worker offline (`vite-plugin-pwa`):
+
+- **Windows & Linux (Chrome / Edge / Brave):** Abra a URL do Zurea e clique no ícone **Instalar aplicativo** na barra de endereços (ou em **Configurações → Geral → Instalar Zurea neste dispositivo**).
+- **Android (Chrome):** Toque no menu `⋮` → **Adicionar à tela inicial / Instalar aplicativo**.
+- **iOS / iPadOS (Safari):** Toque no botão **Compartilhar** → **Adicionar à Tela de Início**.
+
+> **⚠️ Aviso importante sobre HTTPS:**
+> Recursos nativos de segurança do navegador — instalação **PWA**, **Web Crypto API (AES-256-GCM)** e **Biometria (WebAuthn PRF)** — exigem **Contexto Seguro (`https://` ou `localhost`)**.
+> Para acessar seu servidor caseiro ou VPS com HTTPS automático e gratuito, recomendamos:
+> - **[Tailscale Serve](https://tailscale.com/kb/1312/serve)** (VPN privada + HTTPS automático `*.ts.net` sem abrir portas no roteador)
+> - **[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/)**
+> - **[Caddy](https://caddyserver.com/)** (proxy reverso com Let's Encrypt automático)
+
+### Como conectar a um servidor próprio
+
+1. Na tela inicial de entrada (ou em **Configurações → Armazenamento → Ativar Zurea Sync**), clique em **"Conectar ao seu servidor Zurea"**.
+2. Informe a URL do seu servidor (ex.: `https://zurea.seudominio.com` ou `http://192.168.1.10:8080`).
+3. Clique em **Testar conexão** para validar `/api/health` e ver a latência em ms.
+4. Clique em **Salvar e continuar** e entre ou crie sua conta.
+
+---
+
+## ⚙️ Variáveis de Ambiente
+
+### Frontend (Build / Vite — `.env`)
+
+| Variável | Padrão | Descrição |
+| :--- | :--- | :--- |
+| `VITE_API_URL` | `/api` | URL base da API. Use `/api` quando servido junto com o backend ou informe `https://api.seudominio.com`. |
+| `VITE_GOOGLE_CLIENT_ID` | *(vazio)* | Opcional. Client ID OAuth para backup criptografado no Google Drive. |
+| `VITE_GITHUB_REPO_URL` | `https://github.com/zurea-app/zurea` | Opcional. URL exibida no rodapé Open Source das Configurações. |
+
+### Backend (`server/.env` ou Docker Compose)
+
+| Variável | Obrigatória (Prod) | Padrão | Descrição |
+| :--- | :---: | :--- | :--- |
+| `NODE_ENV` | Sim | `development` | Use `production` em servidores reais. |
+| `PORT` | Não | `3001` (`8080` no Docker) | Porta HTTP do servidor Express. |
+| `HOST` | Não | `0.0.0.0` | Interface de escuta. |
+| `JWT_SECRET` | Sim* | — | Chave mestra (≥ 32 chars) usada para derivar segredos JWT de access e refresh. |
+| `JWT_ACCESS_SECRET` | Opcional* | — | Opcional se `JWT_SECRET` estiver definido (≥ 32 chars). |
+| `JWT_REFRESH_SECRET` | Opcional* | — | Opcional se `JWT_SECRET` estiver definido (≥ 32 chars). |
+| `CORS_ORIGIN` | Recomendada | `http://localhost:5173,...` | Origens permitidas separadas por vírgula (ou `*`). Origens Tauri/Capacitor são liberadas automaticamente. |
+| `DATA_DIR` | Não | `./data` | Diretório base para SQLite e anexos. |
+| `DB_PATH` | Não | `<DATA_DIR>/zurea.db` | Caminho do banco SQLite (modo WAL). |
+| `ATTACHMENTS_DIR` | Não | `<DATA_DIR>/attachments` | Pasta de anexos binários deduplicados por SHA-256. |
+| `MAX_ATTACHMENT_BYTES` | Não | `26214400` (25 MB) | Tamanho máximo por upload de anexo. |
+| `ENFORCE_HTTPS` | Não | `false` | Redireciona `http` → `https` quando atrás de proxy reverso. |
+| `MAX_FAILED_LOGINS` | Não | `5` | Tentativas antes de bloqueio temporário por conta/IP. |
+| `BCRYPT_ROUNDS` | Não | `12` | Custo do hash bcrypt de senhas. |
+
+---
+
+## 🔒 Segurança & Privacidade
+
+- **Autenticação:** `bcrypt` (cost 12) + JWT Access Token de curta duração (`15m`) + Refresh Token rotativo em cookie `HttpOnly`.
+- **Cofre Zero-Knowledge (AES-256-GCM):** Notas e espaços protegidos são cifrados no cliente antes de gravar no `IndexedDB` ou enviar à API. O servidor armazena apenas o `encryptedPayload` e metadados estruturais de merge LWW.
+- **Sanitização e Cabeçalhos:** DOMPurify no cliente, Helmet CSP no servidor, proteção contra path traversal nos anexos e isolamento por `user_id`.
+- **Backup Seguro do SQLite (modo WAL):** Nunca copie apenas o arquivo `.db` enquanto o servidor estiver rodando com escrita ativa. Use o comando oficial de backup online do SQLite:
+
+```bash
+sqlite3 /app/server/data/zurea.db ".backup '/backups/zurea-$(date +%F).db'"
+```
+
+---
+
+## 🧪 Desenvolvimento & Testes
+
+```bash
+# Executar suíte de testes automatizados (Vitest)
+npm run test:run
+
+# Modo watch durante desenvolvimento
+npm run test
+
+# Verificação de tipos TypeScript (frontend e backend)
+npx tsc --noEmit
+cd server && npx tsc --noEmit
+
+# Build completo de produção
+npm run build:all
+```
+
+---
+
+## 📁 Estrutura do Projeto
+
+```text
+Zurea/
+├── .github/workflows/ci.yml   # CI (testes, typecheck, builds e validação Docker)
+├── Dockerfile                 # Build multi-stage Node 22 (non-root + healthcheck)
+├── docker-compose.yml         # Orquestração pronta para self-hosting
+├── docs/screenshots/          # Guia e capturas de tela para documentação
+├── public/                    # Ícones PWA e manifest.webmanifest
+├── server/
+│   ├── .env.example           # Exemplo de variáveis do backend
+│   └── src/
+│       ├── config.ts          # Validação de ambiente e segredos
+│       ├── db.ts              # Schema SQLite WAL (users, workspaces, attachments, versions)
+│       ├── index.ts           # Express, Helmet CSP, CORS, rate-limit e /api/health
+│       ├── mergeWorkspace.ts  # Motor determinístico de merge LWW
+│       └── routes/            # auth, workspace, attachments e documentVersions
+└── src/
+    ├── components/            # UI, Editor TipTap, Bases, Cofre, StorageSettingsPanel, AuthConnectionModal
+    ├── core/
+    │   ├── config/            # apiConfig.ts (Local vs Self-Hosted)
+    │   ├── database/          # rollupEngine, formulaEngine, chartAggregator
+    │   ├── history/           # textDiff, historyTracker
+    │   ├── platform/          # runtime.ts (Web/PWA, Tauri, Capacitor)
+    │   ├── security/          # crypto, vaultCrypto, sanitize, validation
+    │   └── storage/           # storageStats.ts
+    ├── store/                 # IndexedDB (workspace, attachments, history) + stores Zustand
+    └── utils/                 # backlinks, searchIndex, fullBackup, markdown, appearance
+```
+
+---
+
+## 📄 Licença
+
+Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais detalhes.

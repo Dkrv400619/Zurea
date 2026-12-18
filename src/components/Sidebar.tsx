@@ -220,7 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   onNavigateMobile,
 }) => {
-  const { user, openAuthModal, logout, switchAccount } = useAuth();
+  const { user, isLocalMode, openAuthModal, openConnectionModal, logout, switchAccount } = useAuth();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const route = useNavigationStore((s) => s.route);
   const setRoute = useNavigationStore((s) => s.setRoute);
@@ -2488,76 +2488,121 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      void syncNow();
-                      showToast('Sincronizando...');
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                  >
-                    <RefreshCw size={13.5} style={{ color: 'var(--accent)' }} />
-                    <span>Sincronizar agora</span>
-                  </button>
+                  {isLocalMode ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          openAuthModal('login', 'auth');
+                          onNavigateMobile?.();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <Cloud size={13.5} style={{ color: 'var(--accent)' }} />
+                        <span>Ativar Zurea Sync (Entrar)</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAccountMenuOpen(false);
-                      openAuthModal('change-password');
-                      onNavigateMobile?.();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                  >
-                    <KeyRound size={13.5} className="text-[var(--text-secondary)]" />
-                    <span>Alterar senha</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          openConnectionModal('server');
+                          onNavigateMobile?.();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <Globe size={13.5} className="text-[var(--text-secondary)]" />
+                        <span>Conectar servidor próprio</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void syncNow();
+                          showToast('Sincronizando...');
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <RefreshCw size={13.5} style={{ color: 'var(--accent)' }} />
+                        <span>Sincronizar agora</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setAccountMenuOpen(false);
-                      const ok = await showConfirm({
-                        title: 'Trocar de conta',
-                        message:
-                          'Suas alterações sincronizadas estão salvas no servidor. Ao trocar de conta, o cache local deste dispositivo será limpo e você entrará com outro e-mail e senha.',
-                        confirmLabel: 'Trocar de conta',
-                      });
-                      if (ok) {
-                        onNavigateMobile?.();
-                        await switchAccount();
-                      }
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
-                  >
-                    <ArrowLeftRight size={13.5} className="text-[var(--text-secondary)]" />
-                    <span>Trocar de conta</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          openConnectionModal('server');
+                          onNavigateMobile?.();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <Globe size={13.5} className="text-[var(--text-secondary)]" />
+                        <span>Trocar servidor</span>
+                      </button>
 
-                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          openAuthModal('change-password');
+                          onNavigateMobile?.();
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <KeyRound size={13.5} className="text-[var(--text-secondary)]" />
+                        <span>Alterar senha</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setAccountMenuOpen(false);
-                      const ok = await showConfirm({
-                        title: 'Sair da conta',
-                        message:
-                          'Sua sessão será encerrada, o cofre será trancado e os dados locais serão limpos para sua privacidade. Continuar?',
-                        confirmLabel: 'Deslogar',
-                        danger: true,
-                      });
-                      if (ok) {
-                        onNavigateMobile?.();
-                        await logout();
-                      }
-                    }}
-                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
-                  >
-                    <LogOut size={13.5} />
-                    <span>Deslogar (Sair)</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAccountMenuOpen(false);
+                          const ok = await showConfirm({
+                            title: 'Trocar de conta',
+                            message:
+                              'Suas alterações sincronizadas estão salvas no servidor. Ao trocar de conta, o cache local deste dispositivo será limpo e você entrará com outro e-mail e senha.',
+                            confirmLabel: 'Trocar de conta',
+                          });
+                          if (ok) {
+                            onNavigateMobile?.();
+                            await switchAccount();
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                      >
+                        <ArrowLeftRight size={13.5} className="text-[var(--text-secondary)]" />
+                        <span>Trocar de conta</span>
+                      </button>
+
+                      <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAccountMenuOpen(false);
+                          const ok = await showConfirm({
+                            title: 'Sair da conta',
+                            message:
+                              'Sua sessão será encerrada, o cofre será trancado e os dados locais serão limpos para sua privacidade. Continuar?',
+                            confirmLabel: 'Deslogar',
+                            danger: true,
+                          });
+                          if (ok) {
+                            onNavigateMobile?.();
+                            await logout();
+                          }
+                        }}
+                        className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
+                      >
+                        <LogOut size={13.5} />
+                        <span>Deslogar (Sair)</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             )}
@@ -2580,11 +2625,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="truncate font-medium text-[var(--text-primary)]">{user.name}</span>
               </span>
               <span className="text-[10.5px] text-[var(--text-muted)] shrink-0">
-                {syncStatus === 'syncing'
-                  ? 'Sync...'
-                  : syncStatus === 'synced'
-                    ? `v${syncVersion}`
-                    : 'Offline'}
+                {isLocalMode
+                  ? 'Local'
+                  : syncStatus === 'syncing'
+                    ? 'Sync...'
+                    : syncStatus === 'synced'
+                      ? `v${syncVersion}`
+                      : 'Offline'}
               </span>
             </button>
           </>

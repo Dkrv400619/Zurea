@@ -6,6 +6,7 @@ import {
   toAppFailure,
 } from '../errors/AppFailure';
 import { useServerStatusStore } from './serverStatus';
+import { buildApiUrl, getApiBaseUrl as resolveApiBaseUrl } from '../config/apiConfig';
 
 export interface HttpRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -19,10 +20,8 @@ export interface HttpRequestOptions {
   onUnauthorized?: () => Promise<string | null>;
 }
 
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || '/api';
-
 export function getApiBaseUrl(): string {
-  return API_BASE;
+  return resolveApiBaseUrl();
 }
 
 export interface HttpBinaryRequestOptions {
@@ -49,9 +48,7 @@ export async function httpBinaryRequest(
     onUnauthorized,
   } = options;
 
-  const url = path.startsWith('http')
-    ? path
-    : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
+  const url = buildApiUrl(path);
 
   let currentToken = accessToken ?? null;
   let refreshedOnce = false;
@@ -135,7 +132,7 @@ export async function httpRequest<T>(
     onUnauthorized,
   } = options;
 
-  const url = path.startsWith('http') ? path : `${API_BASE}${path.startsWith('/') ? '' : '/'}${path}`;
+  const url = buildApiUrl(path);
 
   let currentToken = accessToken ?? null;
   let refreshedOnce = false;

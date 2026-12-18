@@ -6,6 +6,9 @@ const ATTACH_DB_VERSION = 2;
 const STORE_BLOBS = 'blobs';
 
 export type AttachmentSyncStatus = 'local' | 'synced' | 'error';
+export type OfflineAttachmentsMode = 'off' | 'wifi' | 'all';
+
+const OFFLINE_ATTACHMENTS_MODE_KEY = 'zurea_offline_attachments_mode';
 
 export interface StoredAttachmentBlob {
   id: string;
@@ -13,9 +16,52 @@ export interface StoredAttachmentBlob {
   mimeType: string;
   sizeBytes: number;
   sha256: string;
-  blob: Blob;
+  blob: Blob | null;
   createdAt: string;
   syncStatus?: AttachmentSyncStatus;
+  /** True when the binary blob was safely offloaded after server sync confirmation */
+  offloaded?: boolean;
+}
+
+export interface OffloadAttachmentsOptions {
+  connectionMode: 'local' | 'server';
+  isAuthenticated: boolean;
+}
+
+export interface OffloadAttachmentsResult {
+  offloadedCount: number;
+  freedBytes: number;
+  skippedCount: number;
+  blockedReason?: 'LOCAL_MODE_OR_UNAUTHENTICATED';
+}
+
+export function getOfflineAttachmentsMode(): OfflineAttachmentsMode {
+  try {
+    if (typeof localStorage === 'undefined') return 'all';
+    const raw = localStorage.getItem(OFFLINE_ATTACHMENTS_MODE_KEY);
+    if (raw === 'off' || raw === 'wifi' || raw === 'all') return raw;
+  } catch {
+    // ignore
+  }
+  return 'all';
+}
+
+export function setOfflineAttachmentsMode(mode: OfflineAttachmentsMode): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(OFFLINE_ATTACHMENTS_MODE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
+export function canOffloadAttachments(opts: OffloadAttachmentsOptions): boolean {
+  return opts.connectionMode === 'server' && opts.isAuthenticated === true;
+}
+
+export function isAttachmentEligibleForOffload(record: StoredAttachmentBlob | undefined | null): boolean {
+  if (!record) return false;
+  return record.syncStatus === 'synced' && !record.offloaded && record.blob != null;
 }
 
 interface AttachmentAuthBridge {
@@ -72,7 +118,7 @@ export async function syncAttachmentToServer(id: string): Promise<boolean> {
 
   const db = await getAttachDb();
   const record = (await db.get(STORE_BLOBS, id)) as StoredAttachmentBlob | undefined;
-  if (!record) return false;
+  if (!record || !record.blob) return false;
   if (record.syncStatus === 'synced') return true;
 
   inFlightUploads.add(id);
@@ -168,7 +214,7 @@ export async function saveAttachmentBlob(
   return { sha256, sizeBytes: file.size, mimeType };
 }
 
-export async function getAttachmentBlob(id: string): Promise<StoredAttachmentBlob | undefined> {
+export async function getAttachmentRecord(id: string): Promise<StoredAttachmentBlob | undefined> {
   const db = await getAttachDb();
   const raw = (await db.get(STORE_BLOBS, id)) as StoredAttachmentBlob | undefined;
   if (!raw) return undefined;
@@ -178,16 +224,29 @@ export async function getAttachmentBlob(id: string): Promise<StoredAttachmentBlo
   };
 }
 
+export async function getAttachmentBlob(id: string): Promise<StoredAttachmentBlob | undefined> {
+  const raw = await getAttachmentRecord(id);
+  if (!raw || raw.offloaded || !raw.blob) return undefined;
+  return raw;
+}
+
 export async function getOrFetchAttachmentBlob(
   id: string,
   fallbackMeta?: { name?: string; mimeType?: string }
 ): Promise<StoredAttachmentBlob | undefined> {
-  const local = await getAttachmentBlob(id);
-  if (local) return local;
+  const existingRecord = await getAttachmentRecord(id);
+  if (existingRecord && !existingRecord.offloaded && existingRecord.blob) {
+    return existingRecord;
+  }
 
   if (!authBridge || !isOnline()) return undefined;
   const accessToken = authBridge.getAccessToken();
   if (!accessToken) return undefined;
+
+  const mergedFallback = {
+    name: fallbackMeta?.name || existingRecord?.name,
+    mimeType: fallbackMeta?.mimeType || existingRecord?.mimeType,
+  };
 
   try {
     const res = await httpBinaryRequest(`/attachments/${encodeURIComponent(id)}`, {
@@ -201,13 +260,16 @@ export async function getOrFetchAttachmentBlob(
     const blob = await res.blob();
     const mimeType =
       res.headers.get('content-type')?.split(';')[0].trim() ||
-      fallbackMeta?.mimeType ||
+      mergedFallback.mimeType ||
       blob.type ||
       'application/octet-stream';
     const etag = res.headers.get('etag')?.replace(/"/g, '').trim() || '';
-    const sha256 = /^[a-f0-9]{64}$/i.test(etag) ? etag : await computeFileSha256(blob);
+    const sha256 =
+      /^[a-f0-9]{64}$/i.test(etag)
+        ? etag
+        : existingRecord?.sha256 || (await computeFileSha256(blob));
 
-    let name = fallbackMeta?.name || id;
+    let name = mergedFallback.name || id;
     const disposition = res.headers.get('content-disposition') || '';
     const utf8Match = disposition.match(/filename\*=UTF-8''([^;\s]+)/i);
     if (utf8Match?.[1]) {
@@ -228,8 +290,9 @@ export async function getOrFetchAttachmentBlob(
       sizeBytes: blob.size,
       sha256,
       blob,
-      createdAt: new Date().toISOString(),
+      createdAt: existingRecord?.createdAt || new Date().toISOString(),
       syncStatus: 'synced',
+      offloaded: false,
     };
 
     const db = await getAttachDb();
@@ -238,6 +301,52 @@ export async function getOrFetchAttachmentBlob(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Safely offloads binary attachment blobs from local IndexedDB cache ONLY when:
+ * 1. The user is in `'server'` mode and authenticated.
+ * 2. Each individual attachment has `syncStatus === 'synced'`.
+ * Metadata (id, name, mimeType, sizeBytes, sha256) is preserved for transparent on-demand re-download.
+ */
+export async function offloadSyncedAttachments(
+  opts: OffloadAttachmentsOptions
+): Promise<OffloadAttachmentsResult> {
+  const db = await getAttachDb();
+  const all = (await db.getAll(STORE_BLOBS)) as StoredAttachmentBlob[];
+
+  if (!canOffloadAttachments(opts)) {
+    return {
+      offloadedCount: 0,
+      freedBytes: 0,
+      skippedCount: all.filter((r) => Boolean(r?.blob) && !r.offloaded).length,
+      blockedReason: 'LOCAL_MODE_OR_UNAUTHENTICATED',
+    };
+  }
+
+  let offloadedCount = 0;
+  let freedBytes = 0;
+  let skippedCount = 0;
+
+  for (const item of all) {
+    if (!item) continue;
+    if (isAttachmentEligibleForOffload(item)) {
+      const bytes = item.blob?.size ?? item.sizeBytes ?? 0;
+      const metadataOnly: StoredAttachmentBlob = {
+        ...item,
+        blob: null,
+        offloaded: true,
+        syncStatus: 'synced',
+      };
+      await db.put(STORE_BLOBS, metadataOnly);
+      offloadedCount++;
+      freedBytes += bytes;
+    } else if (item.blob && !item.offloaded) {
+      skippedCount++;
+    }
+  }
+
+  return { offloadedCount, freedBytes, skippedCount };
 }
 
 export async function deleteAttachmentBlob(id: string): Promise<void> {

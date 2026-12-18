@@ -23,12 +23,13 @@ export const ServerOfflineBanner: React.FC = () => {
   const dismissBanner = useServerStatusStore((s) => s.dismissBanner);
   const setBrowserOffline = useServerStatusStore((s) => s.setBrowserOffline);
 
-  const { refreshSession } = useAuth();
+  const { refreshSession, isLocalMode } = useAuth();
   const syncNow = useWorkspaceSyncStore((s) => s.syncNow);
   const [diagOpen, setDiagOpen] = useState(false);
 
   // Listen to native browser online/offline events
   useEffect(() => {
+    if (isLocalMode) return;
     const onOffline = () => setBrowserOffline(true);
     const onOnline = async () => {
       setBrowserOffline(false);
@@ -44,7 +45,9 @@ export const ServerOfflineBanner: React.FC = () => {
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
     };
-  }, [setBrowserOffline, checkServerHealth, refreshSession, syncNow]);
+  }, [isLocalMode, setBrowserOffline, checkServerHealth, refreshSession, syncNow]);
+
+  if (isLocalMode) return null;
 
   const handleRetry = async () => {
     const ok = await checkServerHealth();

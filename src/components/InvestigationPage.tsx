@@ -551,7 +551,7 @@ export const InvestigationPage: React.FC = () => {
       name: ev.fileName,
       mimeType: ev.mimeType,
     });
-    if (!stored) {
+    if (!stored || !stored.blob) {
       await showAlert({
         title: 'Arquivo não encontrado neste dispositivo',
         message:
@@ -569,7 +569,7 @@ export const InvestigationPage: React.FC = () => {
       name: ev.fileName,
       mimeType: ev.mimeType,
     });
-    if (!stored) {
+    if (!stored || !stored.blob) {
       await showAlert({
         title: 'Indisponível localmente',
         message: 'O arquivo original não está salvo localmente nem disponível no servidor.',

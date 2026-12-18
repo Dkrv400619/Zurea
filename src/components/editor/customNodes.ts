@@ -527,7 +527,7 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
     setIsLoading(true);
     try {
       const stored = await getOrFetchAttachmentBlob(attachId, { name: fileName, mimeType });
-      if (!stored) {
+      if (!stored || !stored.blob) {
         setErrorMsg('Arquivo indisponível localmente ou no servidor. Verifique sua conexão.');
         return;
       }
@@ -542,7 +542,7 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
     setIsLoading(true);
     try {
       const stored = await getOrFetchAttachmentBlob(attachId, { name: fileName, mimeType });
-      if (!stored) {
+      if (!stored || !stored.blob) {
         setErrorMsg('Arquivo indisponível localmente ou no servidor.');
         return;
       }

@@ -10,12 +10,25 @@ const isProd = process.env.NODE_ENV === 'production';
 function requireSecret(envName: string, devFallbackSeed: string): string {
   const val = process.env[envName]?.trim();
   if (val && val.length >= 32) return val;
+  const masterSecret = process.env.JWT_SECRET?.trim();
+  if (masterSecret && masterSecret.length >= 32) {
+    return crypto
+      .createHmac('sha256', masterSecret)
+      .update(`zurea-${devFallbackSeed}-key-v1`)
+      .digest('hex');
+  }
   if (isProd) {
-    throw new Error(`[Zurea Server] Missing or weak required env var ${envName} (min 32 chars in production).`);
+    throw new Error(
+      `[Zurea Server] Missing or weak required env var ${envName} (or JWT_SECRET, min 32 chars in production).`
+    );
   }
   // Deterministic dev-only secret (never used in production)
   return crypto.createHash('sha256').update(`zurea-dev-only-${devFallbackSeed}`).digest('hex');
 }
+
+const dataDir = process.env.DATA_DIR?.trim()
+  ? path.resolve(process.env.DATA_DIR.trim())
+  : path.resolve(process.cwd(), 'data');
 
 export const config = {
   isProd,
@@ -29,9 +42,10 @@ export const config = {
   jwtRefreshSecret: requireSecret('JWT_REFRESH_SECRET', 'refresh'),
   accessTokenTtl: process.env.JWT_ACCESS_TTL || '15m',
   refreshTokenDays: Number(process.env.JWT_REFRESH_DAYS || 14),
-  dbPath: process.env.DB_PATH || path.resolve(process.cwd(), 'data', 'zurea.db'),
+  dataDir,
+  dbPath: process.env.DB_PATH || path.join(dataDir, 'zurea.db'),
   attachmentsDir:
-    process.env.ATTACHMENTS_DIR || path.resolve(process.cwd(), 'data', 'attachments'),
+    process.env.ATTACHMENTS_DIR || path.join(dataDir, 'attachments'),
   maxAttachmentBytes: Number(process.env.MAX_ATTACHMENT_BYTES || 25 * 1024 * 1024),
   enforceHttps: process.env.ENFORCE_HTTPS === 'true',
   maxFailedLoginAttempts: Number(process.env.MAX_FAILED_LOGINS || 5),

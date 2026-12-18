@@ -1,13 +1,26 @@
-node_modules
-dist
-server/dist
-server/node_modules
-server/data
+# Dependencies
+node_modules/
+server/node_modules/
+
+# Build outputs
+dist/
+server/dist/
+
+# Environment & Secrets
 .env
 .env.local
 .env.*.local
 server/.env
+
+# Local Database, Backups & Runtime Data
+server/data/
 *.db
 *.db-shm
 *.db-wal
+*.tar.gz
+*.zurea.enc
 *.log
+
+# Personal Deploy / Backup Scripts
+deploy.ps1
+pull-backups.ps1

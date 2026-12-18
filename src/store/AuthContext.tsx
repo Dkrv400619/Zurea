@@ -6,13 +6,31 @@ import {
   clearSessionEncryptionKey,
   deriveAndActivateSessionKey,
 } from '../core/security/crypto';
+import {
+  ConnectionMode,
+  getConnectionMode,
+  getSavedServerUrl,
+  hasExplicitConnectionMode,
+  probeSameOriginApi,
+  setApiBaseUrl,
+  setConnectionMode,
+  subscribeApiConfig,
+} from '../core/config/apiConfig';
 import { getOrCreateCryptoSalt } from './db';
 
 export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  isLocalOnly?: boolean;
 }
+
+const LOCAL_ONLY_USER: AuthUser = {
+  id: 'local-workspace',
+  name: 'Workspace Local',
+  email: 'local@dispositivo',
+  isLocalOnly: true,
+};
 
 export interface RecentAccount {
   email: string;
@@ -119,7 +137,6 @@ function readLocalSession(): AuthUser | null {
     const raw = localStorage.getItem(LOCAL_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AuthUser;
-    // Reject any legacy anonymous offline-bypass user
     if (
       !parsed ||
       !parsed.id ||
@@ -153,19 +170,29 @@ function isServerUnavailableError(err: unknown): boolean {
   return false;
 }
 
+export type AuthModalMode = 'login' | 'register' | 'forgot' | 'change-password';
+export type AuthModalView = 'auth' | 'server';
+
 interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   authLoading: boolean;
   encryptionActive: boolean;
+  connectionMode: ConnectionMode;
+  isLocalMode: boolean;
+  serverUrl: string;
   authModalOpen: boolean;
-  authModalMode: 'login' | 'register' | 'forgot' | 'change-password';
+  authModalMode: AuthModalMode;
+  authModalView: AuthModalView;
   prefillEmail: string | null;
   recentAccounts: RecentAccount[];
-  openAuthModal: (mode?: 'login' | 'register' | 'forgot' | 'change-password') => void;
+  openAuthModal: (mode?: AuthModalMode, view?: AuthModalView) => void;
+  openConnectionModal: (view?: AuthModalView) => void;
   closeAuthModal: () => void;
   clearPrefillEmail: () => void;
   removeRecentAccount: (email: string) => void;
+  startLocalMode: () => void;
+  updateServerUrl: (url: string | null) => { valid: boolean; normalized: string; error?: string };
   register: (name: string, email: string, password: string) => Promise<AuthUser>;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -183,12 +210,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [encryptionActive, setEncryptionActive] = useState(false);
+  const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(() => getConnectionMode());
+  const [serverUrl, setServerUrlState] = useState<string>(() => getSavedServerUrl());
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | 'change-password'>('login');
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
+  const [authModalView, setAuthModalView] = useState<AuthModalView>('auth');
   const [prefillEmail, setPrefillEmail] = useState<string | null>(null);
   const [recentAccounts, setRecentAccounts] = useState<RecentAccount[]>(() => readRecentAccounts());
 
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
+
+  useEffect(() => {
+    return subscribeApiConfig(() => {
+      setConnectionModeState(getConnectionMode());
+      setServerUrlState(getSavedServerUrl());
+    });
+  }, []);
+
+  const isLocalMode = connectionMode === 'local' || Boolean(user?.isLocalOnly);
 
   const rememberAccount = useCallback((u: AuthUser) => {
     const normEmail = u.email.trim().toLowerCase();
@@ -216,34 +255,80 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const openAuthModal = useCallback(
-    (mode: 'login' | 'register' | 'forgot' | 'change-password' = 'login') => {
+    (mode: AuthModalMode = 'login', view: AuthModalView = 'auth') => {
       setAuthModalMode(mode);
+      setAuthModalView(view);
       setAuthModalOpen(true);
     },
     []
   );
 
+  const openConnectionModal = useCallback((view: AuthModalView = 'server') => {
+    setAuthModalMode('login');
+    setAuthModalView(view);
+    setAuthModalOpen(true);
+  }, []);
+
   const closeAuthModal = useCallback(() => {
     setAuthModalOpen(false);
   }, []);
 
+  const startLocalMode = useCallback(() => {
+    setConnectionMode('local');
+    setConnectionModeState('local');
+    setAccessToken(null);
+    setUser(LOCAL_ONLY_USER);
+    setAuthModalOpen(false);
+  }, []);
+
+  const updateServerUrl = useCallback((url: string | null) => {
+    const res = setApiBaseUrl(url);
+    if (res.valid) {
+      setServerUrlState(res.normalized);
+      setConnectionModeState('server');
+    }
+    return res;
+  }, []);
+
   const refreshSession = useCallback(async (): Promise<string | null> => {
+    if (getConnectionMode() === 'local') {
+      setAccessToken(null);
+      setUser(LOCAL_ONLY_USER);
+      return null;
+    }
+
     if (refreshInFlightRef.current) return refreshInFlightRef.current;
 
     const p = (async () => {
       try {
+        // When no explicit mode or custom server URL is configured, silently probe same-origin /api/health
+        if (!hasExplicitConnectionMode() && !getSavedServerUrl()) {
+          const envUrl = ((import.meta.env?.VITE_API_URL as string | undefined) || '').trim();
+          if (!envUrl) {
+            const healthy = await probeSameOriginApi(2500);
+            if (!healthy) {
+              setConnectionMode('local');
+              setConnectionModeState('local');
+              setAccessToken(null);
+              setUser(LOCAL_ONLY_USER);
+              return null;
+            }
+          }
+        }
+
         const res = await httpRequest<AuthResponse>('/auth/refresh', {
           method: 'POST',
           maxRetries: 0,
           timeoutMs: 4000,
         });
+        setConnectionMode('server');
+        setConnectionModeState('server');
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
         rememberAccount(res.user);
         return res.accessToken;
       } catch (err) {
-        // If backend is unreachable, restore ONLY a previously authenticated real session (never anonymous)
         if (isServerUnavailableError(err)) {
           const localUser = readLocalSession();
           if (localUser) {
@@ -297,6 +382,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
+        setConnectionMode('server');
+        setConnectionModeState('server');
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
@@ -351,6 +438,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
+        setConnectionMode('server');
+        setConnectionModeState('server');
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
@@ -389,6 +478,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const performLogout = useCallback(
     async (nextPrefillEmail?: string) => {
+      const wasLocalOnly = Boolean(user?.isLocalOnly);
+      if (wasLocalOnly) {
+        setConnectionMode('server');
+        setConnectionModeState('server');
+        setUser(null);
+        setAuthModalMode('login');
+        setAuthModalView('auth');
+        setPrefillEmail(nextPrefillEmail ?? null);
+        return;
+      }
+
       try {
         // Best-effort final sync before revoking session so recent edits are saved to server
         if (accessToken) {
@@ -425,9 +525,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setAccessToken(null);
       setUser(null);
       setAuthModalMode('login');
+      setAuthModalView('auth');
       setPrefillEmail(nextPrefillEmail ?? null);
     },
-    [accessToken]
+    [accessToken, user?.isLocalOnly]
   );
 
   const logout = useCallback(async () => {
@@ -543,14 +644,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       accessToken,
       authLoading,
       encryptionActive,
+      connectionMode,
+      isLocalMode,
+      serverUrl,
       authModalOpen,
       authModalMode,
+      authModalView,
       prefillEmail,
       recentAccounts,
       openAuthModal,
+      openConnectionModal,
       closeAuthModal,
       clearPrefillEmail,
       removeRecentAccount,
+      startLocalMode,
+      updateServerUrl,
       register,
       login,
       logout,
@@ -565,14 +673,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       accessToken,
       authLoading,
       encryptionActive,
+      connectionMode,
+      isLocalMode,
+      serverUrl,
       authModalOpen,
       authModalMode,
+      authModalView,
       prefillEmail,
       recentAccounts,
       openAuthModal,
+      openConnectionModal,
       closeAuthModal,
       clearPrefillEmail,
       removeRecentAccount,
+      startLocalMode,
+      updateServerUrl,
       register,
       login,
       logout,

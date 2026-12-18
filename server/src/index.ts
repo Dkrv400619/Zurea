@@ -31,6 +31,29 @@ if (config.isProd && config.enforceHttps) {
   });
 }
 
+const SERVER_VERSION = process.env.npm_package_version || '1.0.0';
+
+const PACKAGED_APP_ORIGINS = new Set([
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+]);
+
+function isOriginAllowed(origin: string): boolean {
+  if (!config.isProd) return true;
+  if (config.corsOrigins.includes('*')) return true;
+  if (config.corsOrigins.includes(origin)) return true;
+  if (PACKAGED_APP_ORIGINS.has(origin)) return true;
+  return false;
+}
+
+const cspConnectSources = [
+  "'self'",
+  ...config.corsOrigins.filter((o) => o !== '*'),
+];
+
 // Security headers (Helmet + HSTS)
 app.use(
   helmet({
@@ -54,7 +77,7 @@ app.use(
               'https://maps.google.com',
               'https://www.google.com',
             ],
-            connectSrc: ["'self'", ...config.corsOrigins],
+            connectSrc: cspConnectSources,
           },
         }
       : false,
@@ -66,12 +89,20 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (config.corsOrigins.includes(origin) || !config.isProd) {
+      if (isOriginAllowed(origin)) {
         return callback(null, true);
       }
       return callback(new Error('Origem bloqueada pela política CORS.'));
     },
     credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Authorization',
+      'Content-Type',
+      'Accept',
+      'X-Attachment-Name',
+      'X-Attachment-Sha256',
+    ],
   })
 );
 
@@ -94,7 +125,15 @@ app.use('/api/attachments', attachmentsRouter);
 app.use(express.json({ limit: '25mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, service: 'zurea-api', time: new Date().toISOString() });
+  const now = new Date().toISOString();
+  res.json({
+    ok: true,
+    app: 'zurea',
+    version: SERVER_VERSION,
+    service: 'zurea-api',
+    timestamp: now,
+    time: now,
+  });
 });
 
 app.use('/api/auth', authRouter);

@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import { AppFailure, toAppFailure } from '../errors/AppFailure';
+import {
+  getApiBaseUrl,
+  getConnectionMode,
+  getServerDisplayHost,
+  subscribeApiConfig,
+} from '../config/apiConfig';
 
 export type ServerConnectionStatus =
   | 'online'
@@ -26,18 +32,7 @@ export interface ServerStatusState {
 }
 
 function detectServerHost(): string {
-  const apiUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
-  if (apiUrl && /^https?:\/\//i.test(apiUrl)) {
-    try {
-      return new URL(apiUrl).host;
-    } catch {
-      // fallback below
-    }
-  }
-  if (typeof window !== 'undefined' && window.location?.host) {
-    return window.location.host;
-  }
-  return 'servidor Zurea';
+  return getServerDisplayHost();
 }
 
 function classifyFailure(err: unknown): {
@@ -143,8 +138,7 @@ export const useServerStatusStore = create<ServerStatusState>((set, get) => ({
     const prevStatus = get().status;
     set({ status: 'checking' });
 
-    const apiBase =
-      (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/+$/, '') || '/api';
+    const apiBase = getApiBaseUrl();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 5000);
 
@@ -182,3 +176,12 @@ export const useServerStatusStore = create<ServerStatusState>((set, get) => ({
     }
   },
 }));
+
+// Keep serverHost synchronized when user changes server URL or connection mode
+subscribeApiConfig(() => {
+  const mode = getConnectionMode();
+  useServerStatusStore.setState({
+    serverHost: getServerDisplayHost(),
+    ...(mode === 'local' ? { status: 'online', lastError: null, dismissedBanner: true } : {}),
+  });
+});
