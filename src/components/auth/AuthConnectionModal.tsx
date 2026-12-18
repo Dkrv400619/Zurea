@@ -94,9 +94,22 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
     setDevCodeHint(null);
     setResetStep('request');
     setTestResult(null);
+    setSubmitting(false);
     setServerInput(getSavedServerUrl());
     setRecentServers(getRecentServerUrls());
   }, [authModalMode, authModalView, authModalOpen]);
+
+  useEffect(() => {
+    if (required || !authModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSubmitting(false);
+        closeAuthModal();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [required, authModalOpen, closeAuthModal]);
 
   useEffect(() => {
     if (prefillEmail !== null) {
@@ -247,11 +260,14 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
     <div
       className={
         required
-          ? 'min-h-screen w-screen flex items-center justify-center p-4 bg-[var(--bg-canvas)] relative overflow-y-auto'
-          : 'fixed inset-0 z-[9990] flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs overflow-y-auto'
+          ? 'fixed inset-0 h-[100dvh] w-screen z-[9990] flex items-start sm:items-center justify-center p-4 bg-[var(--bg-canvas)] overflow-y-auto'
+          : 'fixed inset-0 h-[100dvh] w-screen z-[9990] flex items-start sm:items-center justify-center p-4 bg-black/55 backdrop-blur-xs overflow-y-auto'
       }
       onMouseDown={(e) => {
-        if (!required && e.target === e.currentTarget) closeAuthModal();
+        if (!required && e.target === e.currentTarget) {
+          setSubmitting(false);
+          closeAuthModal();
+        }
       }}
     >
       {required && (
@@ -888,7 +904,11 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
 
                 <button
                   type="button"
-                  onClick={() => startLocalMode()}
+                  onClick={() => {
+                    setSubmitting(false);
+                    setErrorMsg(null);
+                    startLocalMode();
+                  }}
                   className="w-full py-2.5 px-3 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
                 >
