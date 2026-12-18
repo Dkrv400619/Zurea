@@ -91,12 +91,25 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
   const [testingServer, setTestingServer] = useState(false);
   const [testResult, setTestResult] = useState<ServerConnectionTestResult | null>(null);
 
+  const prevModalOpenRef = useRef(authModalOpen);
+  const prevModalModeRef = useRef(authModalMode);
+  const prevModalViewRef = useRef(authModalView);
+
   useEffect(() => {
+    const openedNow = authModalOpen && !prevModalOpenRef.current;
+    const modeChanged = authModalMode !== prevModalModeRef.current;
+    const viewChanged = authModalView !== prevModalViewRef.current;
+    prevModalOpenRef.current = authModalOpen;
+    prevModalModeRef.current = authModalMode;
+    prevModalViewRef.current = authModalView;
+
+    if (!openedNow && !modeChanged && !viewChanged) return;
+
     setMode(authModalMode);
     setView(
       authModalMode === 'change-password'
         ? 'auth'
-        : shouldStartWelcome
+        : shouldStartWelcome && !viewChanged
           ? 'welcome'
           : authModalView
     );
@@ -744,11 +757,6 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               </div>
             )}
 
-            {errorMsg && (
-              <div className="px-3 py-2 rounded-lg bg-red-500/10 border border-red-500/30 text-[12.5px] text-red-500">
-                {errorMsg}
-              </div>
-            )}
             {successMsg && (
               <div className="px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[12.5px] text-emerald-600 dark:text-emerald-400">
                 {successMsg}

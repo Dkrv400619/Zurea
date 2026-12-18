@@ -77,7 +77,11 @@ export function installFlushOnExitListeners(): void {
           } catch {
             // Never block closing on flush failure
           }
-          await appWindow.destroy();
+          try {
+            await appWindow.destroy();
+          } catch {
+            await appWindow.close().catch(() => {});
+          }
         });
       })
       .catch(() => {

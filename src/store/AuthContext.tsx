@@ -41,6 +41,7 @@ export interface RecentAccount {
 
 interface AuthResponse {
   accessToken: string;
+  refreshToken?: string;
   user: AuthUser;
 }
 
@@ -55,9 +56,27 @@ interface LocalAccountRecord {
 
 const LOCAL_ACCOUNTS_KEY = 'zurea-local-accounts-v1';
 const LOCAL_SESSION_KEY = 'zurea-local-session-v1';
+const LOCAL_REFRESH_TOKEN_KEY = 'zurea-refresh-token-v1';
 const LOCAL_RESET_CODES_KEY = 'zurea-local-reset-codes-v1';
 const RECENT_ACCOUNTS_KEY = 'zurea-recent-accounts-v1';
 const ONBOARDING_DONE_KEY = 'zurea_onboarding_done_v1';
+
+function readStoredRefreshToken(): string | null {
+  try {
+    return localStorage.getItem(LOCAL_REFRESH_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredRefreshToken(token: string | null): void {
+  try {
+    if (!token) localStorage.removeItem(LOCAL_REFRESH_TOKEN_KEY);
+    else localStorage.setItem(LOCAL_REFRESH_TOKEN_KEY, token);
+  } catch {
+    // ignore
+  }
+}
 
 async function sha256Hex(text: string): Promise<string> {
   const enc = new TextEncoder().encode(text);
@@ -323,6 +342,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (res.valid) {
       setServerUrlState(res.normalized);
       setConnectionModeState('server');
+      setAuthModalView('auth');
     }
     return res;
   }, []);
@@ -368,11 +388,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
+        const storedRefresh = readStoredRefreshToken();
         const res = await httpRequest<AuthResponse>('/auth/refresh', {
           method: 'POST',
+          body: storedRefresh ? { refreshToken: storedRefresh } : undefined,
           maxRetries: 0,
           timeoutMs: 4000,
         });
+        if (!res || !res.accessToken || !res.user?.id) {
+          throw new AuthFailure('Invalid refresh response', 'Resposta inválida do servidor.');
+        }
+        if (res.refreshToken) {
+          writeStoredRefreshToken(res.refreshToken);
+        }
         setConnectionMode('server');
         setConnectionModeState('server');
         setAccessToken(res.accessToken);
@@ -430,8 +458,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { name, email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 4000,
+          timeoutMs: 6000,
         });
+        if (!res || !res.accessToken || !res.user?.email) {
+          throw new NetworkFailure(
+            'Invalid register response',
+            'O endereço configurado não respondeu como uma API Zurea válida. Verifique a URL do servidor.'
+          );
+        }
+        if (res.refreshToken) {
+          writeStoredRefreshToken(res.refreshToken);
+        }
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
         setConnectionMode('server');
@@ -463,8 +500,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 4000,
+          timeoutMs: 6000,
         });
+        if (!res || !res.accessToken || !res.user?.email) {
+          throw new NetworkFailure(
+            'Invalid login response',
+            'O endereço configurado não respondeu como uma API Zurea válida. Verifique a URL do servidor.'
+          );
+        }
+        if (res.refreshToken) {
+          writeStoredRefreshToken(res.refreshToken);
+        }
         await activateLocalEncryption(res.user.email, password);
         await upsertLocalAccountVerifier(res.user, password);
         setConnectionMode('server');
@@ -560,7 +606,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       try {
-        await httpRequest('/auth/logout', { method: 'POST', maxRetries: 0, timeoutMs: 1500 });
+        const storedRefresh = readStoredRefreshToken();
+        writeStoredRefreshToken(null);
+        await httpRequest('/auth/logout', {
+          method: 'POST',
+          body: storedRefresh ? { refreshToken: storedRefresh } : undefined,
+          maxRetries: 0,
+          timeoutMs: 1500,
+        });
       } catch {
         // ignore if offline
       }

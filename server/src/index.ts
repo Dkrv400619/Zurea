@@ -40,6 +40,8 @@ const PACKAGED_APP_ORIGINS = new Set([
   'https://tauri.localhost',
   'capacitor://localhost',
   'ionic://localhost',
+  'https://localhost',
+  'http://localhost',
 ]);
 
 function isOriginAllowed(origin: string): boolean {

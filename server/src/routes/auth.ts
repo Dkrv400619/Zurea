@@ -150,10 +150,11 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
   ).run(userId, email, name, passwordHash, role, status, nowMs, now, now);
 
   const accessToken = signAccessToken(userId, email);
-  issueRefreshToken(userId, res);
+  const refreshToken = issueRefreshToken(userId, res);
 
   res.status(201).json({
     accessToken,
+    refreshToken,
     user: { id: userId, email, name, role, status },
   });
 });
@@ -233,16 +234,22 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
   ).run(Date.now(), new Date().toISOString(), user.id);
 
   const accessToken = signAccessToken(user.id, user.email);
-  issueRefreshToken(user.id, res);
+  const refreshToken = issueRefreshToken(user.id, res);
 
   res.json({
     accessToken,
+    refreshToken,
     user: { id: user.id, email: user.email, name: user.name, role, status: 'active' as const },
   });
 });
 
 authRouter.post('/refresh', (req: Request, res: Response) => {
-  const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const cookieToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const bodyToken =
+    typeof req.body?.refreshToken === 'string' && req.body.refreshToken.trim()
+      ? req.body.refreshToken.trim()
+      : undefined;
+  const rawToken = cookieToken || bodyToken;
   if (!rawToken) {
     res.status(401).json({ error: 'Sessão não encontrada.' });
     return;
@@ -302,10 +309,11 @@ authRouter.post('/refresh', (req: Request, res: Response) => {
 
   const role: 'admin' | 'user' = record.role === 'admin' ? 'admin' : 'user';
   const accessToken = signAccessToken(record.user_id, record.email);
-  issueRefreshToken(record.user_id, res);
+  const refreshToken = issueRefreshToken(record.user_id, res);
 
   res.json({
     accessToken,
+    refreshToken,
     user: {
       id: record.user_id,
       email: record.email,
@@ -317,7 +325,12 @@ authRouter.post('/refresh', (req: Request, res: Response) => {
 });
 
 authRouter.post('/logout', (req: Request, res: Response) => {
-  const rawToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const cookieToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
+  const bodyToken =
+    typeof req.body?.refreshToken === 'string' && req.body.refreshToken.trim()
+      ? req.body.refreshToken.trim()
+      : undefined;
+  const rawToken = cookieToken || bodyToken;
   if (rawToken) {
     db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE token_hash = ?').run(
       new Date().toISOString(),
