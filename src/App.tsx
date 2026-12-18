@@ -166,8 +166,8 @@ const WorkspaceShell: React.FC = () => {
     useNavigationStore.getState().pruneInvalidRoutes((r) => isRouteValid(r, snap));
   }, [initialized, spaces, documents, databases, entities, views, whiteboards]);
 
-  if (loading || authLoading) {
-    return <LoadingState fullScreen message="Carregando workspace Zurea..." />;
+  if (authLoading) {
+    return <LoadingState fullScreen message="Verificando sessão..." />;
   }
 
   if (!user) {
@@ -177,6 +177,10 @@ const WorkspaceShell: React.FC = () => {
         <GlobalErrorToast />
       </>
     );
+  }
+
+  if (loading) {
+    return <LoadingState fullScreen message="Carregando workspace Zurea..." />;
   }
 
   if (loadError) {

@@ -6,6 +6,7 @@ import {
   encryptJson,
   generateSaltBase64,
 } from './crypto';
+import { clearUndoRedoHistory, useWorkspaceSyncStore } from '../../store/stores/useWorkspaceSyncStore';
 import {
   createVaultConfig,
   isItemLockedAndSealed,
@@ -41,6 +42,14 @@ describe('Session AES-256-GCM crypto.ts', () => {
 });
 
 describe('Vault crypto & isolation (vaultCrypto.ts)', () => {
+  it('clearUndoRedoHistory resets canUndo/canRedo flags in the sync store', () => {
+    useWorkspaceSyncStore.setState({ canUndo: true, canRedo: true });
+    clearUndoRedoHistory();
+    const s = useWorkspaceSyncStore.getState();
+    expect(s.canUndo).toBe(false);
+    expect(s.canRedo).toBe(false);
+  });
+
   it('derives PBKDF2-310k key, validates verifier, rejects wrong PIN and seals/unseals documents', async () => {
     const { config, key } = await createVaultConfig('987654');
     expect(config.enabled).toBe(true);

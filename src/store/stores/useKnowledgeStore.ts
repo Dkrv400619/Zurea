@@ -1,4 +1,4 @@
-import { create } from 'zustand';
+﻿import { create } from 'zustand';
 import {
   DocProperty,
   DocumentEditLogAction,
@@ -688,75 +688,8 @@ export const useKnowledgeStore = create<KnowledgeStoreState>((set, get) => ({
             if (d.id !== id) return d;
             const nextDoc: DocumentItem = { ...d, ...patch, updatedAt: now };
 
-            // Build concise edit log entry
-            let editLog = d.editLog;
-            if (patch.title !== undefined && patch.title !== d.title) {
-              editLog = appendEditLog(
-                editLog,
-                'renamed',
-                `Título alterado para "${patch.title || 'Sem título'}"`,
-                now
-              );
-            } else if (patch.content !== undefined && patch.content !== d.content) {
-              const delta = countHtmlWords(patch.content) - countHtmlWords(d.content);
-              const deltaLabel =
-                delta > 0 ? ` (+${delta} pal.)` : delta < 0 ? ` (${delta} pal.)` : '';
-              editLog = appendEditLog(
-                editLog,
-                'edited',
-                `Conteúdo editado${deltaLabel}`,
-                now,
-                delta
-              );
-            } else if (patch.properties !== undefined) {
-              editLog = appendEditLog(editLog, 'properties', 'Propriedades atualizadas', now);
-            } else if (patch.cover !== undefined || patch.coverUrl !== undefined) {
-              editLog = appendEditLog(
-                editLog,
-                'cover',
-                patch.cover === undefined && patch.coverUrl === undefined
-                  ? 'Capa removida'
-                  : 'Capa atualizada',
-                now
-              );
-            }
-
-            if (!isContentEdit) return { ...nextDoc, editLog };
-
-            let versions: DocumentVersion[] = [...(d.versions ?? [])];
-
-            const prevDate = (d.updatedAt || d.createdAt || now).slice(0, 10);
-            if (prevDate !== today && !versions.some((v) => v.date === prevDate && !v.manual)) {
-              versions.unshift({
-                id: uid('ver'),
-                date: prevDate,
-                savedAt: d.updatedAt || now,
-                title: d.title,
-                content: d.content,
-                properties: d.properties ? d.properties.map((p) => ({ ...p })) : undefined,
-              });
-            }
-
-            const todayIdx = versions.findIndex((v) => v.date === today && !v.manual);
-            const todaySnap: DocumentVersion = {
-              id: todayIdx >= 0 ? versions[todayIdx].id : uid('ver'),
-              date: today,
-              savedAt: now,
-              title: nextDoc.title,
-              content: nextDoc.content,
-              properties: nextDoc.properties ? nextDoc.properties.map((p) => ({ ...p })) : undefined,
-            };
-            if (todayIdx >= 0) {
-              versions[todayIdx] = todaySnap;
-            } else {
-              versions.unshift(todaySnap);
-            }
-
-            versions = versions
-              .sort((a, b) => b.savedAt.localeCompare(a.savedAt))
-              .slice(0, 15);
-
-            return { ...nextDoc, versions, editLog };
+            // History & edit logs live in the isolated zurea-history-db (not in the synced workspace JSON)
+            return nextDoc;
           }),
         }));
       },

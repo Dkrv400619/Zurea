@@ -32,6 +32,10 @@ import {
   Star,
   Lock,
   Unlock,
+  LogOut,
+  KeyRound,
+  RefreshCw,
+  ArrowLeftRight,
   Sun,
   Moon,
   SlidersHorizontal,
@@ -216,7 +220,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   onNavigateMobile,
 }) => {
-  const { user, openAuthModal } = useAuth();
+  const { user, openAuthModal, logout, switchAccount } = useAuth();
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const route = useNavigationStore((s) => s.route);
   const setRoute = useNavigationStore((s) => s.setRoute);
   const navigateTo = useNavigationStore((s) => s.navigateTo);
@@ -2452,34 +2457,137 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Cloud Sync & Account Pill (PC <-> Mobile) */}
-      <div className="px-2.5 pt-2 pb-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+      {/* Cloud Sync & Account Menu (Deslogar / Trocar de Conta / Sincronizar) */}
+      <div className="px-2.5 pt-2 pb-1 border-t relative" style={{ borderColor: 'var(--border-subtle)' }}>
         {user ? (
-          <button
-            type="button"
-            onClick={() => syncNow()}
-            title="Sincronização automática PC ↔ Celular (clique para sincronizar agora)"
-            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[11.5px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-            style={{ background: 'var(--bg-subtle)' }}
-          >
-            <span className="flex items-center gap-1.5 min-w-0">
-              {syncStatus === 'syncing' ? (
-                <Loader2 size={13} className="animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
-              ) : syncStatus === 'synced' ? (
-                <Cloud size={13} className="text-emerald-500 shrink-0" />
-              ) : (
-                <CloudOff size={13} className="text-amber-500 shrink-0" />
-              )}
-              <span className="truncate font-medium text-[var(--text-primary)]">{user.name}</span>
-            </span>
-            <span className="text-[10.5px] text-[var(--text-muted)] shrink-0">
-              {syncStatus === 'syncing'
-                ? 'Sync...'
-                : syncStatus === 'synced'
-                  ? `v${syncVersion}`
-                  : 'Offline'}
-            </span>
-          </button>
+          <>
+            {accountMenuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onMouseDown={() => setAccountMenuOpen(false)}
+                />
+                <div
+                  data-zurea-popover="open"
+                  className="zurea-popover-enter absolute left-2.5 right-2.5 bottom-12 z-50 rounded-2xl border p-1.5 space-y-0.5 text-[12.5px]"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <div
+                    className="px-2.5 py-2 border-b mb-1"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="font-semibold text-[13px] text-[var(--text-primary)] truncate">
+                      {user.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] truncate">
+                      {user.email}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void syncNow();
+                      showToast('Sincronizando...');
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <RefreshCw size={13.5} style={{ color: 'var(--accent)' }} />
+                    <span>Sincronizar agora</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      openAuthModal('change-password');
+                      onNavigateMobile?.();
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <KeyRound size={13.5} className="text-[var(--text-secondary)]" />
+                    <span>Alterar senha</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAccountMenuOpen(false);
+                      const ok = await showConfirm({
+                        title: 'Trocar de conta',
+                        message:
+                          'Suas alterações sincronizadas estão salvas no servidor. Ao trocar de conta, o cache local deste dispositivo será limpo e você entrará com outro e-mail e senha.',
+                        confirmLabel: 'Trocar de conta',
+                      });
+                      if (ok) {
+                        onNavigateMobile?.();
+                        await switchAccount();
+                      }
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <ArrowLeftRight size={13.5} className="text-[var(--text-secondary)]" />
+                    <span>Trocar de conta</span>
+                  </button>
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setAccountMenuOpen(false);
+                      const ok = await showConfirm({
+                        title: 'Sair da conta',
+                        message:
+                          'Sua sessão será encerrada, o cofre será trancado e os dados locais serão limpos para sua privacidade. Continuar?',
+                        confirmLabel: 'Deslogar',
+                        danger: true,
+                      });
+                      if (ok) {
+                        onNavigateMobile?.();
+                        await logout();
+                      }
+                    }}
+                    className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-red-500 hover:bg-red-500/10 cursor-pointer transition-colors"
+                  >
+                    <LogOut size={13.5} />
+                    <span>Deslogar (Sair)</span>
+                  </button>
+                </div>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((o) => !o)}
+              title="Opções da conta (Sincronizar, Trocar de conta, Deslogar)"
+              className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[11.5px] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+              style={{ background: 'var(--bg-subtle)' }}
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                {syncStatus === 'syncing' ? (
+                  <Loader2 size={13} className="animate-spin shrink-0" style={{ color: 'var(--accent)' }} />
+                ) : syncStatus === 'synced' ? (
+                  <Cloud size={13} className="text-emerald-500 shrink-0" />
+                ) : (
+                  <CloudOff size={13} className="text-amber-500 shrink-0" />
+                )}
+                <span className="truncate font-medium text-[var(--text-primary)]">{user.name}</span>
+              </span>
+              <span className="text-[10.5px] text-[var(--text-muted)] shrink-0">
+                {syncStatus === 'syncing'
+                  ? 'Sync...'
+                  : syncStatus === 'synced'
+                    ? `v${syncVersion}`
+                    : 'Offline'}
+              </span>
+            </button>
+          </>
         ) : (
           <button
             type="button"
@@ -2488,7 +2596,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             style={{ background: 'var(--accent)' }}
           >
             <LogIn size={13} />
-            <span>Entrar e Sincronizar</span>
+            <span>Entrar</span>
           </button>
         )}
       </div>

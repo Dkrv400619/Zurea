@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, ClockAlert, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, RefreshCw, ShieldCheck, User, WifiOff, X } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
 import { useServerStatusStore } from '../../core/http/serverStatus';
@@ -20,9 +20,13 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
     forgotPassword,
     resetPassword,
     changePassword,
-    continueOffline,
+    prefillEmail,
+    clearPrefillEmail,
+    recentAccounts,
+    removeRecentAccount,
     user,
   } = useAuth();
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   const serverStatus = useServerStatusStore((s) => s.status);
   const serverHost = useServerStatusStore((s) => s.serverHost);
@@ -50,6 +54,18 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
     setDevCodeHint(null);
     setResetStep('request');
   }, [authModalMode, authModalOpen]);
+
+  useEffect(() => {
+    if (prefillEmail !== null) {
+      setEmail(prefillEmail);
+      setPassword('');
+      setMode('login');
+      clearPrefillEmail();
+      if (prefillEmail) {
+        window.setTimeout(() => passwordInputRef.current?.focus(), 60);
+      }
+    }
+  }, [prefillEmail, clearPrefillEmail]);
 
   if (!required && !authModalOpen) return null;
 
@@ -259,7 +275,7 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
                     : `Não foi possível conectar ao servidor ${serverHost}`}
                 </p>
                 <p className="opacity-85 mt-0.5">
-                  Verifique sua conexão, o <strong>Tailscale</strong> ou se o servidor Debian está ligado. Suas notas salvas localmente continuam disponíveis.
+                  Verifique sua conexão, o <strong>Tailscale</strong> ou se o servidor Debian está ligado. Se você já fez login antes neste aparelho, entre normalmente com seu <strong>e-mail e senha</strong>.
                 </p>
               </div>
             </div>
@@ -279,15 +295,51 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
                 <RefreshCw size={12} className={isCheckingServer ? 'animate-spin' : ''} />
                 {isCheckingServer ? 'Verificando...' : 'Tentar reconectar'}
               </button>
-              {required && (
-                <button
-                  type="button"
-                  onClick={continueOffline}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11.5px] font-semibold bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border border-[var(--border-strong)] cursor-pointer transition-colors"
-                >
-                  Continuar em Modo Offline (Local)
-                </button>
-              )}
+            </div>
+          </div>
+        )}
+
+        {mode === 'login' && recentAccounts.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Contas recentes neste dispositivo
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {recentAccounts.map((acc) => {
+                const selected = email.trim().toLowerCase() === acc.email;
+                return (
+                  <div
+                    key={acc.email}
+                    className={`inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full border text-[11.5px] transition-colors ${
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] font-semibold'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail(acc.email);
+                        setErrorMsg(null);
+                        window.setTimeout(() => passwordInputRef.current?.focus(), 40);
+                      }}
+                      title={`Preencher e-mail ${acc.email}`}
+                      className="truncate max-w-[190px] cursor-pointer"
+                    >
+                      {acc.name} · <span className="opacity-75">{acc.email}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeRecentAccount(acc.email)}
+                      title="Remover da lista"
+                      aria-label={`Remover ${acc.email} da lista`}
+                      className="p-0.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -362,6 +414,7 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
               >
                 <Lock size={15} className="text-[var(--text-muted)]" />
                 <input
+                  ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
@@ -407,6 +460,7 @@ export const AuthModal: React.FC<{ required?: boolean }> = ({ required = false }
               >
                 <Lock size={15} className="text-[var(--text-muted)]" />
                 <input
+                  ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

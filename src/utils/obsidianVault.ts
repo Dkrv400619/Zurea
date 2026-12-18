@@ -4,6 +4,8 @@ import { htmlToMarkdown, markdownToHtml } from './backlinks';
 import { evaluateFormula } from './formulas';
 import { evaluateRollup } from '../core/database/rollupEngine';
 import { uid } from './id';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useVaultStore } from '../store/stores/useVaultStore';
 
 function safeFileName(name: string): string {
   return (
@@ -33,7 +35,10 @@ export async function exportObsidianVaultZip(state: WorkspaceState): Promise<voi
   const root = zip.folder(rootName)!;
 
   // Root README index
-  const activeDocs = state.documents.filter((d) => !d.deletedAt);
+  const isVaultUnlocked = useVaultStore.getState().isUnlocked;
+  const activeDocs = state.documents.filter(
+    (d) => !d.deletedAt && !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+  );
   const activeEntities = state.entities.filter((e) => !e.deletedAt);
   const docTitleById = new Map(activeDocs.map((d) => [d.id, d.title || 'Untitled']));
   const entNameById = new Map(activeEntities.map((e) => [e.id, e.name || 'Untitled']));

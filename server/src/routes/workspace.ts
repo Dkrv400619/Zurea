@@ -116,8 +116,11 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
       const serverState = JSON.parse(existing.data_json) as AnyWorkspaceState;
       finalState = mergeWorkspaceStates(serverState, clientState as AnyWorkspaceState);
       merged = true;
-    } catch {
-      finalState = clientState as AnyWorkspaceState;
+    } catch (err) {
+      // Never silently overwrite server data when it cannot be parsed/merged
+      console.error('[Zurea API] Workspace merge failed:', err instanceof Error ? err.message : err);
+      res.status(500).json({ error: 'Falha ao mesclar o workspace salvo no servidor.' });
+      return;
     }
   }
 

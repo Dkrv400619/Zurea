@@ -17,6 +17,7 @@ import {
   Languages,
   LogIn,
   LogOut,
+  ArrowLeftRight,
   Mail,
   MessageSquare,
   Monitor,
@@ -249,7 +250,7 @@ export const SettingsPage: React.FC = () => {
     restoreServerBackup,
     deleteServerBackup,
   } = useWorkspace();
-  const { user, encryptionActive, openAuthModal, logout } = useAuth();
+  const { user, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
   const { showAlert, showConfirm } = useDialog();
   const { canInstall, isInstalled, promptInstall, needRefresh, updateServiceWorker } = usePwa();
   const [storageStatus, setStorageStatus] = useState<PersistentStorageStatus>('unsupported');
@@ -2512,16 +2513,33 @@ export const SettingsPage: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         const ok = await showConfirm({
+                          title: 'Trocar de conta',
+                          message:
+                            'Suas alterações sincronizadas estão salvas no servidor. O cache local será limpo para você entrar com outra conta. Continuar?',
+                          confirmLabel: 'Trocar de conta',
+                        });
+                        if (ok) await switchAccount();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      <ArrowLeftRight size={14} /> Trocar de Conta
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await showConfirm({
                           title: 'Sair com segurança',
                           message:
-                            'Sua sessão será revogada no servidor e a chave criptográfica da memória será limpa. Continuar?',
-                          confirmLabel: 'Sair',
+                            'Sua sessão será revogada no servidor, o cofre será trancado e o cache local será limpo. Continuar?',
+                          confirmLabel: 'Deslogar',
+                          danger: true,
                         });
                         if (ok) await logout();
                       }}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-red-500/35 text-[12.5px] font-medium text-red-500 hover:bg-red-500/10 cursor-pointer"
                     >
-                      <LogOut size={14} /> Sair com Segurança
+                      <LogOut size={14} /> Deslogar (Sair)
                     </button>
                   </div>
                 ) : (

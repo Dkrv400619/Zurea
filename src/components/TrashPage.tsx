@@ -1,13 +1,17 @@
 import React from 'react';
-import { Trash2, RotateCcw, FileText, Database as DbIcon } from 'lucide-react';
+import { Trash2, RotateCcw, FileText, Database as DbIcon, Lock } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useDialog } from '../store/DialogContext';
+import { useVaultStore } from '../store/stores/useVaultStore';
+import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import { formatRelativeDate } from '../utils/id';
 
 export const TrashPage: React.FC = () => {
   const { state, restoreDocument, purgeDocument, restoreEntity, purgeEntity, emptyTrash } =
     useWorkspace();
   const { showConfirm } = useDialog();
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
+  const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
 
   if (!state) return null;
 
@@ -58,17 +62,30 @@ export const TrashPage: React.FC = () => {
             className="rounded-xl border divide-y overflow-hidden"
             style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
           >
-            {deletedDocs.map((doc) => (
+            {deletedDocs.map((doc) => {
+              const sealed = isItemLockedAndSealed(doc, state.spaces, isVaultUnlocked);
+              const guard = (action: () => void) => () => {
+                if (sealed) {
+                  openUnlockModal('Desbloqueie o cofre para gerenciar esta nota protegida.', action);
+                  return;
+                }
+                action();
+              };
+              return (
               <div
                 key={doc.id}
                 className="flex items-center justify-between gap-3 px-4 py-3"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <FileText size={16} className="text-[var(--text-muted)] shrink-0" />
+                  {sealed ? (
+                    <Lock size={16} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                  ) : (
+                    <FileText size={16} className="text-[var(--text-muted)] shrink-0" />
+                  )}
                   <div className="min-w-0">
                     <div className="font-medium text-[14px] text-[var(--text-primary)] truncate">
-                      {doc.icon} {doc.title || 'Untitled'}
+                      {sealed ? 'Nota bloqueada 🔒' : `${doc.icon} ${doc.title || 'Untitled'}`}
                     </div>
                     <div className="text-[11.5px] text-[var(--text-muted)]">
                       Documento · apagado {doc.deletedAt ? formatRelativeDate(doc.deletedAt) : ''}
@@ -77,14 +94,14 @@ export const TrashPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
-                    onClick={() => restoreDocument(doc.id)}
+                    onClick={guard(() => restoreDocument(doc.id))}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
                   >
                     <RotateCcw size={13} />
                     Restaurar
                   </button>
                   <button
-                    onClick={() => purgeDocument(doc.id)}
+                    onClick={guard(() => purgeDocument(doc.id))}
                     className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
                     title="Excluir permanentemente"
                   >
@@ -92,7 +109,8 @@ export const TrashPage: React.FC = () => {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {deletedEntities.map((ent) => {
               const db = state.databases.find((d) => d.id === ent.databaseId);

@@ -13,7 +13,7 @@ import {
   verifyAndDeriveVaultKey,
 } from '../../core/security/vaultCrypto';
 import { useKnowledgeStore } from './useKnowledgeStore';
-import { useWorkspaceSyncStore } from './useWorkspaceSyncStore';
+import { useWorkspaceSyncStore, clearUndoRedoHistory } from './useWorkspaceSyncStore';
 import { commitWorkspaceMutation } from './syncBridge';
 
 // Strictly RAM-only CryptoKey (never written to localStorage, IndexedDB, or server)
@@ -281,6 +281,8 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
 
     // Zero key from RAM immediately
     activeVaultKey = null;
+    // Wipe undo/redo snapshots so Ctrl+Z can never restore plaintext of protected notes
+    clearUndoRedoHistory();
 
     if (changed) {
       useKnowledgeStore.setState({ documents: sealedDocs });
@@ -360,6 +362,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     const unlockedSpaces = spaces.map((s) => (s.isLocked ? { ...s, isLocked: false } : s));
 
     activeVaultKey = null;
+    clearUndoRedoHistory();
     clearBiometricEnrollment();
     useKnowledgeStore.setState({ spaces: unlockedSpaces, documents: decryptedDocs });
     useWorkspaceSyncStore.getState().updateSettings({

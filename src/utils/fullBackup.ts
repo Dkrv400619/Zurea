@@ -4,6 +4,7 @@ import {
   listAllAttachmentBlobs,
   restoreAttachmentBlob,
 } from '../store/attachmentsDb';
+import { sealWorkspaceForPersistence } from '../store/stores/useVaultStore';
 
 export interface FullBackupManifest {
   format: 'zurea-full-backup-v1';
@@ -83,7 +84,9 @@ export async function exportFullAppBackupZip(
   };
 
   zip.file('manifest.json', JSON.stringify(manifest, null, 2));
-  zip.file('workspace.json', JSON.stringify(state, null, 2));
+  // Always export protected Vault notes encrypted (never plaintext), even when unlocked
+  const safeState = await sealWorkspaceForPersistence(state);
+  zip.file('workspace.json', JSON.stringify(safeState, null, 2));
 
   // Optional local UI preferences
   try {

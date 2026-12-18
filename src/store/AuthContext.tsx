@@ -14,6 +14,11 @@ export interface AuthUser {
   name: string;
 }
 
+export interface RecentAccount {
+  email: string;
+  name: string;
+}
+
 interface AuthResponse {
   accessToken: string;
   user: AuthUser;
@@ -31,6 +36,7 @@ interface LocalAccountRecord {
 const LOCAL_ACCOUNTS_KEY = 'zurea-local-accounts-v1';
 const LOCAL_SESSION_KEY = 'zurea-local-session-v1';
 const LOCAL_RESET_CODES_KEY = 'zurea-local-reset-codes-v1';
+const RECENT_ACCOUNTS_KEY = 'zurea-recent-accounts-v1';
 
 async function sha256Hex(text: string): Promise<string> {
   const enc = new TextEncoder().encode(text);
@@ -40,7 +46,6 @@ async function sha256Hex(text: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Simple fallback if crypto.subtle unavailable on insecure HTTP LAN
   let h = 2166136261;
   for (let i = 0; i < enc.length; i++) {
     h ^= enc[i];
@@ -66,10 +71,66 @@ function writeLocalAccounts(list: LocalAccountRecord[]): void {
   }
 }
 
+async function upsertLocalAccountVerifier(user: AuthUser, password: string): Promise<void> {
+  const normEmail = user.email.trim().toLowerCase();
+  const accounts = readLocalAccounts();
+  const salt = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const passwordHash = await sha256Hex(`${salt}:${password}`);
+  const idx = accounts.findIndex((a) => a.email === normEmail);
+  const record: LocalAccountRecord = {
+    id: user.id,
+    name: user.name,
+    email: normEmail,
+    salt,
+    passwordHash,
+    createdAt: idx >= 0 ? accounts[idx].createdAt : new Date().toISOString(),
+  };
+  if (idx >= 0) {
+    accounts[idx] = record;
+    writeLocalAccounts(accounts);
+  } else {
+    writeLocalAccounts([...accounts, record]);
+  }
+}
+
+function readRecentAccounts(): RecentAccount[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as RecentAccount[];
+    return Array.isArray(parsed)
+      ? parsed.filter((a) => a?.email && a.email !== 'offline@zurea.local')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentAccounts(list: RecentAccount[]): void {
+  try {
+    localStorage.setItem(RECENT_ACCOUNTS_KEY, JSON.stringify(list.slice(0, 6)));
+  } catch {
+    // ignore
+  }
+}
+
 function readLocalSession(): AuthUser | null {
   try {
     const raw = localStorage.getItem(LOCAL_SESSION_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser;
+    // Reject any legacy anonymous offline-bypass user
+    if (
+      !parsed ||
+      !parsed.id ||
+      !parsed.email ||
+      parsed.id === 'local-offline-user' ||
+      parsed.email === 'offline@zurea.local'
+    ) {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -99,13 +160,17 @@ interface AuthContextValue {
   encryptionActive: boolean;
   authModalOpen: boolean;
   authModalMode: 'login' | 'register' | 'forgot' | 'change-password';
+  prefillEmail: string | null;
+  recentAccounts: RecentAccount[];
   openAuthModal: (mode?: 'login' | 'register' | 'forgot' | 'change-password') => void;
   closeAuthModal: () => void;
+  clearPrefillEmail: () => void;
+  removeRecentAccount: (email: string) => void;
   register: (name: string, email: string, password: string) => Promise<AuthUser>;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  switchAccount: (prefillEmail?: string) => Promise<void>;
   refreshSession: () => Promise<string | null>;
-  continueOffline: () => void;
   forgotPassword: (email: string) => Promise<{ message: string; devResetCode?: string }>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<string>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<string>;
@@ -120,8 +185,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [encryptionActive, setEncryptionActive] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'forgot' | 'change-password'>('login');
+  const [prefillEmail, setPrefillEmail] = useState<string | null>(null);
+  const [recentAccounts, setRecentAccounts] = useState<RecentAccount[]>(() => readRecentAccounts());
 
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
+
+  const rememberAccount = useCallback((u: AuthUser) => {
+    const normEmail = u.email.trim().toLowerCase();
+    setRecentAccounts((prev) => {
+      const next = [
+        { email: normEmail, name: u.name },
+        ...prev.filter((a) => a.email !== normEmail),
+      ].slice(0, 6);
+      writeRecentAccounts(next);
+      return next;
+    });
+  }, []);
+
+  const removeRecentAccount = useCallback((email: string) => {
+    const norm = email.trim().toLowerCase();
+    setRecentAccounts((prev) => {
+      const next = prev.filter((a) => a.email !== norm);
+      writeRecentAccounts(next);
+      return next;
+    });
+  }, []);
+
+  const clearPrefillEmail = useCallback(() => {
+    setPrefillEmail(null);
+  }, []);
 
   const openAuthModal = useCallback(
     (mode: 'login' | 'register' | 'forgot' | 'change-password' = 'login') => {
@@ -148,9 +240,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
+        rememberAccount(res.user);
         return res.accessToken;
       } catch (err) {
-        // If backend is unreachable, restore persisted local session if available
+        // If backend is unreachable, restore ONLY a previously authenticated real session (never anonymous)
         if (isServerUnavailableError(err)) {
           const localUser = readLocalSession();
           if (localUser) {
@@ -169,9 +262,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     refreshInFlightRef.current = p;
     return p;
-  }, []);
+  }, [rememberAccount]);
 
-  // Silent session restore on startup via HttpOnly refresh cookie or local session
+  // Silent session restore on startup via HttpOnly refresh cookie or verified local session
   useEffect(() => {
     let active = true;
     refreshSession().finally(() => {
@@ -203,14 +296,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           timeoutMs: 6000,
         });
         await activateLocalEncryption(res.user.email, password);
+        await upsertLocalAccountVerifier(res.user, password);
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
+        rememberAccount(res.user);
+        setPrefillEmail(null);
         setAuthModalOpen(false);
         return res.user;
       } catch (err) {
         if (!isServerUnavailableError(err)) throw err;
-        // Offline / Local Account Fallback
+        // Offline Local Account Registration (requires full credentials)
         const accounts = readLocalAccounts();
         if (accounts.some((a) => a.email === normEmail)) {
           throw new ConflictFailure(
@@ -234,11 +330,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAccessToken(null);
         setUser(localUser);
         writeLocalSession(localUser);
+        rememberAccount(localUser);
+        setPrefillEmail(null);
         setAuthModalOpen(false);
         return localUser;
       }
     },
-    [activateLocalEncryption]
+    [activateLocalEncryption, rememberAccount]
   );
 
   const login = useCallback(
@@ -252,20 +350,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           timeoutMs: 6000,
         });
         await activateLocalEncryption(res.user.email, password);
+        await upsertLocalAccountVerifier(res.user, password);
         setAccessToken(res.accessToken);
         setUser(res.user);
         writeLocalSession(res.user);
+        rememberAccount(res.user);
+        setPrefillEmail(null);
         setAuthModalOpen(false);
         return res.user;
       } catch (err) {
         if (!isServerUnavailableError(err)) throw err;
-        // Offline / Local Account Fallback
+        // Offline credential verification (ONLY succeeds with valid email + password)
         const accounts = readLocalAccounts();
         const found = accounts.find((a) => a.email === normEmail);
         if (!found) {
           throw new AuthFailure(
             'Local account not found',
-            'Conta não encontrada neste dispositivo. Clique em "Criar conta" para se cadastrar.'
+            'Servidor indisponível e esta conta ainda não fez login neste dispositivo.'
           );
         }
         const hash = await sha256Hex(`${found.salt}:${password}`);
@@ -277,26 +378,68 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setAccessToken(null);
         setUser(localUser);
         writeLocalSession(localUser);
+        rememberAccount(localUser);
+        setPrefillEmail(null);
         setAuthModalOpen(false);
         return localUser;
       }
     },
-    [activateLocalEncryption]
+    [activateLocalEncryption, rememberAccount]
   );
 
-  const logout = useCallback(async () => {
-    try {
-      await httpRequest('/auth/logout', { method: 'POST', maxRetries: 0, timeoutMs: 3000 });
-    } catch {
-      // ignore if offline
-    } finally {
+  const performLogout = useCallback(
+    async (nextPrefillEmail?: string) => {
+      try {
+        // Best-effort final sync before revoking session so recent edits are saved to server
+        if (accessToken) {
+          const { useWorkspaceSyncStore } = await import('./stores/useWorkspaceSyncStore');
+          await useWorkspaceSyncStore.getState().syncNow().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+
+      try {
+        const { useVaultStore } = await import('./stores/useVaultStore');
+        await useVaultStore.getState().lockVault().catch(() => {});
+      } catch {
+        // ignore
+      }
+
+      try {
+        await httpRequest('/auth/logout', { method: 'POST', maxRetries: 0, timeoutMs: 3000 });
+      } catch {
+        // ignore if offline
+      }
+
+      try {
+        const { useWorkspaceSyncStore } = await import('./stores/useWorkspaceSyncStore');
+        await useWorkspaceSyncStore.getState().resetForLogout();
+      } catch {
+        // ignore
+      }
+
       clearSessionEncryptionKey();
       writeLocalSession(null);
       setEncryptionActive(false);
       setAccessToken(null);
       setUser(null);
-    }
-  }, []);
+      setAuthModalMode('login');
+      setPrefillEmail(nextPrefillEmail ?? null);
+    },
+    [accessToken]
+  );
+
+  const logout = useCallback(async () => {
+    await performLogout();
+  }, [performLogout]);
+
+  const switchAccount = useCallback(
+    async (targetEmail?: string) => {
+      await performLogout(targetEmail ?? '');
+    },
+    [performLogout]
+  );
 
   const forgotPassword = useCallback(async (email: string) => {
     const normEmail = email.trim().toLowerCase();
@@ -369,8 +512,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           maxRetries: 0,
           timeoutMs: 6000,
         });
-        if (user?.email) {
+        if (user) {
           await activateLocalEncryption(user.email, newPassword);
+          await upsertLocalAccountVerifier(user, newPassword);
         }
         return res.message;
       } catch (err) {
@@ -390,21 +534,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return 'Senha alterada com sucesso!';
       }
     },
-    [accessToken, refreshSession, user?.email, activateLocalEncryption]
+    [accessToken, refreshSession, user, activateLocalEncryption]
   );
-
-  const continueOffline = useCallback(() => {
-    const existing = readLocalSession();
-    const offlineUser: AuthUser = existing ?? {
-      id: 'local-offline-user',
-      name: 'Modo Offline',
-      email: 'offline@zurea.local',
-    };
-    writeLocalSession(offlineUser);
-    setUser(offlineUser);
-    setAccessToken(null);
-    setAuthModalOpen(false);
-  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -414,13 +545,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       encryptionActive,
       authModalOpen,
       authModalMode,
+      prefillEmail,
+      recentAccounts,
       openAuthModal,
       closeAuthModal,
+      clearPrefillEmail,
+      removeRecentAccount,
       register,
       login,
       logout,
+      switchAccount,
       refreshSession,
-      continueOffline,
       forgotPassword,
       resetPassword,
       changePassword,
@@ -432,13 +567,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       encryptionActive,
       authModalOpen,
       authModalMode,
+      prefillEmail,
+      recentAccounts,
       openAuthModal,
       closeAuthModal,
+      clearPrefillEmail,
+      removeRecentAccount,
       register,
       login,
       logout,
+      switchAccount,
       refreshSession,
-      continueOffline,
       forgotPassword,
       resetPassword,
       changePassword,

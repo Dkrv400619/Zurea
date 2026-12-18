@@ -9,7 +9,6 @@ import {
   Whiteboard,
   WorkspaceState,
 } from '../types/workspace';
-import { createEmptyWorkspaceState, createSeedData } from './seedData';
 import { StorageFailure } from '../core/errors/AppFailure';
 import { reportFailure } from '../core/errors/globalErrorHandler';
 import {
@@ -189,11 +188,17 @@ async function maybeDecryptMeta(raw: unknown): Promise<WorkspaceMetaRecord | nul
   return raw as WorkspaceMetaRecord;
 }
 
-function migrateState(stored: WorkspaceState): WorkspaceState {
-  const seed = createSeedData();
+async function loadSeedModule(): Promise<typeof import('./seedData')> {
+  return import('./seedData');
+}
+
+async function migrateState(stored: WorkspaceState): Promise<WorkspaceState> {
+  const whiteboards = Array.isArray(stored.whiteboards)
+    ? stored.whiteboards
+    : (await loadSeedModule()).createSeedData().whiteboards;
   return {
     ...stored,
-    whiteboards: Array.isArray(stored.whiteboards) ? stored.whiteboards : seed.whiteboards,
+    whiteboards,
     databases: (stored.databases || []).map((db) => ({
       ...db,
       templates: Array.isArray(db.templates) ? db.templates : [],
@@ -437,7 +442,7 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
           meta.investigations.length > 0;
         const investigations = hasLegacyMetaInv ? meta.investigations : validStoreInv;
 
-        const loaded = migrateState({
+        const loaded = await migrateState({
           workspaceName: meta.workspaceName,
           theme: meta.theme,
           settings: meta.settings,
@@ -466,13 +471,13 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
     // 2. Fallback & auto-migrate from v1 legacy single-key blob
     const legacy = (await db.get(LEGACY_STORE, LEGACY_KEY)) as WorkspaceState | undefined;
     if (legacy && Array.isArray(legacy.spaces) && Array.isArray(legacy.databases)) {
-      const migrated = migrateState(legacy);
+      const migrated = await migrateState(legacy);
       await saveWorkspaceState(migrated, { forceFullRewrite: true });
       return migrated;
     }
 
-    // 3. Fresh install -> seed data
-    const seed = createSeedData();
+    // 3. Fresh install -> seed data (lazy-loaded chunk)
+    const seed = (await loadSeedModule()).createSeedData();
     await saveWorkspaceState(seed, { forceFullRewrite: true });
     return seed;
   } catch (err) {
@@ -485,18 +490,18 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
       'db.loadWorkspaceState',
       false
     );
-    return createSeedData();
+    return (await loadSeedModule()).createSeedData();
   }
 }
 
 export async function resetWorkspaceState(): Promise<WorkspaceState> {
-  const seed = createSeedData();
+  const seed = (await loadSeedModule()).createSeedData();
   await saveWorkspaceState(seed, { forceFullRewrite: true });
   return seed;
 }
 
 export async function clearWorkspaceState(): Promise<WorkspaceState> {
-  const empty = createEmptyWorkspaceState();
+  const empty = (await loadSeedModule()).createEmptyWorkspaceState();
   await saveWorkspaceState(empty, { forceFullRewrite: true });
   return empty;
 }

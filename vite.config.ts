@@ -15,6 +15,31 @@ export default defineConfig(({ mode }) => {
         manifest: false,
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+          // Rare heavy Mermaid diagram chunks are cached on first use (runtime), not precached upfront
+          globIgnores: [
+            '**/cynefin*.js',
+            '**/architectureDiagram*.js',
+            '**/sequenceDiagram*.js',
+            '**/swimlanes*.js',
+            '**/sankeyDiagram*.js',
+            '**/c4Diagram*.js',
+            '**/flowDiagram*.js',
+            '**/ganttDiagram*.js',
+            '**/xychartDiagram*.js',
+            '**/vennDiagram*.js',
+            '**/blockDiagram*.js',
+            '**/quadrantDiagram*.js',
+            '**/requirementDiagram*.js',
+            '**/timeline-definition*.js',
+            '**/erDiagram*.js',
+            '**/gitGraphDiagram*.js',
+            '**/wardleyDiagram*.js',
+            '**/journeyDiagram*.js',
+            '**/mindmap-definition*.js',
+            '**/kanban-definition*.js',
+            '**/ishikawaDiagram*.js',
+            '**/katex*.js',
+          ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
@@ -23,6 +48,15 @@ export default defineConfig(({ mode }) => {
               urlPattern: ({ url }) =>
                 (url as unknown as { pathname: string }).pathname.startsWith('/api/'),
               handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) =>
+                /^\/assets\/.+\.js$/.test((url as unknown as { pathname: string }).pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zurea-lazy-chunks',
+                expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 60 },
+              },
             },
           ],
         },
@@ -51,7 +85,6 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
-            'vendor-react': ['react', 'react-dom'],
             'vendor-tiptap': [
               '@tiptap/react',
               '@tiptap/starter-kit',

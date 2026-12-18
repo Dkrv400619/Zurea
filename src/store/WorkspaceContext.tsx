@@ -255,8 +255,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
 
-  // 1. Initial IndexedDB load + history retention maintenance
+  // 1. Load workspace from IndexedDB ONLY when authenticated + history maintenance
   useEffect(() => {
+    if (!user?.id) return;
     useWorkspaceSyncStore.getState().loadInitial();
     void runHistoryMaintenance();
     const stopMidnightWatcher = startHistoryMidnightWatcher();
@@ -264,7 +265,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       stopMidnightWatcher();
       clearWorkspaceSyncTimers();
     };
-  }, []);
+  }, [user?.id]);
 
   // 2. Hash route synchronization
   useEffect(() => {

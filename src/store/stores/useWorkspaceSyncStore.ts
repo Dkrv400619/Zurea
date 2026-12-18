@@ -12,6 +12,7 @@ import {
   WorkspaceState,
 } from '../../types/workspace';
 import {
+  clearLocalEncryptedCache,
   clearWorkspaceState,
   loadWorkspaceState,
   resetWorkspaceState,
@@ -83,6 +84,12 @@ let authCtx: SyncAuthContext = {
 
 export function setSyncAuthContext(next: SyncAuthContext): void {
   authCtx = next;
+}
+
+export function clearUndoRedoHistory(): void {
+  pastStack = [];
+  futureStack = [];
+  useWorkspaceSyncStore.setState({ canUndo: false, canRedo: false });
 }
 
 export function assembleWorkspaceSnapshot(): WorkspaceState | null {
@@ -214,6 +221,7 @@ export interface WorkspaceSyncStoreState {
   importWorkspace: (jsonText: string) => boolean;
   resetWorkspace: () => Promise<void>;
   clearWorkspace: () => Promise<void>;
+  resetForLogout: () => Promise<void>;
   restoreTutorialWorkspace: () => void;
 
   // Sync & Server Backups
@@ -235,7 +243,7 @@ export interface WorkspaceSyncStoreState {
 
 export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) => ({
   initialized: false,
-  loading: true,
+  loading: false,
   loadError: null,
   workspaceName: 'Zurea',
   theme: 'light',
@@ -1140,6 +1148,48 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     persistWorkspaceSnapshot(empty).catch(() => {});
     useNavigationStore.getState().setSecondaryRoute(null);
     useNavigationStore.getState().setRoute({ page: 'home' });
+  },
+
+  resetForLogout: async () => {
+    clearWorkspaceSyncTimers();
+    lastPersistedState = null;
+    hasPendingLocalChanges = false;
+    syncInFlight = false;
+    syncQueuedWhileInFlight = false;
+    pastStack = [];
+    futureStack = [];
+
+    useKnowledgeStore.getState().hydrateKnowledge({
+      spaces: [],
+      documents: [],
+      whiteboards: [],
+      comments: {},
+      customTemplates: [],
+      favorites: [],
+      inbox: [],
+    });
+    useDatabaseStore.getState().hydrateDatabase({
+      databases: [],
+      entities: [],
+      views: [],
+      investigations: [],
+    });
+    set({
+      initialized: false,
+      loading: false,
+      loadError: null,
+      syncStatus: 'offline',
+      syncVersion: 0,
+      lastSyncedAt: null,
+      syncError: null,
+      canUndo: false,
+      canRedo: false,
+    });
+    try {
+      await clearLocalEncryptedCache();
+    } catch {
+      // ignore IndexedDB clear failures on logout
+    }
   },
 
   restoreTutorialWorkspace: () => {
