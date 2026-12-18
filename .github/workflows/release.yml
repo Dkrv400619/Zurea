@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
 
+
 jobs:
   test-and-verify:
     name: Test & Typecheck
@@ -117,10 +118,14 @@ jobs:
           prerelease: false
           args: ${{ matrix.args }}
 
+
+
   build-android:
     name: Build Android APK (Capacitor)
     needs: test-and-verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
