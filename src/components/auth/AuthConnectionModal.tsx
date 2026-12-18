@@ -57,16 +57,21 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
     user,
     isLocalMode,
     serverUrl,
+    hasConfiguredServer,
+    isFirstRun,
   } = useAuth();
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   const serverStatus = useServerStatusStore((s) => s.status);
   const serverHost = useServerStatusStore((s) => s.serverHost);
   const checkServerHealth = useServerStatusStore((s) => s.checkServerHealth);
-  const isServerDown = !isLocalMode && serverStatus !== 'online';
+  const isServerDown = !isLocalMode && hasConfiguredServer && serverStatus !== 'online';
   const isCheckingServer = serverStatus === 'checking';
 
-  const [view, setView] = useState<AuthModalView>(authModalView);
+  const shouldStartWelcome = required && isFirstRun && !hasConfiguredServer;
+  const [view, setView] = useState<AuthModalView | 'welcome'>(() =>
+    shouldStartWelcome ? 'welcome' : authModalView
+  );
   const [mode, setMode] = useState<AuthModalMode>(authModalMode);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -88,7 +93,13 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
 
   useEffect(() => {
     setMode(authModalMode);
-    setView(authModalMode === 'change-password' ? 'auth' : authModalView);
+    setView(
+      authModalMode === 'change-password'
+        ? 'auth'
+        : shouldStartWelcome
+          ? 'welcome'
+          : authModalView
+    );
     setErrorMsg(null);
     setSuccessMsg(null);
     setDevCodeHint(null);
@@ -97,7 +108,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
     setSubmitting(false);
     setServerInput(getSavedServerUrl());
     setRecentServers(getRecentServerUrls());
-  }, [authModalMode, authModalView, authModalOpen]);
+  }, [authModalMode, authModalView, authModalOpen, shouldStartWelcome]);
 
   useEffect(() => {
     if (required || !authModalOpen) return;
@@ -304,28 +315,110 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
           <ZureaLogo size={44} />
           <div>
             <h2 className="text-[18px] font-bold text-[var(--text-primary)]">
-              {view === 'server'
-                ? 'Conectar ao servidor Zurea'
-                : mode === 'login'
-                  ? 'Entrar no Zurea'
-                  : mode === 'register'
-                    ? 'Criar conta no Zurea'
-                    : mode === 'forgot'
-                      ? 'Recuperar senha'
-                      : 'Alterar senha'}
+              {view === 'welcome'
+                ? 'Bem-vindo ao Zurea'
+                : view === 'server'
+                  ? 'Conectar ao servidor Zurea'
+                  : mode === 'login'
+                    ? 'Entrar no Zurea'
+                    : mode === 'register'
+                      ? 'Criar conta no Zurea'
+                      : mode === 'forgot'
+                        ? 'Recuperar senha'
+                        : 'Alterar senha'}
             </h2>
             <p className="text-[12.5px] text-[var(--text-secondary)]">
-              {view === 'server'
-                ? 'Informe o endereço do seu servidor self-hosted (Docker, Linux ou LAN).'
-                : mode === 'change-password'
-                  ? `Conta conectada: ${user?.email}`
-                  : 'Local-first com opção de sincronização no seu próprio servidor.'}
+              {view === 'welcome'
+                ? 'Escolha como deseja começar. Você poderá alterar depois nas Configurações.'
+                : view === 'server'
+                  ? 'Informe o endereço do seu servidor self-hosted (Docker, Linux ou LAN).'
+                  : mode === 'change-password'
+                    ? `Conta conectada: ${user?.email}`
+                    : 'Local-first com opção de sincronização no seu próprio servidor.'}
             </p>
           </div>
         </div>
 
-        {/* ==================== SERVER CONNECTION VIEW ==================== */}
-        {view === 'server' ? (
+        {/* ==================== FIRST-RUN WELCOME CHOICE VIEW ==================== */}
+        {view === 'welcome' ? (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setView('server');
+                setErrorMsg(null);
+                setSuccessMsg(null);
+              }}
+              className="w-full p-4 rounded-2xl border text-left transition-all hover:bg-[var(--bg-hover)] flex items-start gap-3.5 cursor-pointer"
+              style={{
+                background: 'var(--bg-canvas)',
+                borderColor: 'var(--accent)',
+              }}
+            >
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 text-white"
+                style={{ background: 'var(--accent)' }}
+              >
+                <Globe size={19} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                  Conectar ao meu servidor Zurea
+                </div>
+                <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                  Sincronize notas, bases de dados e anexos entre PC e celular. Se sua conta já tiver dados no servidor, eles serão carregados automaticamente.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitting(false);
+                setErrorMsg(null);
+                startLocalMode();
+              }}
+              className="w-full p-4 rounded-2xl border text-left transition-all hover:bg-[var(--bg-hover)] flex items-start gap-3.5 cursor-pointer"
+              style={{
+                background: 'var(--bg-subtle)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div
+                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                style={{ background: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+              >
+                <HardDrive size={19} />
+              </div>
+              <div className="min-w-0 space-y-1">
+                <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                  Iniciar 100% Local (sem conta)
+                </div>
+                <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">
+                  Comece agora mesmo offline neste dispositivo. Você poderá conectar um servidor a qualquer momento nas Configurações.
+                </p>
+              </div>
+            </button>
+
+            <div className="pt-1 flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck size={13} /> Local-first · Privacidade total
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setView('auth');
+                  setMode('login');
+                  setErrorMsg(null);
+                }}
+                className="hover:underline cursor-pointer"
+                style={{ color: 'var(--accent)' }}
+              >
+                Ir direto para login →
+              </button>
+            </div>
+          </div>
+        ) : view === 'server' ? (
           <form onSubmit={handleSaveServer} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-[12px] font-medium text-[var(--text-secondary)]">
@@ -478,7 +571,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               <button
                 type="button"
                 onClick={() => {
-                  setView('auth');
+                  setView(shouldStartWelcome ? 'welcome' : 'auth');
                   setErrorMsg(null);
                 }}
                 className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"

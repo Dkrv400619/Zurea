@@ -1512,7 +1512,10 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
 
       if (decision.action === 'download-server' && remote.state) {
         hasPendingLocalChanges = false;
-        set({ hasPendingUpload: false });
+        set({
+          hasPendingUpload: false,
+          syncToast: 'Dados do servidor carregados com sucesso.',
+        });
         setLastSyncedUserId(authCtx.userId);
         get().applyRemoteWorkspace(remote.state, remote.version, remote.updatedAt, {
           forceFullRewrite: true,

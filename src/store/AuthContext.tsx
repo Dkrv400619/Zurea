@@ -185,6 +185,8 @@ interface AuthContextValue {
   isLocalMode: boolean;
   isServerAdmin: boolean;
   serverUrl: string;
+  hasConfiguredServer: boolean;
+  isFirstRun: boolean;
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   authModalView: AuthModalView;
@@ -218,6 +220,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [encryptionActive, setEncryptionActive] = useState(false);
   const [connectionMode, setConnectionModeState] = useState<ConnectionMode>(() => getConnectionMode());
   const [serverUrl, setServerUrlState] = useState<string>(() => getSavedServerUrl());
+  const [sameOriginHealthy, setSameOriginHealthy] = useState<boolean>(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
   const [authModalView, setAuthModalView] = useState<AuthModalView>('auth');
@@ -234,7 +237,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  const isLocalMode = connectionMode === 'local' || Boolean(user?.isLocalOnly);
+  const envApiUrl = ((import.meta.env?.VITE_API_URL as string | undefined) || '').trim();
+  const hasConfiguredServer = Boolean(serverUrl || envApiUrl || sameOriginHealthy);
+  const isFirstRun = !hasExplicitConnectionMode() && !user;
+  const isLocalMode = (hasExplicitConnectionMode() && connectionMode === 'local') || Boolean(user?.isLocalOnly);
   const isServerAdmin = Boolean(
     connectionMode === 'server' &&
       !isLocalMode &&
@@ -322,7 +328,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshSession = useCallback(async (): Promise<string | null> => {
-    if (getConnectionMode() === 'local') {
+    const explicitMode = hasExplicitConnectionMode();
+    const currentMode = getConnectionMode();
+
+    // Only auto-enter Local Mode if the user ALREADY explicitly chose it previously
+    if (explicitMode && currentMode === 'local') {
       setAccessToken(null);
       setUser(LOCAL_ONLY_USER);
       return null;
@@ -332,18 +342,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const p = (async () => {
       try {
-        // When no explicit mode or custom server URL is configured, silently probe same-origin /api/health
-        if (!hasExplicitConnectionMode() && !getSavedServerUrl()) {
-          const envUrl = ((import.meta.env?.VITE_API_URL as string | undefined) || '').trim();
-          if (!envUrl) {
-            const healthy = await probeSameOriginApi(2500);
-            if (!healthy) {
-              setConnectionMode('local');
-              setConnectionModeState('local');
-              setAccessToken(null);
-              setUser(LOCAL_ONLY_USER);
-              return null;
-            }
+        const savedUrl = getSavedServerUrl();
+        const envUrl = ((import.meta.env?.VITE_API_URL as string | undefined) || '').trim();
+        const isNativeProto =
+          typeof window !== 'undefined' &&
+          ['file:', 'tauri:', 'capacitor:', 'ionic:'].includes(window.location?.protocol || '');
+
+        // First-time launch with no explicit mode and no configured server URL:
+        if (!explicitMode && !savedUrl && !envUrl) {
+          if (isNativeProto) {
+            // Native app (Desktop/Android) with no server configured yet:
+            // Show the initial Login / Mode Choice screen immediately.
+            setSameOriginHealthy(false);
+            setAccessToken(null);
+            setUser(null);
+            return null;
+          }
+          const healthy = await probeSameOriginApi(2000);
+          setSameOriginHealthy(healthy);
+          if (!healthy) {
+            // Web/PWA without same-origin API: show Login / Mode Choice screen so user can pick Local or Server.
+            setAccessToken(null);
+            setUser(null);
+            return null;
           }
         }
 
@@ -452,6 +473,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(res.user);
         writeLocalSession(res.user);
         rememberAccount(res.user);
+        try {
+          localStorage.setItem(ONBOARDING_DONE_KEY, 'true');
+        } catch {
+          // ignore
+        }
+        setNeedsOnboardingChoice(false);
         setPrefillEmail(null);
         setAuthModalOpen(false);
         return res.user;
@@ -674,6 +701,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isLocalMode,
       isServerAdmin,
       serverUrl,
+      hasConfiguredServer,
+      isFirstRun,
       authModalOpen,
       authModalMode,
       authModalView,
@@ -706,6 +735,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isLocalMode,
       isServerAdmin,
       serverUrl,
+      hasConfiguredServer,
+      isFirstRun,
       authModalOpen,
       authModalMode,
       authModalView,

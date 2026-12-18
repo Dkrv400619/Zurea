@@ -476,10 +476,12 @@ export async function loadWorkspaceState(): Promise<WorkspaceState> {
       return migrated;
     }
 
-    // 3. Fresh install -> seed data (lazy-loaded chunk)
-    const seed = (await loadSeedModule()).createSeedData();
-    await saveWorkspaceState(seed, { forceFullRewrite: true });
-    return seed;
+    // 3. Fresh install -> start with clean empty workspace so:
+    // - Logging into an existing server account downloads server data immediately without false conflict;
+    // - New local/register users choose Demo vs Empty in OnboardingWorkspaceChoiceModal.
+    const empty = (await loadSeedModule()).createEmptyWorkspaceState();
+    await saveWorkspaceState(empty, { forceFullRewrite: true });
+    return empty;
   } catch (err) {
     reportFailure(
       new StorageFailure(
