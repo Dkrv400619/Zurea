@@ -190,12 +190,13 @@ jobs:
 
           echo "apk_path=${APK_OUT}" >> "$GITHUB_OUTPUT"
 
-      - name: Attach Android APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.apk.outputs.tag }}
-          name: 'Zurea ${{ steps.apk.outputs.tag }}'
-          files: ${{ steps.apk.outputs.apk_path }}
-          fail_on_unmatched_files: true
+      - name: Upload Android APK to Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.apk.outputs.tag }}"
+          if [[ -z "$TAG" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Zurea $TAG" --notes "Release $TAG"
+          gh release upload "$TAG" release-artifacts/*.apk --clobber
