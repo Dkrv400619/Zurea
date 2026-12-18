@@ -5,9 +5,13 @@ import './styles/print.css';
 import App from './App';
 import { installGlobalErrorHandlers } from './core/errors/globalErrorHandler';
 import { initNativeShellIntegrations } from './core/platform/runtime';
+import { installFlushOnExitListeners, registerPendingFlush } from './core/storage/flushOnExit';
+import { flushAllPendingCaptures } from './core/history/historyTracker';
 
 installGlobalErrorHandlers();
 initNativeShellIntegrations();
+installFlushOnExitListeners();
+registerPendingFlush(() => flushAllPendingCaptures());
 
 // Automatically mark <html> during native Ctrl+P so Toggles expand cleanly for print
 if (typeof window !== 'undefined') {

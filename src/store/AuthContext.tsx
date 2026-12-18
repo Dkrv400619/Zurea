@@ -55,6 +55,7 @@ const LOCAL_ACCOUNTS_KEY = 'zurea-local-accounts-v1';
 const LOCAL_SESSION_KEY = 'zurea-local-session-v1';
 const LOCAL_RESET_CODES_KEY = 'zurea-local-reset-codes-v1';
 const RECENT_ACCOUNTS_KEY = 'zurea-recent-accounts-v1';
+const ONBOARDING_DONE_KEY = 'zurea_onboarding_done_v1';
 
 async function sha256Hex(text: string): Promise<string> {
   const enc = new TextEncoder().encode(text);
@@ -184,6 +185,8 @@ interface AuthContextValue {
   authModalOpen: boolean;
   authModalMode: AuthModalMode;
   authModalView: AuthModalView;
+  needsOnboardingChoice: boolean;
+  completeOnboardingChoice: () => void;
   prefillEmail: string | null;
   recentAccounts: RecentAccount[];
   openAuthModal: (mode?: AuthModalMode, view?: AuthModalView) => void;
@@ -215,6 +218,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
   const [authModalView, setAuthModalView] = useState<AuthModalView>('auth');
+  const [needsOnboardingChoice, setNeedsOnboardingChoice] = useState(false);
   const [prefillEmail, setPrefillEmail] = useState<string | null>(null);
   const [recentAccounts, setRecentAccounts] = useState<RecentAccount[]>(() => readRecentAccounts());
 
@@ -273,12 +277,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setAuthModalOpen(false);
   }, []);
 
+  const completeOnboardingChoice = useCallback(() => {
+    try {
+      localStorage.setItem(ONBOARDING_DONE_KEY, 'true');
+    } catch {
+      // ignore
+    }
+    setNeedsOnboardingChoice(false);
+  }, []);
+
   const startLocalMode = useCallback(() => {
     setConnectionMode('local');
     setConnectionModeState('local');
     setAccessToken(null);
     setUser(LOCAL_ONLY_USER);
     setAuthModalOpen(false);
+    try {
+      if (localStorage.getItem(ONBOARDING_DONE_KEY) !== 'true') {
+        setNeedsOnboardingChoice(true);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   const updateServerUrl = useCallback((url: string | null) => {
@@ -390,6 +410,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rememberAccount(res.user);
         setPrefillEmail(null);
         setAuthModalOpen(false);
+        setNeedsOnboardingChoice(true);
         return res.user;
       } catch (err) {
         if (!isServerUnavailableError(err)) throw err;
@@ -420,6 +441,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         rememberAccount(localUser);
         setPrefillEmail(null);
         setAuthModalOpen(false);
+        setNeedsOnboardingChoice(true);
         return localUser;
       }
     },
@@ -650,6 +672,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       authModalOpen,
       authModalMode,
       authModalView,
+      needsOnboardingChoice,
+      completeOnboardingChoice,
       prefillEmail,
       recentAccounts,
       openAuthModal,
@@ -679,6 +703,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       authModalOpen,
       authModalMode,
       authModalView,
+      needsOnboardingChoice,
+      completeOnboardingChoice,
       prefillEmail,
       recentAccounts,
       openAuthModal,

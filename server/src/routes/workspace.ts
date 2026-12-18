@@ -12,6 +12,7 @@ workspaceRouter.use(requireAuth);
 const syncBodySchema = z.object({
   baseVersion: z.number().int().min(0),
   state: z.record(z.unknown()),
+  forceReplace: z.boolean().optional(),
 });
 
 const backupCreateSchema = z.object({
@@ -89,7 +90,7 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
   }
 
   const userId = req.auth!.userId;
-  const { baseVersion, state: clientState } = parsed.data;
+  const { baseVersion, state: clientState, forceReplace } = parsed.data;
   const now = new Date().toISOString();
 
   const existing = db
@@ -110,8 +111,16 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
   let finalState: AnyWorkspaceState = clientState as AnyWorkspaceState;
   let merged = false;
 
-  // Conflict-safe merge whenever another device updated the workspace since baseVersion
-  if (baseVersion < existing.version) {
+  if (forceReplace) {
+    // Always preserve a safety server backup before an explicit local-overwrites-server replacement
+    createServerBackup(
+      userId,
+      `Backup automático antes de substituir (v${existing.version})`,
+      existing.version,
+      existing.data_json
+    );
+  } else if (baseVersion < existing.version) {
+    // Conflict-safe merge whenever another device updated the workspace since baseVersion
     try {
       const serverState = JSON.parse(existing.data_json) as AnyWorkspaceState;
       finalState = mergeWorkspaceStates(serverState, clientState as AnyWorkspaceState);

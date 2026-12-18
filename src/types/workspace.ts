@@ -563,6 +563,7 @@ export interface WorkspaceSettings {
   sidebarPrefs?: SidebarPrefs;
   homeConfig?: HomeConfig;
   vaultConfig?: VaultConfig;
+  tutorialsDismissed?: boolean;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';
   uiDensity?: 'compact' | 'default' | 'comfortable';

@@ -72,6 +72,7 @@ import { markNextNavigationInNewTab, useNavigationStore } from '../store/stores/
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import { getInitialSidebarExpansionState } from '../core/navigation/sessionRestore';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
@@ -306,11 +307,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [hiddenDrawerOpen, setHiddenDrawerOpen] = useState(false);
 
   const [tab, setTab] = useState<'workspace' | 'personal'>('workspace');
+  // Always start with the entire sidebar tree collapsed on app boot (user expands only what they click)
   const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>(
-    localUi.expandedSpaces
+    () => getInitialSidebarExpansionState().expandedSpaces
   );
-  const [expandedDbs, setExpandedDbs] = useState<Record<string, boolean>>(localUi.expandedDbs);
-  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>(localUi.expandedDocs);
+  const [expandedDbs, setExpandedDbs] = useState<Record<string, boolean>>(
+    () => getInitialSidebarExpansionState().expandedDbs
+  );
+  const [expandedDocs, setExpandedDocs] = useState<Record<string, boolean>>(
+    () => getInitialSidebarExpansionState().expandedDocs
+  );
   const [sidebarFilter, setSidebarFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilterMode>('all');
   const [showFilter, setShowFilter] = useState(false);

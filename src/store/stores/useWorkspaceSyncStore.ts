@@ -27,14 +27,33 @@ import {
 import { normalizeSurfaceTheme, resolveAppearance } from '../../utils/appearance';
 import {
   applyTutorialSeedToWorkspace,
+  removeTutorialItemsFromWorkspace,
+  setTutorialsDismissedLocal,
   stripTutorialItemsForSync,
+  TUTORIAL_SPACE_ID,
 } from '../../core/tutorials/tutorialSeed';
 import {
   exportFullAppBackupZip,
   FullBackupExportResult,
   parseAndRestoreFullBackupFile,
 } from '../../utils/fullBackup';
-import { flushPendingAttachments } from '../attachmentsDb';
+import { flushPendingAttachments, listAllAttachmentBlobs } from '../attachmentsDb';
+import { flushPendingDailyVersions } from '../historyDb';
+import {
+  loadWorkspaceFromDesktopMirror,
+  mirrorWorkspaceToDesktop,
+  saveSafetyBackup,
+} from '../../core/storage/desktopMirror';
+import { registerPendingFlush } from '../../core/storage/flushOnExit';
+import {
+  evaluateSyncHandshake,
+  executeSyncResolution,
+  getLastSyncedUserId,
+  inspectWorkspaceContent,
+  setLastSyncedUserId,
+  SyncHandshakeDecision,
+  SyncResolutionChoice,
+} from '../../core/sync/syncHandshake';
 import { httpRequest } from '../../core/http/httpClient';
 import { toAppFailure } from '../../core/errors/AppFailure';
 import { reportFailure } from '../../core/errors/globalErrorHandler';
@@ -150,13 +169,28 @@ async function persistWorkspaceSnapshot(
     forceFullRewrite: options?.forceFullRewrite,
   });
   lastPersistedState = sealed;
+  // Atomic disk mirror on Tauri Desktop (no-op on Web/PWA/Android)
+  void mirrorWorkspaceToDesktop(sealed);
+}
+
+async function flushPendingPersistNow(): Promise<void> {
+  if (saveTimer) {
+    window.clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  const snap = assembleWorkspaceSnapshot();
+  if (snap) {
+    await persistWorkspaceSnapshot(snap);
+  }
 }
 
 function schedulePersistAndSync(): void {
   localMutationSeq += 1;
   hasPendingLocalChanges = true;
+  useWorkspaceSyncStore.setState({ hasPendingUpload: true });
   if (saveTimer) window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => {
+    saveTimer = null;
     const snap = assembleWorkspaceSnapshot();
     if (snap) {
       persistWorkspaceSnapshot(snap).catch(() => {});
@@ -165,6 +199,7 @@ function schedulePersistAndSync(): void {
 
   if (syncTimer) window.clearTimeout(syncTimer);
   syncTimer = window.setTimeout(() => {
+    syncTimer = null;
     useWorkspaceSyncStore.getState().syncNow();
   }, 900);
 }
@@ -195,6 +230,19 @@ export interface WorkspaceSyncStoreState {
   syncVersion: number;
   lastSyncedAt: string | null;
   syncError: string | null;
+  hasPendingUpload: boolean;
+  syncToast: string | null;
+  pendingHandshake: {
+    decision: SyncHandshakeDecision;
+    serverState: WorkspaceState;
+    serverVersion: number;
+    serverUpdatedAt: string | null;
+  } | null;
+
+  clearSyncToast: () => void;
+  resolveSyncHandshake: (choice: SyncResolutionChoice) => Promise<void>;
+  cancelSyncHandshake: () => void;
+  restoreSafetySnapshot: (snapshotState: WorkspaceState) => Promise<void>;
 
   loadInitial: () => Promise<void>;
   setTheme: (theme: ThemeMode) => void;
@@ -223,6 +271,8 @@ export interface WorkspaceSyncStoreState {
   clearWorkspace: () => Promise<void>;
   resetForLogout: () => Promise<void>;
   restoreTutorialWorkspace: () => void;
+  removeTutorialWorkspace: () => void;
+  applyOnboardingChoice: (mode: 'demo' | 'empty', includeTutorials: boolean) => Promise<void>;
 
   // Sync & Server Backups
   setOfflineStatus: () => void;
@@ -256,11 +306,23 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   syncVersion: 0,
   lastSyncedAt: null,
   syncError: null,
+  hasPendingUpload: false,
+  syncToast: null,
+  pendingHandshake: null,
+
+  clearSyncToast: () => set({ syncToast: null }),
 
   loadInitial: async () => {
     set({ loading: true, loadError: null });
     try {
-      const loadedRaw = await loadWorkspaceState();
+      let loadedRaw = await loadWorkspaceState();
+      // On Tauri Desktop: if IndexedDB opened without real user data, automatically recover from atomic local mirror
+      if (!inspectWorkspaceContent(loadedRaw).hasRealData) {
+        const mirrored = await loadWorkspaceFromDesktopMirror();
+        if (mirrored && inspectWorkspaceContent(mirrored).hasRealData) {
+          loadedRaw = mirrored;
+        }
+      }
       const loaded = await applyVaultStateToWorkspace(applyTutorialSeedToWorkspace(loadedRaw));
       lastPersistedState = loadedRaw;
       hydrateAllStores(loaded);
@@ -641,6 +703,10 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   },
 
   deleteSpace: (spaceId) => {
+    if (spaceId === TUTORIAL_SPACE_ID) {
+      get().removeTutorialWorkspace();
+      return;
+    }
     const prevSnap = assembleWorkspaceSnapshot();
     const knowledge = useKnowledgeStore.getState();
     const dbStore = useDatabaseStore.getState();
@@ -1133,11 +1199,12 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     const fresh = applyTutorialSeedToWorkspace(freshRaw);
     lastPersistedState = freshRaw;
     hydrateAllStores(fresh);
-    persistWorkspaceSnapshot(fresh).catch(() => {});
+    persistWorkspaceSnapshot(fresh, { forceFullRewrite: true }).catch(() => {});
+    schedulePersistAndSync();
     useNavigationStore.getState().setSecondaryRoute(null);
     useNavigationStore
       .getState()
-      .setRoute({ page: 'space', id: 'space-concurso', parentDocId: null });
+      .setRoute({ page: 'document', id: 'doc-getting-started' });
   },
 
   clearWorkspace: async () => {
@@ -1145,7 +1212,8 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
     const empty = applyTutorialSeedToWorkspace(emptyRaw);
     lastPersistedState = emptyRaw;
     hydrateAllStores(empty);
-    persistWorkspaceSnapshot(empty).catch(() => {});
+    persistWorkspaceSnapshot(empty, { forceFullRewrite: true }).catch(() => {});
+    schedulePersistAndSync();
     useNavigationStore.getState().setSecondaryRoute(null);
     useNavigationStore.getState().setRoute({ page: 'home' });
   },
@@ -1195,10 +1263,54 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   restoreTutorialWorkspace: () => {
     const curr = assembleWorkspaceSnapshot();
     if (!curr) return;
-    const restored = applyTutorialSeedToWorkspace(curr);
+    const restored = applyTutorialSeedToWorkspace(curr, { forceRestore: true });
     hydrateAllStores(restored);
-    // Persist locally only; never trigger a remote PUT /api/workspace/sync
     persistWorkspaceSnapshot(restored).catch(() => {});
+    schedulePersistAndSync();
+  },
+
+  removeTutorialWorkspace: () => {
+    const curr = assembleWorkspaceSnapshot();
+    if (!curr) return;
+    const cleaned = removeTutorialItemsFromWorkspace(curr);
+    hydrateAllStores(cleaned);
+    persistWorkspaceSnapshot(cleaned).catch(() => {});
+    schedulePersistAndSync();
+    const nav = useNavigationStore.getState();
+    if (
+      (nav.route.page === 'space' && nav.route.id === TUTORIAL_SPACE_ID) ||
+      (nav.route.page === 'document' && nav.route.id.startsWith('doc-tutorial-'))
+    ) {
+      nav.setRoute({ page: 'home' });
+    }
+  },
+
+  applyOnboardingChoice: async (mode, includeTutorials) => {
+    setTutorialsDismissedLocal(!includeTutorials);
+    const baseRaw = mode === 'demo' ? await resetWorkspaceState() : await clearWorkspaceState();
+    const withPref: WorkspaceState = {
+      ...baseRaw,
+      settings: {
+        accentColor: baseRaw.settings?.accentColor ?? 'indigo',
+        editorFontSize: baseRaw.settings?.editorFontSize ?? 'md',
+        defaultWideDocs: baseRaw.settings?.defaultWideDocs ?? false,
+        ...baseRaw.settings,
+        tutorialsDismissed: !includeTutorials,
+      },
+    };
+    const finalWs = includeTutorials
+      ? applyTutorialSeedToWorkspace(withPref, { forceRestore: true })
+      : removeTutorialItemsFromWorkspace(withPref);
+    lastPersistedState = null;
+    hydrateAllStores(finalWs);
+    await persistWorkspaceSnapshot(finalWs, { forceFullRewrite: true });
+    schedulePersistAndSync();
+    useNavigationStore.getState().setSecondaryRoute(null);
+    useNavigationStore
+      .getState()
+      .setRoute(
+        mode === 'demo' ? { page: 'document', id: 'doc-getting-started' } : { page: 'home' }
+      );
   },
 
   setOfflineStatus: () => {
@@ -1292,6 +1404,10 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
 
       if (localMutationSeq === sentSeq) {
         hasPendingLocalChanges = false;
+        set({ hasPendingUpload: false });
+      }
+      if (authCtx.userId) {
+        setLastSyncedUserId(authCtx.userId);
       }
 
       if (res.merged && res.state && localMutationSeq === sentSeq) {
@@ -1305,7 +1421,7 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
       }
     } catch (err) {
       const f = toAppFailure(err);
-      set({ syncStatus: 'error', syncError: f.userMessage });
+      set({ syncStatus: 'error', syncError: f.userMessage, hasPendingUpload: true });
     } finally {
       syncInFlight = false;
       if (syncQueuedWhileInFlight || localMutationSeq > sentSeq) {
@@ -1321,55 +1437,150 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
   pullAndSyncOnLogin: async () => {
     const snap = assembleWorkspaceSnapshot();
     if (!authCtx.userId || !authCtx.accessToken || !snap) return;
-    set({ syncStatus: 'syncing' });
+    set({ syncStatus: 'syncing', syncError: null });
     try {
-      const remote = await httpRequest<{
-        version: number;
-        updatedAt: string | null;
-        state: WorkspaceState | null;
-      }>('/workspace', {
-        method: 'GET',
-        accessToken: authCtx.accessToken,
-        onUnauthorized: authCtx.refreshSession,
+      const [remote, localAttachments] = await Promise.all([
+        httpRequest<{
+          version: number;
+          updatedAt: string | null;
+          state: WorkspaceState | null;
+        }>('/workspace', {
+          method: 'GET',
+          accessToken: authCtx.accessToken,
+          onUnauthorized: authCtx.refreshSession,
+        }),
+        listAllAttachmentBlobs().catch(() => []),
+      ]);
+
+      const decision = evaluateSyncHandshake({
+        localState: snap,
+        serverState: remote.state,
+        serverVersion: remote.version,
+        authenticatedUserId: authCtx.userId,
+        lastSyncedUserId: getLastSyncedUserId(),
+        localAttachmentsCount: localAttachments.length,
+        hasPendingLocalChanges,
       });
 
-      if (remote.version === 0 || !remote.state) {
+      if (decision.action === 'upload-local') {
         await get().syncNow();
-      } else if (!hasPendingLocalChanges && get().syncVersion === 0) {
-        // Fresh session with no unsynced local edits: adopt authoritative server state directly
-        // so fresh local seed timestamps never overwrite newer server edits.
+        flushPendingAttachments().catch(() => {});
+        flushPendingDailyVersions().catch(() => {});
+        if (remote.version === 0 || !remote.state) {
+          set({ syncToast: 'Dados locais enviados com sucesso para sua conta.' });
+        }
+        return;
+      }
+
+      if (decision.action === 'download-server' && remote.state) {
+        hasPendingLocalChanges = false;
+        set({ hasPendingUpload: false });
+        setLastSyncedUserId(authCtx.userId);
         get().applyRemoteWorkspace(remote.state, remote.version, remote.updatedAt, {
           forceFullRewrite: true,
         });
-      } else {
-        const sealedForSync = await sealWorkspaceForPersistence(stripTutorialItemsForSync(snap));
-        const res = await httpRequest<{
-          version: number;
-          merged: boolean;
-          updatedAt: string;
-          state: WorkspaceState;
-        }>('/workspace/sync', {
-          method: 'PUT',
-          body: {
-            baseVersion: get().syncVersion,
-            state: sealedForSync,
+        return;
+      }
+
+      if (
+        (decision.action === 'prompt-conflict' || decision.action === 'prompt-account-switch') &&
+        remote.state
+      ) {
+        set({
+          syncStatus: 'offline',
+          pendingHandshake: {
+            decision,
+            serverState: remote.state,
+            serverVersion: remote.version,
+            serverUpdatedAt: remote.updatedAt,
           },
-          accessToken: authCtx.accessToken,
-          onUnauthorized: authCtx.refreshSession,
         });
-        if (res.state) {
-          get().applyRemoteWorkspace(res.state, res.version, res.updatedAt);
-        } else {
-          set({
-            syncVersion: res.version,
-            lastSyncedAt: res.updatedAt,
-            syncStatus: 'synced',
-          });
-        }
+        return;
       }
     } catch (err) {
       set({ syncStatus: 'error', syncError: toAppFailure(err).userMessage });
     }
+  },
+
+  resolveSyncHandshake: async (choice) => {
+    const pending = get().pendingHandshake;
+    const localState = assembleWorkspaceSnapshot();
+    if (!pending || !localState || !authCtx.userId || !authCtx.accessToken) return;
+
+    set({ syncStatus: 'syncing', syncError: null });
+    const result = await executeSyncResolution(choice, {
+      localState,
+      serverState: pending.serverState,
+      saveSafetyBackup: (label, st, reason) => saveSafetyBackup(label, st, reason),
+    });
+
+    if (choice === 'keep-server') {
+      hasPendingLocalChanges = false;
+      setLastSyncedUserId(authCtx.userId);
+      set({
+        pendingHandshake: null,
+        hasPendingUpload: false,
+        syncToast: 'Dados do servidor aplicados. Snapshot de segurança local preservado.',
+      });
+      get().applyRemoteWorkspace(
+        result.nextState,
+        pending.serverVersion,
+        pending.serverUpdatedAt,
+        { forceFullRewrite: true }
+      );
+      return;
+    }
+
+    const sealedForSync = await sealWorkspaceForPersistence(
+      stripTutorialItemsForSync(result.nextState)
+    );
+    const res = await httpRequest<{
+      version: number;
+      merged: boolean;
+      updatedAt: string;
+      state: WorkspaceState;
+    }>('/workspace/sync', {
+      method: 'PUT',
+      body: {
+        baseVersion: pending.serverVersion,
+        state: sealedForSync,
+        forceReplace: result.forceReplace,
+      },
+      accessToken: authCtx.accessToken,
+      onUnauthorized: authCtx.refreshSession,
+    });
+
+    hasPendingLocalChanges = false;
+    setLastSyncedUserId(authCtx.userId);
+    const finalState = res.state || result.nextState;
+    set({
+      pendingHandshake: null,
+      hasPendingUpload: false,
+      syncToast:
+        choice === 'keep-local'
+          ? 'Dados locais enviados como versão oficial. Snapshot do servidor preservado.'
+          : result.conflictCopiesCreated > 0
+            ? `Dados mesclados com sucesso (${result.conflictCopiesCreated} cópia(s) de conflito preservada(s)).`
+            : 'Dados locais e do servidor mesclados com sucesso.',
+    });
+    get().applyRemoteWorkspace(finalState, res.version, res.updatedAt, {
+      forceFullRewrite: true,
+    });
+    flushPendingAttachments().catch(() => {});
+    flushPendingDailyVersions().catch(() => {});
+  },
+
+  cancelSyncHandshake: () => {
+    set({ pendingHandshake: null, syncStatus: 'offline' });
+  },
+
+  restoreSafetySnapshot: async (snapshotState) => {
+    const prepared = await applyVaultStateToWorkspace(
+      applyTutorialSeedToWorkspace(snapshotState)
+    );
+    hydrateAllStores(prepared);
+    await persistWorkspaceSnapshot(prepared, { forceFullRewrite: true });
+    schedulePersistAndSync();
   },
 
   listServerBackups: async () => {
@@ -1444,3 +1655,6 @@ registerWorkspaceSyncBridge({
     schedulePersistAndSync();
   },
 });
+
+// Flush pending debounced IndexedDB & Desktop mirror writes before tab hide / window close
+registerPendingFlush(() => flushPendingPersistNow());

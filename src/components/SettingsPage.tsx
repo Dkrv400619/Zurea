@@ -42,6 +42,8 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { ServerBackupItem, useWorkspace } from '../store/WorkspaceContext';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import { TUTORIAL_SPACE_ID } from '../core/tutorials/tutorialSeed';
 import { useAuth } from '../store/AuthContext';
 import { useDialog } from '../store/DialogContext';
 import { usePwa } from '../hooks/usePwa';
@@ -253,6 +255,8 @@ export const SettingsPage: React.FC = () => {
     deleteServerBackup,
   } = useWorkspace();
   const { user, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
+  const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
+  const removeTutorialWorkspace = useWorkspaceSyncStore((s) => s.removeTutorialWorkspace);
   const { showAlert, showConfirm } = useDialog();
   const { canInstall, isInstalled, promptInstall, needRefresh, updateServiceWorker } = usePwa();
   const [storageStatus, setStorageStatus] = useState<PersistentStorageStatus>('unsupported');
@@ -2346,7 +2350,7 @@ export const SettingsPage: React.FC = () => {
                       Carregar Dados de Demonstração
                     </div>
                     <div className="text-[12px] text-[var(--text-secondary)]">
-                      Substitui os dados atuais pelos dados de demonstração (inclui Concurso → PRF → Matérias com um banco por matéria, PF, PM, SEFA e exemplos).
+                      Substitui os dados atuais por um workspace de exemplo moderno com Projetos &amp; Tarefas (Kanban, Calendário, Timeline e Rollup), Base de Conhecimento e Rotina &amp; Hábitos.
                     </div>
                   </div>
                   <button
@@ -2355,7 +2359,7 @@ export const SettingsPage: React.FC = () => {
                       const ok = await showConfirm({
                         title: 'Carregar Dados de Demonstração',
                         message:
-                          'Isso substituirá os dados locais atuais pelos dados de demonstração completos do Zurea. Deseja continuar?',
+                          'Isso substituirá os dados locais atuais pelos dados de demonstração do Zurea. Deseja continuar?',
                         confirmLabel: 'Carregar demonstração',
                         danger: true,
                       });
@@ -2366,6 +2370,57 @@ export const SettingsPage: React.FC = () => {
                   >
                     <RotateCcw size={14} /> Dados de Demonstração
                   </button>
+                </div>
+
+                <div className="h-px" style={{ background: 'rgba(239, 68, 68, 0.2)' }} />
+
+                {/* Opção 3: Espaço Tutoriais (Restaurar ou Excluir) */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                      Espaço Tutoriais (12 guias interativos)
+                    </div>
+                    <div className="text-[12px] text-[var(--text-secondary)]">
+                      {state.spaces.some((s) => s.id === TUTORIAL_SPACE_ID || s.isTutorial)
+                        ? 'O espaço Tutoriais está ativo na sua barra lateral. Você pode restaurar o conteúdo original ou removê-lo quando quiser.'
+                        : 'O espaço Tutoriais foi removido. Clique em Restaurar Tutoriais para trazê-lo de volta a qualquer momento.'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        restoreTutorialWorkspace();
+                        await showAlert({
+                          title: 'Tutoriais restaurados!',
+                          message:
+                            'O espaço Tutoriais com os 12 guias interativos foi restaurado na barra lateral.',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-[12.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)' }}
+                    >
+                      <RotateCcw size={14} /> Restaurar Tutoriais
+                    </button>
+                    {state.spaces.some((s) => s.id === TUTORIAL_SPACE_ID || s.isTutorial) && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await showConfirm({
+                            title: 'Excluir espaço Tutoriais',
+                            message:
+                              'O espaço Tutoriais será removido da sua barra lateral e não voltará automaticamente ao recarregar. Você poderá restaurá-lo aqui nas Configurações quando quiser.',
+                            confirmLabel: 'Excluir Tutoriais',
+                            danger: true,
+                          });
+                          if (ok) removeTutorialWorkspace();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-500/35 text-[12.5px] font-medium text-red-500 hover:bg-red-500/10 cursor-pointer"
+                      >
+                        <Trash2 size={14} /> Excluir Tutoriais
+                      </button>
+                    )}
+                  </div>
                 </div>
               </section>
             </>

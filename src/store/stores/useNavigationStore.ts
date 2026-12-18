@@ -1,5 +1,11 @@
 import { create } from 'zustand';
 import { AppRoute } from '../../types/workspace';
+import {
+  extractRouteIds,
+  loadLastSession,
+  saveLastSession,
+} from '../../core/navigation/sessionRestore';
+import { registerPendingFlush } from '../../core/storage/flushOnExit';
 
 export type NavTargetKind =
   | 'home'
@@ -218,9 +224,18 @@ function loadPersistedNav(): {
 
   if (typeof window !== 'undefined') {
     try {
+      const savedSession = loadLastSession();
       const raw = localStorage.getItem(NAV_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PersistedNavState>;
+      const parsed: Partial<PersistedNavState> | null = raw
+        ? (JSON.parse(raw) as Partial<PersistedNavState>)
+        : savedSession && savedSession.openTabs.length > 0
+          ? {
+              tabs: savedSession.openTabs,
+              activeTabId: savedSession.activeTabId,
+              closedTabs: [],
+            }
+          : null;
+      if (parsed) {
         if (Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
           const validTabs: NavigationTab[] = parsed.tabs
             .filter((t): t is NavigationTab => Boolean(t && t.id && t.route && t.route.page))
@@ -277,18 +292,39 @@ function loadPersistedNav(): {
   };
 }
 
+function captureActiveScrollTop(): number {
+  if (typeof document === 'undefined') return 0;
+  const scroller = document.querySelector('main [class*="overflow-y-auto"]') as HTMLElement | null;
+  return scroller ? Math.max(0, Math.round(scroller.scrollTop)) : 0;
+}
+
 function persistNav(tabs: NavigationTab[], activeTabId: string, closedTabs: AppRoute[]): void {
   if (typeof window === 'undefined') return;
   try {
+    const trimmedTabs = tabs.map((t) => ({
+      ...t,
+      history: t.history.slice(-MAX_HISTORY_ENTRIES),
+    }));
     const payload: PersistedNavState = {
-      tabs: tabs.map((t) => ({
-        ...t,
-        history: t.history.slice(-MAX_HISTORY_ENTRIES),
-      })),
+      tabs: trimmedTabs,
       activeTabId,
       closedTabs: closedTabs.slice(0, MAX_CLOSED_TABS),
     };
     localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(payload));
+
+    const active = trimmedTabs.find((t) => t.id === activeTabId) ?? trimmedTabs[0];
+    if (active) {
+      const ids = extractRouteIds(active.route);
+      saveLastSession({
+        activeRoute: active.route,
+        ...ids,
+        openTabs: trimmedTabs,
+        activeTabId: active.id,
+        layoutMode: '2-col',
+        scrollTop: captureActiveScrollTop(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
   } catch {
     // Ignore storage quota errors
   }
@@ -703,3 +739,10 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
 
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
 }));
+
+
+// Persist exact active route, open tabs, and scrollTop on tab hide / app exit
+registerPendingFlush(() => {
+  const s = useNavigationStore.getState();
+  persistNav(s.tabs, s.activeTabId, s.closedTabs);
+});

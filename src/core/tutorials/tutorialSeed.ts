@@ -585,19 +585,64 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
   return { space, documents };
 }
 
+const TUTORIALS_DISMISSED_KEY = 'zurea_tutorials_dismissed_v1';
+
+export function getTutorialsDismissedLocal(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(TUTORIALS_DISMISSED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function setTutorialsDismissedLocal(dismissed: boolean): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (dismissed) localStorage.setItem(TUTORIALS_DISMISSED_KEY, 'true');
+    else localStorage.removeItem(TUTORIALS_DISMISSED_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isTutorialsDismissed(ws?: WorkspaceState | null): boolean {
+  if (typeof ws?.settings?.tutorialsDismissed === 'boolean') {
+    return ws.settings.tutorialsDismissed;
+  }
+  return getTutorialsDismissedLocal();
+}
+
 /**
- * Restores the canonical `Tutoriais` space and its 10 tutorial documents (`doc-tutorial-01`..`10`)
- * while preserving all user spaces and any user-created documents (even inside `space-tutoriais`).
+ * Restores the canonical `Tutoriais` space and its 12 tutorial documents (`doc-tutorial-01`..`12`)
+ * while preserving all user spaces and any user-created documents.
+ * If the user explicitly deleted/dismissed tutorials (`tutorialsDismissed: true`),
+ * they are NOT re-injected on reload unless `options.forceRestore` is true.
  */
-export function applyTutorialSeedToWorkspace(ws: WorkspaceState): WorkspaceState {
+export function applyTutorialSeedToWorkspace(
+  ws: WorkspaceState,
+  options?: { forceRestore?: boolean }
+): WorkspaceState {
+  if (!options?.forceRestore && isTutorialsDismissed(ws)) {
+    return {
+      ...ws,
+      spaces: (ws.spaces ?? []).filter((s) => !isTutorialSpace(s)),
+      documents: (ws.documents ?? []).filter((d) => !isTutorialDocument(d)),
+    };
+  }
+
+  if (options?.forceRestore) {
+    setTutorialsDismissedLocal(false);
+  }
+
   const { space: tutorialSpace, documents: tutorialDocs } = buildTutorialSeed();
   const tutorialDocIds = new Set(tutorialDocs.map((d) => d.id));
 
   const existingTutorialSpace = (ws.spaces ?? []).find((s) => s.id === TUTORIAL_SPACE_ID);
   const hiddenIds = ws.settings?.sidebarPrefs?.hiddenSpaceIds ?? [];
-  const preserveHidden = Boolean(
-    existingTutorialSpace?.isHidden || hiddenIds.includes(TUTORIAL_SPACE_ID)
-  );
+  const preserveHidden = options?.forceRestore
+    ? false
+    : Boolean(existingTutorialSpace?.isHidden || hiddenIds.includes(TUTORIAL_SPACE_ID));
 
   const otherSpaces = (ws.spaces ?? []).filter((s) => s.id !== TUTORIAL_SPACE_ID);
   const nextSpaces = [
@@ -614,8 +659,28 @@ export function applyTutorialSeedToWorkspace(ws: WorkspaceState): WorkspaceState
 
   return {
     ...ws,
+    settings: ws.settings
+      ? { ...ws.settings, tutorialsDismissed: false }
+      : ws.settings,
     spaces: nextSpaces,
     documents: nextDocs,
+  };
+}
+
+export function removeTutorialItemsFromWorkspace(ws: WorkspaceState): WorkspaceState {
+  setTutorialsDismissedLocal(true);
+  return {
+    ...ws,
+    settings: ws.settings
+      ? { ...ws.settings, tutorialsDismissed: true }
+      : {
+          accentColor: 'indigo',
+          editorFontSize: 'md',
+          defaultWideDocs: false,
+          tutorialsDismissed: true,
+        },
+    spaces: (ws.spaces ?? []).filter((s) => !isTutorialSpace(s)),
+    documents: (ws.documents ?? []).filter((d) => !isTutorialDocument(d)),
   };
 }
 

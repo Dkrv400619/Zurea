@@ -14,6 +14,8 @@ import { NavigationChrome } from './components/NavigationChrome';
 import { ServerOfflineBanner } from './components/ServerOfflineBanner';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { VaultUnlockModal } from './components/VaultUnlockModal';
+import { WorkspaceSyncChoiceModal } from './components/WorkspaceSyncChoiceModal';
+import { OnboardingWorkspaceChoiceModal } from './components/OnboardingWorkspaceChoiceModal';
 import { AppRoute } from './types/workspace';
 import { Sidebar } from './components/Sidebar';
 import { SearchModal } from './components/SearchModal';
@@ -115,6 +117,12 @@ const WorkspaceShell: React.FC = () => {
   const setFocusMode = useNavigationStore((s) => s.setFocusMode);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const vaultConfig = useWorkspaceSyncStore((s) => s.settings?.vaultConfig);
+  const pendingHandshake = useWorkspaceSyncStore((s) => s.pendingHandshake);
+  const resolveSyncHandshake = useWorkspaceSyncStore((s) => s.resolveSyncHandshake);
+  const cancelSyncHandshake = useWorkspaceSyncStore((s) => s.cancelSyncHandshake);
+  const applyOnboardingChoice = useWorkspaceSyncStore((s) => s.applyOnboardingChoice);
+  const syncToast = useWorkspaceSyncStore((s) => s.syncToast);
+  const clearSyncToast = useWorkspaceSyncStore((s) => s.clearSyncToast);
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const documents = useKnowledgeStore((s) => s.documents);
   const spaces = useKnowledgeStore((s) => s.spaces);
@@ -122,7 +130,14 @@ const WorkspaceShell: React.FC = () => {
   const databases = useDatabaseStore((s) => s.databases);
   const entities = useDatabaseStore((s) => s.entities);
   const views = useDatabaseStore((s) => s.views);
-  const { user, authLoading, openAuthModal } = useAuth();
+  const {
+    user,
+    authLoading,
+    openAuthModal,
+    startLocalMode,
+    needsOnboardingChoice,
+    completeOnboardingChoice,
+  } = useAuth();
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -158,6 +173,12 @@ const WorkspaceShell: React.FC = () => {
       window.clearInterval(timer);
     };
   }, [vaultConfig?.enabled, vaultConfig?.autoLockMinutes, vaultConfig?.lockOnHidden, isVaultUnlocked]);
+
+  useEffect(() => {
+    if (!syncToast) return;
+    const t = window.setTimeout(() => clearSyncToast(), 4500);
+    return () => window.clearTimeout(t);
+  }, [syncToast, clearSyncToast]);
 
   // Automatically close tabs or skip history entries referencing deleted documents/entities
   useEffect(() => {
@@ -472,6 +493,49 @@ const WorkspaceShell: React.FC = () => {
             className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             <X size={14} />
+          </button>
+        </div>
+      )}
+      {needsOnboardingChoice && initialized && !pendingHandshake && (
+        <OnboardingWorkspaceChoiceModal
+          userName={user?.name}
+          onSelect={async (mode, includeTutorials) => {
+            await applyOnboardingChoice(mode, includeTutorials);
+            completeOnboardingChoice();
+          }}
+        />
+      )}
+
+      {pendingHandshake && (
+        <WorkspaceSyncChoiceModal
+          decision={pendingHandshake.decision}
+          onResolve={resolveSyncHandshake}
+          onCancelLocal={() => {
+            cancelSyncHandshake();
+            startLocalMode();
+          }}
+        />
+      )}
+
+      {syncToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="zurea-no-print fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full border shadow-lg inline-flex items-center gap-2 text-[12.5px] font-medium"
+          style={{
+            background: 'var(--bg-elevated)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <Cloud size={14} style={{ color: 'var(--accent)' }} />
+          <span>{syncToast}</span>
+          <button
+            type="button"
+            onClick={clearSyncToast}
+            className="p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <X size={13} />
           </button>
         </div>
       )}

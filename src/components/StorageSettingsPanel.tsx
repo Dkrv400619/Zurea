@@ -11,6 +11,7 @@ import {
   Loader2,
   Package,
   RefreshCw,
+  RotateCcw,
   Server,
   ShieldCheck,
   Trash2,
@@ -18,7 +19,15 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import { useWorkspace } from '../store/WorkspaceContext';
+import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
+import {
+  deleteSafetyBackup,
+  downloadSafetyBackupJson,
+  listSafetyBackups,
+  loadSafetyBackupState,
+  SafetyBackupMeta,
+} from '../core/storage/desktopMirror';
 import {
   canOffloadAttachments,
   getOfflineAttachmentsMode,
@@ -46,11 +55,14 @@ import { toAppFailure } from '../core/errors/AppFailure';
 
 export const StorageSettingsPanel: React.FC = () => {
   const { state, exportFullBackup, exportObsidianVault, syncStatus, syncVersion } = useWorkspace();
+  const hasPendingUpload = useWorkspaceSyncStore((s) => s.hasPendingUpload);
+  const restoreSafetySnapshot = useWorkspaceSyncStore((s) => s.restoreSafetySnapshot);
   const { user, accessToken, connectionMode, isLocalMode, openConnectionModal, openAuthModal } =
     useAuth();
   const { showAlert, showConfirm } = useDialog();
 
   const [stats, setStats] = useState<LocalStorageBreakdown | null>(null);
+  const [safetyBackups, setSafetyBackups] = useState<SafetyBackupMeta[]>([]);
   const [loadingStats, setLoadingStats] = useState(true);
   const [persistStatus, setPersistStatus] = useState<PersistentStorageStatus>('unsupported');
   const [requestingPersist, setRequestingPersist] = useState(false);
@@ -65,14 +77,16 @@ export const StorageSettingsPanel: React.FC = () => {
   const refreshStats = useCallback(async () => {
     setLoadingStats(true);
     try {
-      const [breakdown, pStatus, rt] = await Promise.all([
+      const [breakdown, pStatus, rt, sBackups] = await Promise.all([
         collectLocalStorageStats(),
         getPersistentStorageStatus(),
         getPlatformRuntimeInfo(),
+        listSafetyBackups(),
       ]);
       setStats(breakdown);
       setPersistStatus(pStatus);
       setRuntimeInfo(rt);
+      setSafetyBackups(sBackups);
     } finally {
       setLoadingStats(false);
     }
@@ -343,6 +357,11 @@ export const StorageSettingsPanel: React.FC = () => {
                   : syncStatus === 'syncing'
                     ? 'Sincronizando alterações...'
                     : 'Modo offline temporário'}
+                {hasPendingUpload && (
+                  <span className="ml-1.5 px-1.5 py-0.5 rounded-full text-[10.5px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    Envio pendente
+                  </span>
+                )}
                 {' · '}
                 Persistência:{' '}
                 {persistStatus === 'granted' ? 'Protegida' : 'Padrão do navegador'}
@@ -570,6 +589,98 @@ export const StorageSettingsPanel: React.FC = () => {
             Exportar Backup
           </button>
         </div>
+      </section>
+
+      {/* 6. Snapshots de Segurança (criados automaticamente antes de substituições/trocas de sync) */}
+      <section
+        className="p-5 rounded-2xl border space-y-3"
+        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-[14px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+              <ShieldCheck size={15} style={{ color: 'var(--accent)' }} />
+              Snapshots de Segurança ({safetyBackups.length})
+            </div>
+            <div className="text-[12px] text-[var(--text-secondary)]">
+              Cópias automáticas salvas localmente antes de substituições ou trocas de conta no sync.
+            </div>
+          </div>
+        </div>
+
+        {safetyBackups.length === 0 ? (
+          <div className="text-[12px] text-[var(--text-muted)]">
+            Nenhum snapshot de segurança registrado ainda. Eles são criados automaticamente sempre que você escolhe substituir dados locais ou do servidor.
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+            {safetyBackups.map((bk) => (
+              <div
+                key={bk.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-[12px]"
+                style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium text-[var(--text-primary)] truncate">{bk.label}</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {formatStorageBytes(bk.sizeBytes)} ·{' '}
+                    {new Date(bk.createdAt).toLocaleString('pt-BR')} ·{' '}
+                    {bk.source === 'desktop' ? 'Pasta local' : 'IndexedDB'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void downloadSafetyBackupJson(bk.id, bk.label)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <Download size={12} /> Baixar JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await showConfirm({
+                        title: 'Restaurar snapshot de segurança',
+                        message: `Restaurar "${bk.label}"? O workspace atual será substituído por esta cópia.`,
+                        confirmLabel: 'Restaurar',
+                      });
+                      if (!ok) return;
+                      const snapState = await loadSafetyBackupState(bk.id);
+                      if (!snapState) {
+                        await showAlert({
+                          title: 'Snapshot indisponível',
+                          message: 'Não foi possível ler os dados deste snapshot.',
+                        });
+                        return;
+                      }
+                      await restoreSafetySnapshot(snapState);
+                      await showAlert({
+                        title: 'Snapshot restaurado!',
+                        message: 'Seu workspace foi restaurado com sucesso.',
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <RotateCcw size={12} /> Restaurar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await deleteSafetyBackup(bk.id);
+                      await refreshStats();
+                    }}
+                    title="Excluir snapshot"
+                    className="p-1 rounded-lg text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
