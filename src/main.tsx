@@ -4,8 +4,10 @@ import './index.css';
 import './styles/print.css';
 import App from './App';
 import { installGlobalErrorHandlers } from './core/errors/globalErrorHandler';
+import { initNativeShellIntegrations } from './core/platform/runtime';
 
 installGlobalErrorHandlers();
+initNativeShellIntegrations();
 
 // Automatically mark <html> during native Ctrl+P so Toggles expand cleanly for print
 if (typeof window !== 'undefined') {

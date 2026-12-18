@@ -371,6 +371,20 @@ export function applyAppearanceToDom(
     metaTheme.setAttribute('content', surface.themeColor);
   }
 
+  // Sync Android StatusBar when running inside Capacitor
+  if (typeof window !== 'undefined') {
+    const w = window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } };
+    if (
+      w.Capacitor?.isNativePlatform?.() ||
+      window.location?.protocol === 'capacitor:' ||
+      window.location?.protocol === 'ionic:'
+    ) {
+      void import('../core/platform/capacitorBridge')
+        .then((m) => m.syncCapacitorStatusBar(surface.id, surface.themeColor))
+        .catch(() => {});
+    }
+  }
+
   // Mirror to localStorage for zero-flash (Anti-FOUC) bootstrap
   try {
     localStorage.setItem(

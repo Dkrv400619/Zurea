@@ -13,9 +13,9 @@
 
 [Recursos Principais](#-recursos-principais) ·
 [Capturas de Tela](#-capturas-de-tela) ·
+[Apps Nativos](#-baixar-apps-nativos-windows-linux-e-android) ·
 [Local vs. Self-Hosted](#-modo-100-local-vs-servidor-self-hosted) ·
 [Instalação](#-instalação) ·
-[Multiplataforma (PWA)](#-instalar-no-windows-linux-android-e-ios) ·
 [Segurança](#-segurança--privacidade)
 
 <br />
@@ -64,6 +64,33 @@
 | Grafo de Conhecimento & Layout 3 Colunas |
 | :---: |
 | ![Grafo e 3 Colunas](docs/screenshots/07-grafo-3colunas.png) |
+
+---
+
+## 📦 Baixar Apps Nativos (Windows, Linux e Android)
+
+Além de rodar no navegador / PWA, o Zurea oferece **instaladores nativos empacotados** via **Tauri v2** (Desktop) e **Capacitor** (Android) na aba **[GitHub Releases](../../releases)**:
+
+| Plataforma | Pacotes Disponíveis | Observações |
+| :--- | :--- | :--- |
+| **Windows** | `.exe` (NSIS) · `.msi` | App desktop leve (WebView2), links externos abrem no navegador do sistema e botão *Abrir* direto na pasta de dados. |
+| **Linux** | `.AppImage` · `.deb` | Compatível com Debian, Ubuntu e distros modernas (`WebKitGTK 4.1`). |
+| **Android** | `.apk` | Suporte a gesto/botão Voltar nativo, sincronização da StatusBar com os 4 temas e conexão a servidores HTTPS ou HTTP na LAN (`http://192.168.x.x:8080`). |
+
+### Como gerar uma nova Release (Mantenedores)
+
+O workflow [`.github/workflows/release.yml`](.github/workflows/release.yml) compila automaticamente Windows, Linux e Android sempre que uma tag `v*` é enviada:
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+- **Assinatura de produção do `.apk` (opcional):** se quiser gerar `Zurea-<versao>-android.apk` assinado com sua própria chave de release (em vez de `android-debug.apk`), configure os 4 *Repository Secrets* no GitHub:
+  - `ANDROID_KEYSTORE_BASE64` (conteúdo do `.keystore`/`.jks` codificado em Base64)
+  - `ANDROID_KEYSTORE_PASSWORD`
+  - `ANDROID_KEY_ALIAS`
+  - `ANDROID_KEY_PASSWORD`
 
 ---
 

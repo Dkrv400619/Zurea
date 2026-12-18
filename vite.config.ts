@@ -1,16 +1,53 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+/**
+ * Provides a no-op stub for `virtual:pwa-register/react` when building
+ * native Desktop (Tauri) or Android (Capacitor) bundles (`VITE_NATIVE_BUILD=true`),
+ * preventing Service Worker cache conflicts inside tauri:// and capacitor:// shells.
+ */
+function nativePwaStubPlugin(): Plugin {
+  const virtualId = 'virtual:pwa-register/react';
+  const resolvedId = '\0' + virtualId;
+  return {
+    name: 'zurea-native-pwa-stub',
+    resolveId(id) {
+      if (id === virtualId) return resolvedId;
+      return null;
+    },
+    load(id) {
+      if (id === resolvedId) {
+        return `
+          import { useState } from 'react';
+          export function useRegisterSW() {
+            const needRefresh = useState(false);
+            const offlineReady = useState(false);
+            return {
+              needRefresh,
+              offlineReady,
+              updateServiceWorker: async () => {},
+            };
+          }
+        `;
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const isProd = mode === 'production';
+  const isNativeBuild = process.env.VITE_NATIVE_BUILD === 'true';
 
   return {
     plugins: [
       react(),
       tailwindcss(),
-      VitePWA({
+      isNativeBuild
+        ? nativePwaStubPlugin()
+        : VitePWA({
         registerType: 'prompt',
         manifest: false,
         workbox: {

@@ -200,7 +200,7 @@ const WorkspaceShell: React.FC = () => {
       {/* Mobile Top Header Bar */}
       {!focusMode && (
       <header
-        className="md:hidden h-12 px-3 border-b flex items-center justify-between gap-2 shrink-0"
+        className="md:hidden min-h-12 pt-[env(safe-area-inset-top)] px-3 border-b flex items-center justify-between gap-2 shrink-0"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -270,7 +270,8 @@ const WorkspaceShell: React.FC = () => {
         >
           <div className="zurea-backdrop-enter fixed inset-0 bg-black/50 backdrop-blur-[2px]" />
           <div
-            className="zurea-drawer-enter relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col"
+            className="zurea-drawer-enter relative z-10 h-full w-[280px] max-w-[85vw] shadow-2xl flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]"
+            style={{ background: 'var(--bg-sidebar)' }}
             onMouseDown={(e) => e.stopPropagation()}
           >
             <Sidebar

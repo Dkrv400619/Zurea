@@ -1,0 +1,194 @@
+name: Release Native Apps (Windows, Linux & Android)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de versão (ex.: v1.0.0)'
+        required: false
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  test-and-verify:
+    name: Test & Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies (root & server)
+        run: |
+          npm ci
+          npm --prefix server ci
+
+      - name: Run Vitest unit tests
+        run: npm run test:run
+
+      - name: Typecheck frontend & backend
+        run: |
+          npx tsc --noEmit
+          npm --prefix server exec tsc -- --noEmit
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.platform }})
+    needs: test-and-verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: 'windows-latest'
+            args: ''
+          - platform: 'ubuntu-22.04'
+            args: ''
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Linux Tauri v2 system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            build-essential \
+            libssl-dev
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Resolve release tag
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${{ github.event.inputs.tag || 'v0.1.0' }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build & Publish Tauri Desktop Installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ steps.version.outputs.tag }}
+          releaseName: 'Zurea ${{ steps.version.outputs.tag }}'
+          releaseBody: |
+            ## Zurea ${{ steps.version.outputs.tag }}
+
+            Instaladores nativos multiplataforma (**Windows**, **Linux** e **Android**):
+            - **Windows:** `.exe` (NSIS) e `.msi`
+            - **Linux:** `.AppImage` e `.deb`
+            - **Android:** `.apk`
+
+            Funciona **100% localmente sem conta** ou sincronizado com seu próprio servidor self-hosted.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+  build-android:
+    name: Build Android APK (Capacitor)
+    needs: test-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies & sync Capacitor Android
+        run: |
+          npm ci
+          npm run build:native
+          npx cap sync android
+
+      - name: Resolve version & build APK
+        id: apk
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ZUREA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ZUREA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ZUREA_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="${{ github.event.inputs.tag || 'v0.1.0' }}"
+          fi
+          CLEAN_VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          chmod +x android/gradlew
+          mkdir -p release-artifacts
+
+          if [[ -n "${ANDROID_KEYSTORE_BASE64}" ]]; then
+            echo "Keystore encontrado — gerando APK Release assinado..."
+            echo "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > /tmp/zurea-release.keystore
+            export ZUREA_KEYSTORE_PATH="/tmp/zurea-release.keystore"
+            (cd android && ./gradlew assembleRelease --no-daemon)
+            APK_OUT="release-artifacts/Zurea-${CLEAN_VER}-android.apk"
+            cp android/app/build/outputs/apk/release/app-release.apk "${APK_OUT}"
+            rm -f /tmp/zurea-release.keystore
+          else
+            echo "Keystore não configurado — gerando APK Debug instalável..."
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            APK_OUT="release-artifacts/Zurea-${CLEAN_VER}-android-debug.apk"
+            cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_OUT}"
+          fi
+
+          echo "apk_path=${APK_OUT}" >> "$GITHUB_OUTPUT"
+
+      - name: Attach Android APK to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: 'Zurea ${{ steps.apk.outputs.tag }}'
+          files: ${{ steps.apk.outputs.apk_path }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
