@@ -343,6 +343,144 @@ Zurea/
 
 ---
 
+## 🌐 Passo a Passo: Como Usar o Zurea com Seu Próprio Servidor
+
+Você pode usar o Zurea **100% local (sem conta)** ou conectar o app (Windows, Linux, Android ou Web) a um servidor próprio para sincronizar notas, bases de dados, anexos e histórico diário entre todos os seus aparelhos.
+
+---
+
+### Passo 1 — Subir o servidor da API
+
+Escolha **uma** das duas opções abaixo na máquina que vai hospedar seus dados (PC antigo, Raspberry Pi, VPS ou Home Lab).
+
+#### Opção A: Com Docker (mais rápido)
+
+1. Clone o repositório e entre na pasta:
+   ```bash
+   git clone [https://github.com/Dkrv400619/Zurea.git](https://github.com/Dkrv400619/Zurea.git)
+   cd Zurea
+   ```
+
+2. Crie o arquivo `.env` a partir do modelo:
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Gere uma chave secreta forte para o `JWT_SECRET`:
+   ```bash
+   # Linux / macOS
+   openssl rand -hex 32
+
+   # Windows (PowerShell)
+   -join ((1..32) | ForEach-Object { "{0:x2}" -f (Get-Random -Maximum 256) })
+   ```
+
+4. Edite o `.env` preenchendo ao menos estas variáveis:
+   ```env
+   ZUREA_PORT=8080
+   JWT_SECRET=cole-aqui-a-chave-gerada-acima
+   # Para aceitar apps Desktop (Tauri), Android (Capacitor) e navegador:
+   CORS_ORIGIN=*
+   ```
+   > **Dica de segurança:** em produção pública na internet, troque `CORS_ORIGIN=*` pela lista exata das origens que você usa separadas por vírgula (ex.: `https://zurea.seudominio.com,tauri://localhost,http://tauri.localhost,https://localhost,capacitor://localhost`).
+
+5. Suba o container:
+   ```bash
+   docker compose up -d --build
+   ```
+
+#### Opção B: Sem Docker (Node.js 22+ no Linux ou Windows)
+
+1. Clone o repositório e instale as dependências:
+   ```bash
+   git clone [https://github.com/Dkrv400619/Zurea.git](https://github.com/Dkrv400619/Zurea.git)
+   cd Zurea
+   npm ci
+   cd server && npm ci && cd ..
+   ```
+
+2. Configure o ambiente do servidor:
+   ```bash
+   cp server/.env.example server/.env
+   ```
+   Edite `server/.env` definindo `NODE_ENV=production`, `PORT=8080`, `JWT_SECRET` (chave aleatória longa) e `CORS_ORIGIN`.
+
+3. Compile o frontend e o backend e inicie a API:
+   ```bash
+   npm run build:all
+   npm run start:server
+   ```
+   *(No Windows PowerShell, se preferir iniciar manualmente: `$env:NODE_ENV="production"; node server\dist\index.js`.)*
+
+#### Verifique se o servidor está no ar
+
+Rode no terminal (ou abra no navegador):
+```bash
+curl [http://127.0.0.1:8080/api/health](http://127.0.0.1:8080/api/health)
+```
+A resposta esperada é um JSON com `"ok": true`.
+
+---
+
+### Passo 2 — Liberar acesso para outros dispositivos
+
+* **Uso apenas na mesma rede Wi-Fi (LAN):**
+  Descubra o IP local do servidor (ex.: `192.168.1.50`) e libere a porta `8080` no firewall. A URL da sua API será:
+  ```text
+  [http://192.168.1.50:8080](http://192.168.1.50:8080)
+  ```
+  *(Funciona nos apps nativos de Windows, Linux e Android. No navegador de celular, recursos como PWA e biometria exigem HTTPS.)*
+
+* **Acesso privado de qualquer lugar com HTTPS automático — Tailscale (recomendado para Home Lab):**
+  Não exige abrir portas no roteador nem comprar domínio:
+  1. Instale o [Tailscale](https://tailscale.com/) no servidor e nos seus dispositivos (PC e celular).
+  2. No servidor, exponha a porta `8080` com HTTPS válido:
+     ```bash
+     sudo tailscale serve --bg 8080
+     ```
+  3. O comando exibirá sua URL privada HTTPS (ex.: `https://meu-servidor.tailnet.ts.net`).
+
+* **Acesso público com domínio próprio (VPS / Cloudflare / Caddy / Nginx):**
+  Aponte um proxy reverso com certificado TLS para `http://127.0.0.1:8080` (ex.: Cloudflare Tunnel, Nginx Proxy Manager ou Caddy). A URL da sua API será `https://zurea.seudominio.com`.
+
+---
+
+### Passo 3 — Conectar o aplicativo ao seu servidor
+
+O processo é idêntico no **Windows (`.exe`)**, **Linux (`.AppImage`/`.deb`)**, **Android (`.apk`)** ou **Navegador/PWA**:
+
+1. Abra o **Zurea**.
+   * Se for a primeira vez, clique em **Conectar ao seu servidor Zurea** na tela inicial.
+   * Se você já estava usando o app em **Modo 100% Local**, vá em **Configurações → Armazenamento** e clique em **Ativar Zurea Sync** (ou no botão da conta no rodapé da barra lateral).
+2. Digite a **URL completa** do seu servidor (incluindo `https://` ou `http://`, sem `/api` no final):
+   * Ex.: `https://meu-servidor.tailnet.ts.net` ou `http://192.168.1.50:8080`
+3. Clique em **Testar conexão**. Aguarde o indicador verde com o tempo de resposta em `ms` e clique em **Salvar e continuar**.
+4. Na tela de conta:
+   * **Primeiro dispositivo:** abra a aba **Criar conta**, informe seu e-mail e senha e clique em **Criar e Sincronizar**.
+   * **Demais dispositivos (celular, outro PC):** repita os passos 1 a 3 com a mesma URL do servidor e faça **Entrar** com o mesmo e-mail e senha.
+5. **Se você já tinha notas locais antes de conectar:** nada é apagado — o Zurea faz a mesclagem automática (LWW por data de modificação) entre suas notas locais e o servidor.
+
+> **Como confirmar que está sincronizando:** no rodapé da barra lateral esquerda, o status muda de `Offline` / `Local` para conectado com o nome da sua conta. Crie ou edite uma nota no PC e aguarde 1–2 segundos para vê-la aparecer no celular.
+
+---
+
+### Passo 4 — Backup seguro e atualização do servidor
+
+* **Backup a quente do banco SQLite (modo WAL):**
+  Nunca copie apenas o arquivo `.db` enquanto o servidor estiver gravando; use o comando oficial de backup:
+  ```bash
+  sqlite3 server/data/zurea.db ".backup 'zurea-backup-$(date +%F).db'"
+  ```
+* **Atualizar o servidor para uma nova versão:**
+  ```bash
+  # Com Docker
+  git pull && docker compose up -d --build
+
+  # Sem Docker
+  git pull && npm ci && (cd server && npm ci) && npm run build:all
+  # Depois reinicie o serviço (ex.: sudo systemctl restart zurea)
+  ```
+
 ## 📄 Licença
 
 Distribuído sob a licença **MIT**. Veja [LICENSE](LICENSE) para mais detalhes.
