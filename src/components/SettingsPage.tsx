@@ -677,7 +677,7 @@ export const SettingsPage: React.FC = () => {
 
       {/* Right Settings Content Area */}
       <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto px-5 md:px-10 py-8 space-y-6 pb-24">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-6 pb-24">
           {/* ==================== 0. APPEARANCE & PLATFORM THEME ==================== */}
           {activeTab === 'appearance' && (() => {
             const ap = resolveAppearance(state.theme, settings);

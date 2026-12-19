@@ -52,10 +52,9 @@ function isOriginAllowed(origin: string): boolean {
   return false;
 }
 
-const cspConnectSources = [
-  "'self'",
-  ...config.corsOrigins.filter((o) => o !== '*'),
-];
+const cspConnectSources = config.corsOrigins.includes('*')
+  ? ["'self'", 'https:', 'http:']
+  : ["'self'", ...config.corsOrigins.filter((o) => o !== '*')];
 
 // Security headers (Helmet + HSTS)
 app.use(

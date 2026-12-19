@@ -267,7 +267,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
 export async function testServerConnection(
   url: string,
-  timeoutMs = 5000
+  timeoutMs = 8000
 ): Promise<ServerConnectionTestResult> {
   const check = normalizeServerUrl(url);
   if (!check.valid) {
@@ -329,13 +329,16 @@ export async function testServerConnection(
     clearTimeout(timer);
     const latencyMs = Math.max(1, Date.now() - startedAt);
     const isAbort = err instanceof DOMException && err.name === 'AbortError';
+    const isTailscale = /\.ts\.net\b/i.test(check.normalized);
     return {
       ok: false,
       latencyMs,
       normalizedUrl: check.normalized,
       error: isAbort
-        ? 'Tempo limite excedido (5s). Verifique o endereço, firewall ou HTTPS.'
-        : 'Não foi possível alcançar o servidor. Verifique a URL e a política CORS.',
+        ? `Tempo limite excedido (${Math.round(timeoutMs / 1000)}s). Verifique se o servidor está online${isTailscale ? ' e se o Tailscale está conectado neste aparelho' : ''}.`
+        : isTailscale
+          ? 'Não foi possível alcançar o servidor Tailscale. Verifique se o app Tailscale está conectado neste aparelho e se o servidor está rodando com CORS liberado (CORS_ORIGIN=* ou atualizado).'
+          : 'Não foi possível alcançar o servidor. Verifique a URL, sua conexão e a política CORS do servidor.',
     };
   }
 }

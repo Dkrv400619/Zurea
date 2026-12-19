@@ -265,21 +265,21 @@ export const StorageSettingsPanel: React.FC = () => {
       {/* 1. Sync Status Banner (Local-Only vs Connected Server) */}
       {isLocalMode ? (
         <section
-          className="p-5 rounded-2xl border space-y-4"
+          className="p-4 sm:p-5 rounded-2xl border space-y-4"
           style={{
             background: 'color-mix(in srgb, var(--accent) 6%, var(--bg-elevated))',
             borderColor: 'color-mix(in srgb, var(--accent) 32%, var(--border-subtle))',
           }}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
+            <div className="flex items-start gap-3 min-w-0 sm:flex-1">
               <div
                 className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                 style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
               >
                 <HardDrive size={20} />
               </div>
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-1 min-w-0 flex-1">
                 <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
                   {workspaceName} está salvo localmente
                 </h2>
@@ -294,7 +294,7 @@ export const StorageSettingsPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => openConnectionModal('server')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[13px] font-semibold text-white shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl text-[13px] font-semibold text-white shrink-0 cursor-pointer transition-opacity hover:opacity-90"
               style={{ background: 'var(--accent)' }}
             >
               <Cloud size={15} />
@@ -340,7 +340,7 @@ export const StorageSettingsPanel: React.FC = () => {
         </section>
       ) : (
         <section
-          className="p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3"
+          className="p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
           style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -404,11 +404,11 @@ export const StorageSettingsPanel: React.FC = () => {
 
       {/* 2. Cartão "Arquivos locais" + Descarregar arquivos (Offload Seguro) */}
       <section
-        className="p-5 rounded-2xl border space-y-4"
+        className="p-4 sm:p-5 rounded-2xl border space-y-4"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+          <div className="space-y-1 min-w-0">
             <div className="text-[14.5px] font-semibold text-[var(--text-primary)]">
               Arquivos locais
             </div>
@@ -434,7 +434,7 @@ export const StorageSettingsPanel: React.FC = () => {
             )}
           </div>
 
-          <div className="flex flex-col items-end gap-1.5">
+          <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0">
             <button
               type="button"
               disabled={!offloadAllowed || offloading || (stats?.attachmentsOffloadableCount ?? 0) === 0}
@@ -446,7 +446,7 @@ export const StorageSettingsPanel: React.FC = () => {
                     ? 'Nenhum anexo sincronizado em cache local para descarregar'
                     : `Liberar ${formatStorageBytes(stats?.attachmentsOffloadableBytes ?? 0)} do cache local`
               }
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
             >
               {offloading ? (
@@ -457,11 +457,11 @@ export const StorageSettingsPanel: React.FC = () => {
               Descarregar arquivos
             </button>
             {!offloadAllowed ? (
-              <span className="text-[11px] text-[var(--text-muted)] text-right max-w-[260px]">
+              <span className="text-[11px] text-[var(--text-muted)] text-left sm:text-right sm:max-w-[260px]">
                 Disponível apenas com Zurea Sync ativo para evitar perda de arquivos.
               </span>
             ) : (stats?.attachmentsPendingCount ?? 0) > 0 ? (
-              <span className="text-[11px] text-amber-600 dark:text-amber-400 text-right">
+              <span className="text-[11px] text-amber-600 dark:text-amber-400 text-left sm:text-right">
                 {stats?.attachmentsPendingCount} anexo(s) pendente(s) de upload serão mantidos.
               </span>
             ) : null}
@@ -471,17 +471,17 @@ export const StorageSettingsPanel: React.FC = () => {
 
       {/* 3. Cartão "Acesso offline" */}
       <section
-        className="p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-4"
+        className="p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div className="flex items-start gap-3 min-w-0 sm:flex-1">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
           >
             <Wifi size={17} />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold text-[var(--text-primary)]">Acesso offline</div>
             <div className="text-[12.5px] text-[var(--text-secondary)]">
               Sincronização automática de arquivos para acesso offline
@@ -493,7 +493,7 @@ export const StorageSettingsPanel: React.FC = () => {
           aria-label="Política de acesso offline de anexos"
           value={offlineMode}
           onChange={(e) => handleOfflineModeChange(e.target.value as OfflineAttachmentsMode)}
-          className="px-3 py-2 rounded-xl border text-[12.5px] font-medium outline-none cursor-pointer min-w-[210px]"
+          className="w-full sm:w-auto sm:min-w-[210px] px-3 py-2 rounded-xl border text-[12.5px] font-medium outline-none cursor-pointer shrink-0"
           style={{
             background: 'var(--bg-canvas)',
             borderColor: 'var(--border-strong)',
@@ -508,17 +508,17 @@ export const StorageSettingsPanel: React.FC = () => {
 
       {/* 4. Cartão "Localização dos dados" */}
       <section
-        className="p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-4"
+        className="p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div className="flex items-start gap-3 min-w-0 sm:flex-1">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
           >
             <FolderOpen size={17} />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold text-[var(--text-primary)]">
               Localização dos dados
             </div>
@@ -531,7 +531,7 @@ export const StorageSettingsPanel: React.FC = () => {
         <button
           type="button"
           onClick={handleDataLocationAction}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+          className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
           style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
         >
           <ExternalLink size={13.5} />
@@ -543,17 +543,17 @@ export const StorageSettingsPanel: React.FC = () => {
 
       {/* 5. Cartão "Backup Completo" */}
       <section
-        className="p-5 rounded-2xl border flex flex-wrap items-center justify-between gap-4"
+        className="p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-start gap-3 min-w-0 flex-1">
+        <div className="flex items-start gap-3 min-w-0 sm:flex-1">
           <div
             className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
             <Archive size={17} />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-[14px] font-semibold text-[var(--text-primary)]">
               Backup Completo
             </div>
@@ -563,12 +563,12 @@ export const StorageSettingsPanel: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             disabled={exportingMd}
             onClick={handleExportMarkdownZip}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60 whitespace-nowrap"
             style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
           >
             {exportingMd ? <Loader2 size={14} className="animate-spin" /> : <Package size={14} />}
@@ -578,7 +578,7 @@ export const StorageSettingsPanel: React.FC = () => {
             type="button"
             disabled={exportingBackup}
             onClick={handleExportFullBackup}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60"
+            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60 whitespace-nowrap"
             style={{ background: 'var(--accent)' }}
           >
             {exportingBackup ? (

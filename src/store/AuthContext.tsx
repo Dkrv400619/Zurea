@@ -458,7 +458,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { name, email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 6000,
+          timeoutMs: 8000,
         });
         if (!res || !res.accessToken || !res.user?.email) {
           throw new NetworkFailure(
@@ -500,7 +500,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           method: 'POST',
           body: { email: normEmail, password },
           maxRetries: 0,
-          timeoutMs: 6000,
+          timeoutMs: 8000,
         });
         if (!res || !res.accessToken || !res.user?.email) {
           throw new NetworkFailure(
