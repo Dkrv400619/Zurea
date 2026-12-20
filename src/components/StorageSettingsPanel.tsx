@@ -21,6 +21,7 @@ import { useAuth } from '../store/AuthContext';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useDialog } from '../store/DialogContext';
+import { CardHelpTip } from './CardHelpTip';
 import {
   deleteSafetyBackup,
   downloadSafetyBackupJson,
@@ -271,33 +272,33 @@ export const StorageSettingsPanel: React.FC = () => {
             borderColor: 'color-mix(in srgb, var(--accent) 32%, var(--border-subtle))',
           }}
         >
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3.5">
-            <div className="flex items-start gap-3 min-w-0 sm:flex-1">
-              <div
-                className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-              >
-                <HardDrive size={20} />
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5">
+            <div className="flex items-center justify-between gap-3 min-w-0 sm:flex-1">
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  <HardDrive size={18} />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-[14px] font-bold text-[var(--text-primary)] truncate">
+                    {workspaceName} está salvo localmente
+                  </h2>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    Modo 100% Local neste dispositivo
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1 min-w-0 flex-1">
-                <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
-                  {workspaceName} está salvo localmente
-                </h2>
-                <p className="text-[12.5px] text-[var(--text-secondary)] leading-relaxed">
-                  Você está operando em <strong>Modo 100% Local</strong>. Dados armazenados no navegador
-                  permanecem apenas neste dispositivo e podem ser removidos pelo sistema caso o espaço em
-                  disco fique crítico ou os dados do navegador sejam limpos. Faça backups periódicos ou
-                  conecte-se ao seu servidor Zurea Sync.
-                </p>
-              </div>
+              <CardHelpTip text="Você está operando em Modo 100% Local. Dados armazenados no navegador permanecem apenas neste dispositivo e podem ser removidos pelo sistema caso o espaço em disco fique crítico. Faça backups periódicos ou conecte-se ao seu servidor Zurea Sync." />
             </div>
             <button
               type="button"
               onClick={() => openConnectionModal('server')}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl text-[13px] font-semibold text-white shrink-0 cursor-pointer transition-opacity hover:opacity-90"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white shrink-0 cursor-pointer transition-opacity hover:opacity-90"
               style={{ background: 'var(--accent)' }}
             >
-              <Cloud size={15} />
+              <Cloud size={14} />
               Ativar Zurea Sync
             </button>
           </div>
@@ -546,21 +547,19 @@ export const StorageSettingsPanel: React.FC = () => {
         className="p-4 sm:p-5 rounded-2xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-start gap-3 min-w-0 sm:flex-1">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-          >
-            <Archive size={17} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+        <div className="flex items-center justify-between gap-3 min-w-0 sm:flex-1">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+            >
+              <Archive size={17} />
+            </div>
+            <div className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
               Backup Completo
             </div>
-            <div className="text-[12.5px] text-[var(--text-secondary)]">
-              Exportar um backup completo do espaço de trabalho (notas, bases, anexos e cofre cifrado)
-            </div>
           </div>
+          <CardHelpTip text="Exporte um backup completo do espaço de trabalho (notas, bases de dados, anexos e cofre cifrado) ou exporte tudo em Markdown (.zip)." />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">

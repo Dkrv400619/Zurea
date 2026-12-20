@@ -11,6 +11,7 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/adminRoutes.js';
 import { workspaceRouter } from './routes/workspace.js';
 import { attachmentsRouter } from './routes/attachments.js';
+import { telegramRouter } from './routes/telegramWebhook.js';
 import {
   documentVersionsRouter,
   pruneExpiredServerDailyVersions,
@@ -140,6 +141,7 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/integrations/telegram', telegramRouter);
 app.use('/api', documentVersionsRouter);
 app.use('/api', workspaceRouter);
 

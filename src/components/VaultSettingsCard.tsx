@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useVaultStore } from '../store/stores/useVaultStore';
+import { CardHelpTip } from './CardHelpTip';
 import { useAuth } from '../store/AuthContext';
 import { isPlatformAuthenticatorAvailable } from '../core/security/vaultCrypto';
 
@@ -143,41 +144,38 @@ export const VaultSettingsCard: React.FC = () => {
 
   return (
     <div
-      className="rounded-2xl border p-5 space-y-4"
+      className="rounded-2xl border p-4 sm:p-5 space-y-4"
       style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div
-            className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
             style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
           >
-            <ShieldCheck size={20} />
+            <ShieldCheck size={18} />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
-                Cofre Privado (PIN &amp; Biometria)
-              </h3>
-              <span
-                className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full ${
-                  enabled
-                    ? isUnlocked
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                    : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
-                }`}
-              >
-                {!enabled ? 'Desativado' : isUnlocked ? 'Desbloqueado' : 'Trancado'}
-              </span>
-            </div>
-            <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-              Proteja espaços e notas sensíveis com criptografia real <strong>AES-256-GCM</strong> (PBKDF2 · 310.000 iterações). O conteúdo cifrado nunca fica legível no IndexedDB nem no servidor.
-            </p>
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+            <h3 className="text-[14px] font-bold text-[var(--text-primary)] truncate">
+              Cofre Privado (PIN &amp; Biometria)
+            </h3>
+            <span
+              className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                enabled
+                  ? isUnlocked
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                  : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+              }`}
+            >
+              {!enabled ? 'Desativado' : isUnlocked ? 'Desbloqueado' : 'Trancado'}
+            </span>
           </div>
         </div>
 
-        {enabled && (
+        <div className="flex items-center gap-1.5 shrink-0">
+          <CardHelpTip text="Proteja espaços e notas sensíveis com criptografia real AES-256-GCM (PBKDF2 · 310.000 iterações). O conteúdo cifrado nunca fica legível no IndexedDB nem no servidor." />
+          {enabled && (
           <div className="flex items-center gap-2">
             {isUnlocked ? (
               <button
@@ -199,7 +197,8 @@ export const VaultSettingsCard: React.FC = () => {
               </button>
             )}
           </div>
-        )}
+          )}
+        </div>
       </div>
 
       {msg && (

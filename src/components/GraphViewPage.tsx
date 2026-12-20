@@ -16,10 +16,14 @@ import {
   Orbit,
   LayoutGrid,
   Share2,
+  Link2,
+  Clock,
+  Unlink,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { computeGraphInsights } from '../core/graph/graphInsights';
 import { AppRoute, Entity, Space } from '../types/workspace';
 import { extractStructuredWikiLinks } from '../utils/backlinks';
 
@@ -131,7 +135,8 @@ function getEntityStatusColor(ent: Entity, dbs: { id: string; fields: { id: stri
 }
 
 export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary }) => {
-  const { state, setRoute, openInSplit } = useWorkspace();
+  const { state, setRoute, openInSplit, updateDocument } = useWorkspace();
+  const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
 
   const [prefs, setPrefs] = useState<GraphPrefs>(loadPrefs);
   const [query, setQuery] = useState('');
@@ -140,6 +145,37 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [insightsOpen, setInsightsOpen] = useState(false);
+  const [insightsTab, setInsightsTab] = useState<'orphans' | 'forgotten' | 'suggestions'>('orphans');
+  const [forgottenDays, setForgottenDays] = useState<15 | 30 | 60>(30);
+  const [connectedToast, setConnectedToast] = useState<string | null>(null);
+
+  const insights = useMemo(() => {
+    if (!state) return { orphanDocs: [], forgottenDocs: [], suggestedLinks: [] };
+    return computeGraphInsights(state.documents, state.spaces, {
+      forgottenDaysThreshold: forgottenDays,
+      isVaultUnlocked,
+    });
+  }, [state, forgottenDays, isVaultUnlocked]);
+
+  const handleConnectSuggestedLink = useCallback(
+    (sourceDocId: string, targetDocId: string, targetTitle: string) => {
+      if (!state) return;
+      const src = state.documents.find((d) => d.id === sourceDocId && !d.deletedAt);
+      if (!src) return;
+      const safeTitle = targetTitle
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      const wikiSpan = `<span data-wiki-link="" data-target-id="${targetDocId}" data-target-type="document" data-label="${safeTitle}">[[${safeTitle}]]</span>`;
+      const nextContent = `${src.content || ''}<p>🔗 Relacionado: ${wikiSpan}</p>`;
+      updateDocument(src.id, { content: nextContent });
+      setConnectedToast(`Conectado: "${src.title}" → [[${targetTitle}]]`);
+      window.setTimeout(() => setConnectedToast(null), 3200);
+    },
+    [state, updateDocument]
+  );
 
   // Viewport pan & zoom
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -1081,7 +1117,35 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
 
           <button
             type="button"
-            onClick={() => setCustomizeOpen((v) => !v)}
+            onClick={() => {
+              setInsightsOpen((v) => !v);
+              setCustomizeOpen(false);
+            }}
+            title="Insights acionáveis (notas órfãs, esquecidas e sugestões de links)"
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium cursor-pointer transition-colors ${
+              insightsOpen
+                ? 'border-[var(--accent)] bg-[var(--bg-active)] text-[var(--text-active)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <Sparkles size={13} />
+            <span className="hidden sm:inline">Insights</span>
+            {(insights.orphanDocs.length + insights.suggestedLinks.length) > 0 && (
+              <span
+                className="px-1.5 py-0.2 rounded-full text-[10px] font-bold text-white"
+                style={{ background: 'var(--accent)' }}
+              >
+                {insights.orphanDocs.length + insights.suggestedLinks.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCustomizeOpen((v) => !v);
+              setInsightsOpen(false);
+            }}
             title="Personalizar grafo"
             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium cursor-pointer transition-colors ${
               customizeOpen
@@ -1452,6 +1516,234 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
             </span>
           </div>
         </div>
+
+        {/* Actionable Insights Sidebar (Orphans, Forgotten, Suggested Links) */}
+        {insightsOpen && (
+          <aside
+            className="fixed inset-y-0 right-0 z-30 w-80 max-w-[90vw] shadow-2xl md:static md:shadow-none shrink-0 border-l flex flex-col overflow-hidden text-[12.5px]"
+            style={{
+              background: 'var(--bg-sidebar)',
+              borderColor: 'var(--border-subtle)',
+            }}
+          >
+            <div
+              className="p-3.5 border-b flex items-center justify-between gap-2 shrink-0"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex items-center gap-1.5 font-semibold text-[13.5px] text-[var(--text-primary)]">
+                <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+                <span>Grafo Acionável</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInsightsOpen(false)}
+                className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+
+            {/* Tabs */}
+            <div
+              className="grid grid-cols-3 gap-1 p-2 border-b shrink-0 text-[11.5px]"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setInsightsTab('orphans')}
+                className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  insightsTab === 'orphans'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Unlink size={12} />
+                <span>Órfãs ({insights.orphanDocs.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInsightsTab('forgotten')}
+                className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  insightsTab === 'forgotten'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Clock size={12} />
+                <span>Antigas ({insights.forgottenDocs.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInsightsTab('suggestions')}
+                className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                  insightsTab === 'suggestions'
+                    ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                }`}
+              >
+                <Link2 size={12} />
+                <span>Links ({insights.suggestedLinks.length})</span>
+              </button>
+            </div>
+
+            {connectedToast && (
+              <div className="mx-3 mt-2.5 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300">
+                {connectedToast}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+              {insightsTab === 'orphans' && (
+                <>
+                  <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+                    Notas sem nenhum link <code>[[...]]</code> de entrada ou saída. Conecte-as para enriquecer sua rede de conhecimento.
+                  </p>
+                  {insights.orphanDocs.length === 0 ? (
+                    <div className="p-4 rounded-xl border text-center text-[12px] text-[var(--text-muted)]" style={{ borderColor: 'var(--border-subtle)' }}>
+                      Excelente! Nenhuma nota órfã encontrada.
+                    </div>
+                  ) : (
+                    insights.orphanDocs.map((item) => (
+                      <div
+                        key={item.documentId}
+                        className="p-2.5 rounded-xl border space-y-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="font-semibold text-[var(--text-primary)] truncate">
+                          {item.icon || '📄'} {item.title}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {item.spaceName}
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedId(`doc:${item.documentId}`);
+                              setFocusNodeId(`doc:${item.documentId}`);
+                            }}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                            style={{ borderColor: 'var(--border-subtle)' }}
+                          >
+                            <Crosshair size={11} /> Focar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRoute({ page: 'document', id: item.documentId })}
+                            className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] font-semibold text-white cursor-pointer"
+                            style={{ background: 'var(--accent)' }}
+                          >
+                            <ExternalLink size={11} /> Abrir
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+
+              {insightsTab === 'forgotten' && (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] text-[var(--text-muted)]">Sem edição há:</span>
+                    <div className="flex items-center gap-1">
+                      {([15, 30, 60] as const).map((days) => (
+                        <button
+                          key={days}
+                          type="button"
+                          onClick={() => setForgottenDays(days)}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer ${
+                            forgottenDays === days
+                              ? 'text-white'
+                              : 'bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                          }`}
+                          style={forgottenDays === days ? { background: 'var(--accent)' } : undefined}
+                        >
+                          {days}d
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {insights.forgottenDocs.length === 0 ? (
+                    <div className="p-4 rounded-xl border text-center text-[12px] text-[var(--text-muted)]" style={{ borderColor: 'var(--border-subtle)' }}>
+                      Nenhuma nota parada há mais de {forgottenDays} dias.
+                    </div>
+                  ) : (
+                    insights.forgottenDocs.map((item) => (
+                      <div
+                        key={item.documentId}
+                        className="p-2.5 rounded-xl border space-y-1.5"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-semibold text-[var(--text-primary)] truncate">
+                            {item.icon || '📄'} {item.title}
+                          </div>
+                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-300 shrink-0">
+                            há {item.daysSinceUpdate}d
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {item.spaceName}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRoute({ page: 'document', id: item.documentId })}
+                          className="w-full inline-flex items-center justify-center gap-1 py-1 px-2 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          <ExternalLink size={11} /> Revisar nota
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+
+              {insightsTab === 'suggestions' && (
+                <>
+                  <p className="text-[11.5px] text-[var(--text-muted)] leading-relaxed">
+                    Conexões potenciais detectadas por menção no texto ou termos em comum. Conecte em 1 clique.
+                  </p>
+                  {insights.suggestedLinks.length === 0 ? (
+                    <div className="p-4 rounded-xl border text-center text-[12px] text-[var(--text-muted)]" style={{ borderColor: 'var(--border-subtle)' }}>
+                      Sem novas sugestões no momento. Continue criando notas!
+                    </div>
+                  ) : (
+                    insights.suggestedLinks.map((sug) => (
+                      <div
+                        key={`${sug.sourceDocId}::${sug.targetDocId}`}
+                        className="p-2.5 rounded-xl border space-y-2"
+                        style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <div className="text-[12px] font-semibold text-[var(--text-primary)] leading-snug">
+                          {sug.sourceTitle}{' '}
+                          <span className="text-[var(--text-muted)] font-normal">→</span>{' '}
+                          <span style={{ color: 'var(--accent)' }}>[[{sug.targetTitle}]]</span>
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">{sug.reason}</div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleConnectSuggestedLink(
+                              sug.sourceDocId,
+                              sug.targetDocId,
+                              sug.targetTitle
+                            )
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11.5px] font-semibold text-white cursor-pointer"
+                          style={{ background: 'var(--accent)' }}
+                        >
+                          <Link2 size={12} /> Conectar em 1 clique
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </>
+              )}
+            </div>
+          </aside>
+        )}
 
         {/* Obsidian-style Right Customization Sidebar (Slide-over on mobile, docked on desktop) */}
         {customizeOpen && (

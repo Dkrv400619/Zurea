@@ -1,8 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CalendarCheck, CheckSquare, Inbox, Link2, Send, X, Zap } from 'lucide-react';
+import {
+  CalendarCheck,
+  Camera,
+  CheckSquare,
+  Inbox,
+  Loader2,
+  Mic,
+  MicOff,
+  Send,
+  Sparkles,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import {
+  createVoiceDictation,
+  extractTextFromImage,
+  isVoiceDictationSupported,
+  structureCaptureWithAi,
+  VoiceDictationController,
+} from '../core/capture/smartCapture';
+import { isAiConfigured } from '../core/ai/aiClient';
 
 type CaptureDest = 'daily' | 'inbox';
 
@@ -47,19 +67,125 @@ function buildCaptureHtml(rawText: string, asChecklist: boolean): string {
 export const QuickCaptureModal: React.FC = () => {
   const open = useNavigationStore((s) => s.quickCaptureOpen);
   const setOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
+  const [prefill, setPrefill] = useState<{ text: string; dest: CaptureDest } | null>(null);
+
+  useEffect(() => {
+    const onOpenWithText = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ text?: string; dest?: CaptureDest }>).detail;
+      if (detail?.text) {
+        setPrefill({ text: detail.text, dest: detail.dest ?? 'inbox' });
+      }
+      setOpen(true);
+    };
+    window.addEventListener('zurea:open-quick-capture', onOpenWithText);
+    return () => window.removeEventListener('zurea:open-quick-capture', onOpenWithText);
+  }, [setOpen]);
 
   if (!open) return null;
-  return <QuickCaptureModalInner onClose={() => setOpen(false)} />;
+  return (
+    <QuickCaptureModalInner
+      initialText={prefill?.text ?? ''}
+      initialDest={prefill?.dest ?? 'daily'}
+      onClose={() => {
+        setPrefill(null);
+        setOpen(false);
+      }}
+    />
+  );
 };
 
-const QuickCaptureModalInner: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+const QuickCaptureModalInner: React.FC<{
+  initialText: string;
+  initialDest: CaptureDest;
+  onClose: () => void;
+}> = ({ initialText, initialDest, onClose }) => {
   const appendToDailyNote = useKnowledgeStore((s) => s.appendToDailyNote);
   const captureToInboxSpace = useKnowledgeStore((s) => s.captureToInboxSpace);
 
-  const [text, setText] = useState('');
-  const [dest, setDest] = useState<CaptureDest>('daily');
+  const [text, setText] = useState(initialText);
+  const [dest, setDest] = useState<CaptureDest>(initialDest);
   const [asChecklist, setAsChecklist] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [interimVoice, setInterimVoice] = useState('');
+  const [ocrLoading, setOcrLoading] = useState(false);
+  const [aiStructuring, setAiStructuring] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const ocrInputRef = useRef<HTMLInputElement | null>(null);
+  const voiceRef = useRef<VoiceDictationController | null>(null);
+
+  const voiceSupported = isVoiceDictationSupported();
+  const aiReady = isAiConfigured();
+
+  useEffect(() => {
+    return () => {
+      voiceRef.current?.stop();
+      voiceRef.current = null;
+    };
+  }, []);
+
+  const toggleVoice = () => {
+    setCaptureError(null);
+    if (recording) {
+      voiceRef.current?.stop();
+      voiceRef.current = null;
+      setRecording(false);
+      setInterimVoice('');
+      return;
+    }
+    const ctrl = createVoiceDictation({
+      onFinalText: (chunk) => {
+        setText((prev) => (prev.trim() ? `${prev.trim()} ${chunk}` : chunk));
+      },
+      onInterimText: (interim) => setInterimVoice(interim),
+      onError: (msg) => {
+        setCaptureError(msg);
+        setRecording(false);
+      },
+      onEnd: () => {
+        setRecording(false);
+        setInterimVoice('');
+      },
+    });
+    if (!ctrl) {
+      setCaptureError('Ditado por voz não suportado neste navegador/dispositivo.');
+      return;
+    }
+    voiceRef.current = ctrl;
+    setRecording(true);
+    ctrl.start();
+  };
+
+  const handleOcrFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setCaptureError(null);
+    setOcrLoading(true);
+    try {
+      const extracted = await extractTextFromImage(file);
+      setText((prev) => (prev.trim() ? `${prev.trim()}\n\n${extracted}` : extracted));
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : 'Falha ao extrair texto da imagem.');
+    } finally {
+      setOcrLoading(false);
+    }
+  };
+
+  const handleStructureWithAi = async () => {
+    if (!text.trim() || aiStructuring) return;
+    setCaptureError(null);
+    setAiStructuring(true);
+    try {
+      const structured = await structureCaptureWithAi(text.trim());
+      setText(structured);
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : 'Falha ao estruturar com IA.');
+    } finally {
+      setAiStructuring(false);
+    }
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -185,35 +311,100 @@ const QuickCaptureModalInner: React.FC<{ onClose: () => void }> = ({ onClose }) 
                 handleSave();
               }
             }}
-            rows={4}
+            rows={5}
             placeholder={
               asChecklist
                 ? 'Uma tarefa por linha...\nRevisar artigo 5º CF\nResponder mensagem'
-                : 'Anote uma ideia, tarefa ou cole um link... (Ctrl+Enter para salvar)'
+                : 'Anote uma ideia, dite por voz, fotografe um caderno ou cole um link... (Ctrl+Enter para salvar)'
             }
             className="w-full px-3.5 py-2.5 rounded-xl border text-[14px] leading-relaxed bg-[var(--bg-canvas)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent)] resize-none"
             style={{ borderColor: 'var(--border-subtle)' }}
           />
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          {interimVoice && (
+            <div className="px-3 py-1.5 rounded-lg bg-[var(--bg-subtle)] text-[12px] italic text-[var(--text-secondary)]">
+              🎙️ Ouvindo: "{interimVoice}..."
+            </div>
+          )}
+
+          {captureError && (
+            <div className="px-3 py-2 rounded-xl bg-red-500/10 border border-red-500/30 text-[12px] text-red-600 dark:text-red-400">
+              {captureError}
+            </div>
+          )}
+
+          {/* Smart Capture Tools: Voice + Camera OCR + AI Structure */}
+          <input
+            ref={ocrInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleOcrFile}
+            className="hidden"
+          />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {voiceSupported && (
               <button
                 type="button"
-                onClick={() => setAsChecklist((v) => !v)}
+                onClick={toggleVoice}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium cursor-pointer transition-colors ${
-                  asChecklist
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-active)]'
+                  recording
+                    ? 'border-red-500 bg-red-500/15 text-red-600 dark:text-red-400'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
                 }`}
-                style={asChecklist ? undefined : { borderColor: 'var(--border-subtle)' }}
+                style={recording ? undefined : { borderColor: 'var(--border-subtle)' }}
               >
-                <CheckSquare size={13} />
-                Checklist
+                {recording ? <MicOff size={13} className="animate-pulse" /> : <Mic size={13} />}
+                {recording ? 'Parar voz' : 'Ditar (Voz)'}
               </button>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <Link2 size={11} /> Links clicáveis automáticos
-              </span>
-            </div>
+            )}
+
+            <button
+              type="button"
+              disabled={ocrLoading}
+              onClick={() => ocrInputRef.current?.click()}
+              title="Extrair texto de foto, caderno, quadro ou print (OCR)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              {ocrLoading ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
+              {ocrLoading ? 'Lendo foto...' : 'Foto / OCR'}
+            </button>
+
+            <button
+              type="button"
+              disabled={!text.trim() || aiStructuring || !aiReady}
+              onClick={() => void handleStructureWithAi()}
+              title={
+                aiReady
+                  ? 'Organizar texto capturado em tópicos limpos com IA'
+                  : 'Configure uma IA em Configurações → Inteligência IA para estruturar automaticamente'
+              }
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-45"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              {aiStructuring ? (
+                <Loader2 size={13} className="animate-spin" />
+              ) : (
+                <Sparkles size={13} style={{ color: 'var(--accent)' }} />
+              )}
+              {aiStructuring ? 'Estruturando...' : 'Estruturar IA'}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setAsChecklist((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium cursor-pointer transition-colors ${
+                asChecklist
+                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-active)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+              style={asChecklist ? undefined : { borderColor: 'var(--border-subtle)' }}
+            >
+              <CheckSquare size={13} />
+              Checklist
+            </button>
 
             <button
               type="button"

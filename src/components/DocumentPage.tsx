@@ -157,6 +157,22 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const [exportToast, setExportToast] = useState<string | null>(null);
   const [localHistoryOpen, setLocalHistoryOpen] = useState(false);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const isLongTitle = (doc?.title || '').trim().length > 36;
+
+  // Auto-resize multiline title textarea cleanly on text or viewport changes
+  useEffect(() => {
+    const syncTitleHeight = () => {
+      const el = titleTextareaRef.current;
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    syncTitleHeight();
+    window.addEventListener('resize', syncTitleHeight);
+    return () => window.removeEventListener('resize', syncTitleHeight);
+  }, [doc?.id, doc?.title, isLongTitle]);
 
   const historyOpen = isSecondary ? localHistoryOpen : globalHistoryOpen;
   const setHistoryOpen = isSecondary ? setLocalHistoryOpen : setGlobalHistoryOpen;
@@ -658,6 +674,23 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer transition-colors"
           >
             <Star size={14.5} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExportMenuOpen(false);
+              setPagePrefsOpen(false);
+              setMoreMenuOpen(false);
+              window.dispatchEvent(
+                new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
+              );
+            }}
+            title="Assistente IA nesta nota (Resumir, Flashcards, Organizar — Alt+I)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+          >
+            <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+            <span className="hidden sm:inline">IA</span>
           </button>
 
           <button
@@ -1360,13 +1393,15 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               )}
 
               {/* Title + Emoji Picker */}
-              <div className="flex items-center gap-3 mb-3 relative">
+              <div className="flex items-start gap-3 mb-3 relative">
                 {!focusMode && (
                   <button
                     type="button"
                     onClick={() => setEmojiOpen((o) => !o)}
                     title="Alterar ícone"
-                    className="text-3xl leading-none p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0"
+                    className={`leading-none p-1.5 rounded-lg hover:bg-[var(--bg-hover)] transition-colors cursor-pointer shrink-0 ${
+                      isLongTitle ? 'text-2xl mt-0.5' : 'text-3xl mt-0.5'
+                    }`}
                   >
                     {doc.icon || '📄'}
                   </button>
@@ -1378,13 +1413,27 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                     onClose={() => setEmojiOpen(false)}
                   />
                 )}
-                <input
-                  type="text"
+                <textarea
+                  ref={titleTextareaRef}
+                  rows={1}
                   value={doc.title}
-                  onChange={(e) => updateDocument(doc.id, { title: e.target.value })}
+                  onChange={(e) => {
+                    const clean = e.target.value.replace(/\r?\n/g, ' ');
+                    updateDocument(doc.id, { title: clean });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder="Sem título"
                   style={{ fontFamily: editorFontStack }}
-                  className="flex-1 min-w-0 text-3xl sm:text-[36px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  className={`flex-1 min-w-0 font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)] resize-none overflow-hidden break-words transition-[font-size] duration-150 ${
+                    isLongTitle
+                      ? 'text-[24px] sm:text-[29px] leading-[1.22]'
+                      : 'text-[30px] sm:text-[36px] leading-[1.18]'
+                  }`}
                 />
               </div>
 

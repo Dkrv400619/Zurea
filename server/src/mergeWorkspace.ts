@@ -251,6 +251,66 @@ function mergeMobileNavSettings(
   return cTs >= sTs ? cObj : sObj;
 }
 
+function mergeFlashcardSchedules(
+  serverScheds: unknown,
+  clientScheds: unknown
+): Record<string, unknown> | undefined {
+  const sMap =
+    serverScheds && typeof serverScheds === 'object'
+      ? (serverScheds as Record<string, Record<string, unknown>>)
+      : null;
+  const cMap =
+    clientScheds && typeof clientScheds === 'object'
+      ? (clientScheds as Record<string, Record<string, unknown>>)
+      : null;
+
+  if (!sMap && !cMap) return undefined;
+  const merged: Record<string, unknown> = { ...(sMap ?? {}) };
+  for (const [cardId, cVal] of Object.entries(cMap ?? {})) {
+    const sVal = sMap?.[cardId];
+    if (!sVal) {
+      merged[cardId] = cVal;
+      continue;
+    }
+    const sTs = typeof sVal.updatedAt === 'number' ? sVal.updatedAt : 0;
+    const cTs = typeof cVal?.updatedAt === 'number' ? cVal.updatedAt : 0;
+    merged[cardId] = cTs >= sTs ? cVal : sVal;
+  }
+  return merged;
+}
+
+function mergeFlashcardStats(
+  serverStats: unknown,
+  clientStats: unknown
+): Record<string, unknown> | undefined {
+  const sObj =
+    serverStats && typeof serverStats === 'object'
+      ? (serverStats as Record<string, unknown>)
+      : null;
+  const cObj =
+    clientStats && typeof clientStats === 'object'
+      ? (clientStats as Record<string, unknown>)
+      : null;
+  if (!sObj && !cObj) return undefined;
+  const sDaily =
+    sObj?.dailyReviewed && typeof sObj.dailyReviewed === 'object'
+      ? (sObj.dailyReviewed as Record<string, number>)
+      : {};
+  const cDaily =
+    cObj?.dailyReviewed && typeof cObj.dailyReviewed === 'object'
+      ? (cObj.dailyReviewed as Record<string, number>)
+      : {};
+  const dailyReviewed: Record<string, number> = { ...sDaily };
+  for (const [day, count] of Object.entries(cDaily)) {
+    dailyReviewed[day] = Math.max(dailyReviewed[day] ?? 0, Number(count) || 0);
+  }
+  return {
+    ...(sObj ?? {}),
+    ...(cObj ?? {}),
+    dailyReviewed,
+  };
+}
+
 export function mergeWorkspaceStates(
   serverState: AnyWorkspaceState,
   clientState: AnyWorkspaceState
@@ -320,6 +380,16 @@ export function mergeWorkspaceStates(
     clientSettings.mobileNav
   );
 
+  const mergedFlashcardSchedules = mergeFlashcardSchedules(
+    serverSettings.flashcardSchedules,
+    clientSettings.flashcardSchedules
+  );
+
+  const mergedFlashcardStats = mergeFlashcardStats(
+    serverSettings.flashcardStats,
+    clientSettings.flashcardStats
+  );
+
   return {
     ...serverState,
     ...clientState,
@@ -339,6 +409,10 @@ export function mergeWorkspaceStates(
       },
       ...(mergedVaultConfig !== undefined ? { vaultConfig: mergedVaultConfig } : {}),
       ...(mergedMobileNav !== undefined ? { mobileNav: mergedMobileNav } : {}),
+      ...(mergedFlashcardSchedules !== undefined
+        ? { flashcardSchedules: mergedFlashcardSchedules }
+        : {}),
+      ...(mergedFlashcardStats !== undefined ? { flashcardStats: mergedFlashcardStats } : {}),
     },
     spaces: mergeCollection(serverState.spaces, clientState.spaces, true),
     databases: mergeDatabases(serverState.databases, clientState.databases),

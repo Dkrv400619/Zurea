@@ -13,6 +13,8 @@ import { isRouteValid } from './utils/navMeta';
 import { NavigationChrome } from './components/NavigationChrome';
 import { ServerOfflineBanner } from './components/ServerOfflineBanner';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
+import { parseShareTargetFromSearch } from './core/capture/smartCapture';
 import { VaultUnlockModal } from './components/VaultUnlockModal';
 import { WorkspaceSyncChoiceModal } from './components/WorkspaceSyncChoiceModal';
 import { OnboardingWorkspaceChoiceModal } from './components/OnboardingWorkspaceChoiceModal';
@@ -44,6 +46,9 @@ const WhiteboardPage = lazy(() =>
 const GraphViewPage = lazy(() =>
   import('./components/GraphViewPage').then((m) => ({ default: m.GraphViewPage }))
 );
+const FlashcardsPage = lazy(() =>
+  import('./components/FlashcardsPage').then((m) => ({ default: m.FlashcardsPage }))
+);
 const ReportsPage = lazy(() =>
   import('./components/ReportsPage').then((m) => ({ default: m.ReportsPage }))
 );
@@ -72,6 +77,8 @@ function renderRoute(r: AppRoute, isSecondary = false) {
       return <InboxPage />;
     case 'graph':
       return <GraphViewPage isSecondary={isSecondary} />;
+    case 'flashcards':
+      return <FlashcardsPage />;
     case 'reports':
       return <ReportsPage isSecondary={isSecondary} />;
     case 'investigation':
@@ -139,6 +146,8 @@ const WorkspaceShell: React.FC = () => {
   const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
+  const [aiDrawerTab, setAiDrawerTab] = useState<'chat' | 'note' | 'organize'>('chat');
   const edgeSwipeRef = useRef<{ startX: number; startY: number; active: boolean }>({
     startX: 0,
     startY: 0,
@@ -151,11 +160,40 @@ const WorkspaceShell: React.FC = () => {
   });
   const [drawerDragX, setDrawerDragX] = useState(0);
 
+  // Consume PWA Share Target query params (?share_title=&share_text=&share_url=) once workspace is ready
+  useEffect(() => {
+    if (!initialized || typeof window === 'undefined') return;
+    const sharedText = parseShareTargetFromSearch(window.location.search);
+    if (!sharedText) return;
+    window.dispatchEvent(
+      new CustomEvent('zurea:open-quick-capture', { detail: { text: sharedText, dest: 'inbox' } })
+    );
+    const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+    window.history.replaceState(null, '', cleanUrl);
+  }, [initialized]);
+
   // Allow DocumentPage (or any mobile screen) to open the sidebar drawer cleanly
   useEffect(() => {
     const onOpenDrawer = () => setMobileMenuOpen(true);
+    const onOpenAi = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: 'chat' | 'note' | 'organize' }>).detail;
+      setAiDrawerTab(detail?.tab ?? 'chat');
+      setAiDrawerOpen(true);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'i') {
+        e.preventDefault();
+        setAiDrawerOpen((v) => !v);
+      }
+    };
     window.addEventListener('zurea:open-mobile-drawer', onOpenDrawer);
-    return () => window.removeEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+    window.addEventListener('zurea:open-ai-assistant', onOpenAi);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('zurea:open-mobile-drawer', onOpenDrawer);
+      window.removeEventListener('zurea:open-ai-assistant', onOpenAi);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   // Native-feeling left-edge swipe (initial 24px zone) to open the Mobile Sidebar Drawer
@@ -476,6 +514,11 @@ const WorkspaceShell: React.FC = () => {
 
       <SearchModal />
       <QuickCaptureModal />
+      <AiAssistantDrawer
+        open={aiDrawerOpen}
+        initialTab={aiDrawerTab}
+        onClose={() => setAiDrawerOpen(false)}
+      />
       <VaultUnlockModal />
       <AuthModal />
       <GlobalErrorToast />

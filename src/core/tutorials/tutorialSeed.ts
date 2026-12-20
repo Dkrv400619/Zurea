@@ -93,6 +93,7 @@ const TITLES = {
   t10: '10. Guia Completo de Atalhos e Laboratório de Testes',
   t11: '11. Calendário, Linha do Tempo, Gráficos de Bases e Histórico Diário',
   t12: '12. Cofre Privado, Criptografia AES-256-GCM e Biometria',
+  t13: '13. Flashcards (SM-2), Grafo Acionável, Assistente IA e Captura Inteligente',
 } as const;
 
 export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] } {
@@ -158,6 +159,7 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         pageCard('doc-tutorial-10', TITLES.t10, 'compact'),
         pageCard('doc-tutorial-11', TITLES.t11, 'compact'),
         pageCard('doc-tutorial-12', TITLES.t12, 'compact'),
+        pageCard('doc-tutorial-13', TITLES.t13, 'compact'),
       ].join(''),
       {
         cover: {
@@ -576,6 +578,79 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         cover: {
           type: 'gradient',
           value: 'linear-gradient(135deg, #18181b 0%, #312e81 48%, #0f766e 100%)',
+          positionY: 50,
+        },
+      }
+    ),
+
+    // 13
+    baseDoc(
+      'doc-tutorial-13',
+      TITLES.t13,
+      '🧠',
+      [
+        callout(
+          'tip',
+          '<p>Este guia reúne os <strong>3 grandes diferenciais de inteligência e estudo do Zurea</strong>: <strong>Revisão Espaçada (Flashcards SM-2)</strong>, <strong>Grafo Acionável</strong>, <strong>Assistente IA Contextual (BYOK &amp; Ollama)</strong> e <strong>Captura Inteligente (Voz, Foto/OCR, Compartilhar e Telegram)</strong>.</p>',
+          'Estudo Ativo, IA Privada e Captura Sem Atrito'
+        ),
+
+        '<h2>1. Revisão Espaçada (Flashcards SM-2 direto das notas)</h2>',
+        '<p>Qualquer nota sua pode gerar cartões de revisão automaticamente — sem precisar copiar nada para outro aplicativo:</p>',
+        '<ul>' +
+          '<li><p><strong>Em linha (<code>::</code>):</strong> escreva pergunta e resposta separadas por espaço + dois pontos duplos. Exemplo testável:</p></li>' +
+        '</ul>',
+        '<p>Qual algoritmo o Zurea usa para agendar revisões de flashcards? :: Algoritmo SM-2 com 4 níveis (Errei, Difícil, Bom e Fácil) e sincronização por cartão.</p>',
+        '<ul>' +
+          '<li><p><strong>Lacuna (<code>{{...}}</code>):</strong> envolva o termo-chave com chaves duplas. Exemplo testável:</p></li>' +
+        '</ul>',
+        '<p>O atalho global para abrir o Assistente IA do Zurea em qualquer tela é {{Alt+I}}.</p>',
+        toggle(
+          'Blocos Toggle também viram Flashcards?',
+          '<p>Sim! O título do bloco Toggle vira a <strong>Frente (Pergunta)</strong> e o conteúdo interno vira o <strong>Verso (Resposta)</strong>. Abra <strong>Revisão (Flashcards)</strong> na barra lateral e use <code>Espaço</code> para revelar e teclas <code>1–4</code> para avaliar.</p>',
+          false
+        ),
+
+        '<h2>2. Grafo Acionável (Órfãs, Esquecidas e Sugestões)</h2>',
+        '<p>Abra o <strong>Grafo</strong> na barra lateral e clique no botão <strong>Insights</strong> no topo direito para agir sobre sua base de conhecimento:</p>',
+        '<ul>' +
+          '<li><p><strong>Órfãs:</strong> lista notas sem nenhum link <code>[[...]]</code> de entrada ou saída, com botões para <em>Focar</em> no grafo ou <em>Abrir</em>.</p></li>' +
+          '<li><p><strong>Antigas:</strong> destaca notas paradas há <code>15d</code>, <code>30d</code> ou <code>60d</code> para revisão periódica.</p></li>' +
+          '<li><p><strong>Links sugeridos:</strong> encontra notas que mencionam o título de outra ou compartilham termos-chave e permite clicar em <strong>Conectar em 1 clique</strong> para inserir o <code>[[WikiLink]]</code> automaticamente.</p></li>' +
+        '</ul>',
+
+        '<h2>3. Assistente IA Nativo (Gemini, OpenAI, Groq e Ollama)</h2>',
+        '<p>Configure em <strong>Configurações → IA &amp; Integrações</strong>. Suas chaves de API ficam salvas <strong>apenas no dispositivo</strong> (nunca vão para o servidor) e notas trancadas no Cofre Privado nunca são lidas pela IA.</p>',
+        toggle(
+          '✨ O que você pode fazer pressionando Alt+I',
+          '<ul>' +
+            '<li><p><strong>Chat com suas Notas (RAG):</strong> pergunte sobre qualquer tema anotado no seu workspace e receba respostas em português com links clicáveis para as notas-fonte.</p></li>' +
+            '<li><p><strong>Ações na Nota Atual:</strong> <em>Resumir nota</em>, <em>Reorganizar</em>, <em>Gerar Flashcards (::)</em> prontos para a Revisão Espaçada e <em>Extrair Tarefas</em> em checklist.</p></li>' +
+            '<li><p><strong>Organizar (funciona até offline):</strong> sugere <em>Espaço recomendado</em>, <em>Links [[...]]</em> e <em>Tags #...</em> em 1 clique.</p></li>' +
+          '</ul>',
+          true
+        ),
+
+        '<h2>4. Captura Inteligente (Voz, Foto/OCR, Android Share e Telegram)</h2>',
+        '<ul>' +
+          '<li><p><strong>Ditado por Voz &amp; Foto/OCR:</strong> pressione <code>Alt+Shift+N</code> (ou o botão flutuante no celular) e use <strong>Ditar (Voz)</strong> em <code>pt-BR</code>, <strong>Foto / OCR</strong> para extrair texto de cadernos/quadros/prints e <strong>Estruturar IA</strong> para limpar o texto.</p></li>' +
+          '<li><p><strong>Compartilhar com Zurea (Android / PWA):</strong> ao compartilhar um link do YouTube, Chrome ou WhatsApp e escolher <em>Zurea</em>, a Captura Rápida abre já preenchida pronta para salvar na Inbox.</p></li>' +
+          '<li><p><strong>Bot do Telegram → Inbox:</strong> em <strong>Configurações → IA &amp; Integrações</strong> (como Admin do servidor), cole o Token do <code>@BotFather</code> e clique em <strong>Ativar Webhook automaticamente</strong> — sem editar arquivos <code>.env</code>.</p></li>' +
+        '</ul>',
+
+        '<h2>5. Checklist para experimentar agora</h2>',
+        taskList([
+          { text: 'Abra <strong>Revisão (Flashcards)</strong> na barra lateral e ative <em>Incluir Tutoriais</em> para testar os cartões desta nota' },
+          { text: 'Abra o <strong>Grafo → Insights</strong> e veja suas notas órfãs, antigas e sugestões de conexão' },
+          { text: 'Pressione <code>Alt+I</code> para abrir o <strong>Assistente IA</strong> e testar a aba <em>Organizar</em> (funciona mesmo sem chave de IA)' },
+          { text: 'Pressione <code>Alt+Shift+N</code> e experimente <strong>Ditar (Voz)</strong> ou <strong>Foto / OCR</strong>' },
+        ]),
+        `<p>Voltar ao mapa completo: ${wiki('doc-tutorial-01', TITLES.t01)} · Ver privacidade do Cofre: ${wiki('doc-tutorial-12', TITLES.t12)}.</p>`,
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #0F172A 0%, #3730A3 50%, #0EA5E9 100%)',
           positionY: 50,
         },
       }

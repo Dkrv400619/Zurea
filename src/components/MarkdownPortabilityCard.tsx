@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useDialog } from '../store/DialogContext';
+import { CardHelpTip } from './CardHelpTip';
 import { exportWorkspaceToMarkdownZip } from '../core/export/workspaceExporter';
 import {
   executeMarkdownImport,
@@ -134,19 +135,15 @@ export const MarkdownPortabilityCard: React.FC = () => {
 
   return (
     <section
-      className="p-5 rounded-2xl border space-y-4"
+      className="p-4 sm:p-5 rounded-2xl border space-y-4"
       style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <div className="text-[13.5px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-            <FolderArchive size={15} style={{ color: 'var(--accent)' }} />
-            Portabilidade em Markdown (.md / .zip)
-          </div>
-          <p className="text-[12px] text-[var(--text-muted)] mt-0.5">
-            Exporte suas notas com YAML, Callouts Obsidian, Toggles, Marca-texto, Bases (.csv/.md) e anexos — ou importe vaults `.zip` / arquivos `.md` reconstruindo links `[[...]]` por ID.
-          </p>
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[13.5px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5 min-w-0">
+          <FolderArchive size={15} className="shrink-0" style={{ color: 'var(--accent)' }} />
+          <span className="truncate">Portabilidade Markdown (.md / .zip)</span>
         </div>
+        <CardHelpTip text="Exporte suas notas com YAML, Callouts Obsidian, Toggles, Marca-texto, Bases (.csv/.md) e anexos — ou importe vaults .zip / arquivos .md reconstruindo links [[...]] por ID." />
       </div>
 
       {/* Export Controls */}

@@ -58,6 +58,9 @@ import { ZureaLogo } from './ZureaLogo';
 import { MarkdownPortabilityCard } from './MarkdownPortabilityCard';
 import { VaultSettingsCard } from './VaultSettingsCard';
 import { StorageSettingsPanel } from './StorageSettingsPanel';
+import { AiSettingsCard } from './AiSettingsCard';
+import { TelegramIntegrationCard } from './TelegramIntegrationCard';
+import { CardHelpTip } from './CardHelpTip';
 import { MobileNavSettingsCard } from './MobileNavSettingsCard';
 import { AdminPanelPage } from './admin/AdminPanelPage';
 import { toAppFailure } from '../core/errors/AppFailure';
@@ -92,6 +95,7 @@ type SettingsTab =
   | 'preferences'
   | 'notifications'
   | 'storage'
+  | 'ai'
   | 'admin'
   | 'lab'
   | 'general'
@@ -176,14 +180,12 @@ const SettingRow: React.FC<{
   description?: string;
   control: React.ReactNode;
 }> = ({ title, description, control }) => (
-  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 py-3">
-    <div className="min-w-0 flex-1">
-      <div className="text-[13.5px] font-medium text-[var(--text-primary)]">{title}</div>
-      {description && (
-        <div className="text-[12px] text-[var(--text-muted)] mt-0.5">{description}</div>
-      )}
+  <div className="flex items-center justify-between gap-3 py-2.5 min-w-0">
+    <div className="min-w-0 flex-1 flex items-center gap-1.5">
+      <div className="text-[13px] font-medium text-[var(--text-primary)] leading-snug">{title}</div>
+      {description && <CardHelpTip text={description} />}
     </div>
-    <div className="w-full sm:w-auto shrink-0 flex items-center justify-end">{control}</div>
+    <div className="shrink-0 flex items-center justify-end">{control}</div>
   </div>
 );
 
@@ -416,6 +418,12 @@ export const SettingsPage: React.FC = () => {
           label: 'Armazenamento',
           keywords: 'armazenamento local arquivos descarregar offload offline backup espaco disco indexeddb',
           icon: <HardDrive size={15} />,
+        },
+        {
+          id: 'ai',
+          label: 'IA & Integrações',
+          keywords: 'ia ai gemini openai groq ollama telegram bot webhook chave api chat resumo flashcards organizar',
+          icon: <Sparkles size={15} />,
         },
         {
           id: 'users',
@@ -676,8 +684,8 @@ export const SettingsPage: React.FC = () => {
       </aside>
 
       {/* Right Settings Content Area */}
-      <div className="flex-1 overflow-y-auto">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-6 pb-24">
+      <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-5 pb-24">
           {/* ==================== 0. APPEARANCE & PLATFORM THEME ==================== */}
           {activeTab === 'appearance' && (() => {
             const ap = resolveAppearance(state.theme, settings);
@@ -726,7 +734,7 @@ export const SettingsPage: React.FC = () => {
                   >
                     <Sparkles size={11} /> Personalização Visual
                   </div>
-                  <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                  <h1 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
                     Aparência & Tema
                   </h1>
                   <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
@@ -1157,7 +1165,7 @@ export const SettingsPage: React.FC = () => {
                 </div>
 
                 {/* Extra ergonomics */}
-                <div className="divide-y pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="divide-y divide-[var(--border-subtle)] pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
                   <SettingRow
                     title="Barra de abas (Desktop)"
                     description="Exibe abas abertas no topo do desktop (oculta no Modo Foco e mobile)"
@@ -1212,7 +1220,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'preferences' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                <h1 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
                   Navegação & Regional
                 </h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
@@ -1222,7 +1230,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Idioma & Formato Regional */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1346,7 +1354,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Navegação & Aplicativo Desktop/Web */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1463,7 +1471,7 @@ export const SettingsPage: React.FC = () => {
             <>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                  <h1 className="text-[18px] sm:text-[20px] font-bold tracking-tight text-[var(--text-primary)]">
                     Editor & Paletas
                   </h1>
                   <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
@@ -1713,7 +1721,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Group 2: Mobile & Focus Mode Behavior */}
               <section
-                className="zurea-card p-5 rounded-2xl border divide-y"
+                className="zurea-card p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3 flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -2077,7 +2085,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'notifications' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">Notificações</h1>
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">Notificações</h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                   Escolha onde e quando você deseja ser notificado.
                 </p>
@@ -2148,7 +2156,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Configuration */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2208,7 +2216,7 @@ export const SettingsPage: React.FC = () => {
 
               {/* Watch rules */}
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="pb-3">
@@ -2251,14 +2259,14 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'lab' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">Experimental Lab</h1>
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">Experimental Lab</h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                   Teste recursos experimentais e consulte os atalhos de produtividade do Zurea.
                 </p>
               </div>
 
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <SettingRow
@@ -2315,7 +2323,7 @@ export const SettingsPage: React.FC = () => {
                 <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   <Keyboard size={14} /> Atalhos de Teclado
                 </div>
-                <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="divide-y divide-[var(--border-subtle)]" style={{ borderColor: 'var(--border-subtle)' }}>
                   {SHORTCUTS.map((s) => (
                     <div key={s.keys} className="py-2 flex items-center justify-between gap-3 text-[13px]">
                       <span className="text-[var(--text-secondary)]">{s.desc}</span>
@@ -2336,7 +2344,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'general' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">Geral</h1>
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">Geral</h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                   Identidade do workspace, funcionalidades, importação do Obsidian e zona de perigo.
                 </p>
@@ -2573,38 +2581,36 @@ export const SettingsPage: React.FC = () => {
 
               {/* Backup Completo da Aplicação (.zip) */}
               <section
-                className="p-5 rounded-2xl border space-y-3"
+                className="p-4 sm:p-5 rounded-2xl border space-y-3"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    <DatabaseBackup size={14} style={{ color: 'var(--accent)' }} />
-                    Backup Completo do Zurea (.zip)
+                  <div className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)] min-w-0">
+                    <DatabaseBackup size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
+                    <span className="truncate">Backup Completo (.zip)</span>
                   </div>
+                  <CardHelpTip text="Baixe um único arquivo .zip contendo 100% da aplicação: espaços, documentos e histórico de versões, bases de dados (rollups, fórmulas, templates), entidades, views, whiteboards, investigações, configurações e todos os anexos binários." />
                 </div>
-                <p className="text-[12.5px] text-[var(--text-secondary)]">
-                  Baixe um único arquivo <code>.zip</code> contendo 100% da aplicação: espaços, documentos e histórico de versões, bases de dados (rollups, fórmulas, templates), entidades, views, whiteboards, investigações, configurações e todos os anexos binários (PDFs, imagens, áudios e evidências).
-                </p>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={exportingFullBackup}
                     onClick={handleExportFullBackup}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-[13px] font-semibold text-white cursor-pointer disabled:opacity-60"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60"
                     style={{ background: 'var(--accent)' }}
                   >
                     <Download size={14} />
-                    {exportingFullBackup ? 'Gerando backup completo...' : 'Baixar Backup Completo (.zip)'}
+                    {exportingFullBackup ? 'Gerando backup...' : 'Baixar Backup (.zip)'}
                   </button>
                   <button
                     type="button"
                     disabled={restoringFullBackup}
                     onClick={() => fullBackupInputRef.current?.click()}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-[13px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60"
                     style={{ borderColor: 'var(--border-strong)' }}
                   >
                     <Upload size={14} />
-                    {restoringFullBackup ? 'Restaurando...' : 'Restaurar Backup (.zip / .json)'}
+                    {restoringFullBackup ? 'Restaurando...' : 'Restaurar (.zip / .json)'}
                   </button>
                   <input
                     ref={fullBackupInputRef}
@@ -2687,19 +2693,20 @@ export const SettingsPage: React.FC = () => {
                   borderColor: 'rgba(239, 68, 68, 0.35)',
                 }}
               >
-                <div className="text-[12px] font-semibold uppercase tracking-wider text-red-500">
-                  Zona de Perigo & Reinicialização
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[12px] font-semibold uppercase tracking-wider text-red-500">
+                    Zona de Perigo &amp; Reinicialização
+                  </div>
+                  <CardHelpTip text="Ações para zerar completamente o workspace, carregar os dados de demonstração ou restaurar/excluir o espaço de Tutoriais (12 guias interativos)." />
                 </div>
 
                 {/* Opção 1: Limpar tudo (deixar zerado) */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                      Limpar Workspace (Deixar zerado)
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      Limpar Workspace (Zerar)
                     </div>
-                    <div className="text-[12px] text-[var(--text-secondary)]">
-                      Apaga todos os espaços, bancos de dados, notas e visualizações, deixando o workspace 100% vazio para começar do zero.
-                    </div>
+                    <CardHelpTip text="Apaga todos os espaços, bancos de dados, notas e visualizações, deixando o workspace 100% vazio para começar do zero." />
                   </div>
                   <button
                     type="button"
@@ -2713,23 +2720,21 @@ export const SettingsPage: React.FC = () => {
                       });
                       if (ok) await clearWorkspace();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[12.5px] font-semibold cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[12px] font-semibold cursor-pointer shrink-0"
                   >
-                    <Trash2 size={14} /> Limpar (Deixar zerado)
+                    <Trash2 size={13} /> Limpar tudo
                   </button>
                 </div>
 
                 <div className="h-px" style={{ background: 'rgba(239, 68, 68, 0.2)' }} />
 
                 {/* Opção 2: Restaurar dados de demonstração */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                      Carregar Dados de Demonstração
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      Dados de Demonstração
                     </div>
-                    <div className="text-[12px] text-[var(--text-secondary)]">
-                      Substitui os dados atuais por um workspace de exemplo moderno com Projetos &amp; Tarefas (Kanban, Calendário, Timeline e Rollup), Base de Conhecimento e Rotina &amp; Hábitos.
-                    </div>
+                    <CardHelpTip text="Substitui os dados atuais por um workspace de exemplo moderno com Projetos & Tarefas (Kanban, Calendário, Timeline e Rollup), Base de Conhecimento e Rotina & Hábitos." />
                   </div>
                   <button
                     type="button"
@@ -2743,26 +2748,28 @@ export const SettingsPage: React.FC = () => {
                       });
                       if (ok) await resetWorkspace();
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-[12.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border text-[12px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
                     style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)' }}
                   >
-                    <RotateCcw size={14} /> Dados de Demonstração
+                    <RotateCcw size={13} /> Carregar demonstração
                   </button>
                 </div>
 
                 <div className="h-px" style={{ background: 'rgba(239, 68, 68, 0.2)' }} />
 
                 {/* Opção 3: Espaço Tutoriais (Restaurar ou Excluir) */}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                      Espaço Tutoriais (12 guias interativos)
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+                      Espaço Tutoriais (13 guias)
                     </div>
-                    <div className="text-[12px] text-[var(--text-secondary)]">
-                      {state.spaces.some((s) => s.id === TUTORIAL_SPACE_ID || s.isTutorial)
-                        ? 'O espaço Tutoriais está ativo na sua barra lateral. Você pode restaurar o conteúdo original ou removê-lo quando quiser.'
-                        : 'O espaço Tutoriais foi removido. Clique em Restaurar Tutoriais para trazê-lo de volta a qualquer momento.'}
-                    </div>
+                    <CardHelpTip
+                      text={
+                        state.spaces.some((s) => s.id === TUTORIAL_SPACE_ID || s.isTutorial)
+                          ? 'O espaço Tutoriais está ativo na barra lateral. Você pode restaurar o conteúdo original ou removê-lo quando quiser.'
+                          : 'O espaço Tutoriais foi removido. Clique em Restaurar para trazê-lo de volta a qualquer momento.'
+                      }
+                    />
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -2806,6 +2813,20 @@ export const SettingsPage: React.FC = () => {
 
           {/* ==================== 4B. LOCAL STORAGE (Anytype / AFFiNE style) ==================== */}
           {activeTab === 'storage' && <StorageSettingsPanel />}
+          {activeTab === 'ai' && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="text-[20px] font-bold text-[var(--text-primary)] tracking-tight">
+                  IA &amp; Integrações
+                </h1>
+                <p className="text-[13px] text-[var(--text-secondary)]">
+                  Configure chaves de IA (Gemini, OpenAI, Groq ou Ollama local) e o Bot do Telegram diretamente pelo aplicativo, sem editar arquivos <code>.env</code>.
+                </p>
+              </div>
+              <AiSettingsCard />
+              <TelegramIntegrationCard />
+            </div>
+          )}
 
           {/* ==================== 4C. SERVER ADMIN MASTER PANEL ==================== */}
           {activeTab === 'admin' && isServerAdmin && <AdminPanelPage />}
@@ -2814,7 +2835,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'users' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">Usuários & Sincronização</h1>
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">Usuários & Sincronização</h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                   Gerencie sua conta conectada e a sincronização em tempo real entre PC e Celular.
                 </p>
@@ -2910,7 +2931,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'security' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">Segurança & Backups</h1>
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">Segurança & Backups</h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
                   Criptografia em repouso AES-256-GCM, senha, sessão segura e backups versionados no servidor.
                 </p>
@@ -3125,7 +3146,7 @@ export const SettingsPage: React.FC = () => {
           {activeTab === 'public-sharing' && (
             <>
               <div>
-                <h1 className="text-2xl font-bold text-[var(--text-primary)]">
+                <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">
                   Compartilhamento Público
                 </h1>
                 <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
@@ -3134,7 +3155,7 @@ export const SettingsPage: React.FC = () => {
               </div>
 
               <section
-                className="p-5 rounded-2xl border divide-y"
+                className="p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
                 style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
               >
                 <SettingRow

@@ -15,6 +15,7 @@ export type NavTargetKind =
   | 'view'
   | 'space'
   | 'graph'
+  | 'flashcards'
   | 'whiteboard'
   | 'investigation'
   | 'settings'
@@ -95,6 +96,7 @@ export function hashToRoute(hash: string): AppRoute | null {
     case 'home':
     case 'inbox':
     case 'graph':
+    case 'flashcards':
     case 'reports':
     case 'investigation':
     case 'tutorial':

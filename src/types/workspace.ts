@@ -1,6 +1,7 @@
 export type SurfaceTheme = 'pure' | 'warm-paper' | 'graphite' | 'amoled';
 
 import type { MobileNavConfig } from '../core/navigation/mobileNavConfig';
+import type { FlashcardSchedule, FlashcardStudyStats } from '../core/study/flashcardsEngine';
 
 export type { MobileNavActionId, MobileNavConfig } from '../core/navigation/mobileNavConfig';
 
@@ -405,6 +406,7 @@ export type AppRoute =
   | { page: 'home' }
   | { page: 'inbox' }
   | { page: 'graph' }
+  | { page: 'flashcards' }
   | { page: 'reports' }
   | { page: 'investigation' }
   | { page: 'tutorial' }
@@ -599,6 +601,8 @@ export interface WorkspaceSettings {
   homeConfig?: HomeConfig;
   vaultConfig?: VaultConfig;
   mobileNav?: MobileNavConfig;
+  flashcardSchedules?: Record<string, FlashcardSchedule>;
+  flashcardStats?: FlashcardStudyStats;
   tutorialsDismissed?: boolean;
   visualTheme?: 'warm' | 'neutral';
   fontFamily?: 'inter' | 'system' | 'serif' | 'mono';

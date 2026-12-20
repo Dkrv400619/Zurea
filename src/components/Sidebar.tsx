@@ -51,6 +51,8 @@ import {
   Trash2,
   Palette,
   BookOpen,
+  Brain,
+  Sparkles,
   Settings,
   Shield,
   Link2,
@@ -79,6 +81,7 @@ import { useDialog } from '../store/DialogContext';
 import { ZureaLogo } from './ZureaLogo';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { extractFlashcardsFromWorkspace } from '../core/study/flashcardsEngine';
 import { IconPickerPopover } from './NotionMediaPickers';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
@@ -1224,6 +1227,61 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   {unreadCount}
                 </span>
               )}
+            </button>
+
+            <button
+              onClick={() => {
+                window.dispatchEvent(
+                  new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'chat' } })
+                );
+                onNavigateMobile?.();
+              }}
+              title="Assistente IA Contextual (Alt+I)"
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+                <span className="truncate">Assistente IA</span>
+              </span>
+              <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">Alt+I</span>
+            </button>
+
+            <button
+              onClick={() => {
+                setRoute({ page: 'flashcards' });
+                onNavigateMobile?.();
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer ${
+                route.page === 'flashcards'
+                  ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Brain size={15} />
+                <span className="truncate">Revisão (Flashcards)</span>
+              </span>
+              {(() => {
+                const dueCount = extractFlashcardsFromWorkspace(
+                  state.documents,
+                  state.spaces,
+                  {
+                    includeAllToggles: true,
+                    includeTutorials: false,
+                    isVaultUnlocked,
+                    schedules: state.settings?.flashcardSchedules,
+                  }
+                ).filter((c) => c.status === 'due' || c.status === 'new').length;
+                if (dueCount <= 0) return null;
+                return (
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10.5px] font-bold text-white shrink-0"
+                    style={{ background: 'var(--accent)' }}
+                  >
+                    {dueCount > 99 ? '99+' : dueCount}
+                  </span>
+                );
+              })()}
             </button>
 
             <button

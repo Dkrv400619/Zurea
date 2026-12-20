@@ -30,9 +30,18 @@
 
 - **Editor Rico Editorial (TipTap):**
   - Blocos **Callout** com 6 variantes semânticas (`info`, `tip`, `warning`, `danger`, `note`, `law`), **Seções Recolhíveis (Toggle)** aninháveis, **Marca-Texto multicolor** calibrado para 4 temas (`Puro`, `Papel Quente`, `Grafite`, `AMOLED`), **Bubble Menu** translúcido, **Slash Menu (`/`)**, checklists, tabelas, código e diagramas Mermaid.
-- **Conhecimento Conectado (Estilo Obsidian):**
+- **Conhecimento Conectado & Grafo Acionável (Estilo Obsidian):**
   - Links internos `[[...]]` vinculados por **ID** (`WikiLinkNode`) com autocomplete em tempo real — renomear uma nota atualiza todos os links automaticamente sem quebrar conexões.
-  - **Cartões de Página (`PageCardNode`)**, painel de **Backlinks** memoizado, busca full-text (`MiniSearch`) e **Grafo de Conhecimento** interativo.
+  - **Cartões de Página (`PageCardNode`)**, painel de **Backlinks** memoizado, busca full-text (`MiniSearch`) e **Grafo de Conhecimento Acionável** com painel de **Insights** (*Notas Órfãs*, *Notas Esquecidas há 15/30/60 dias* e *Sugestões de Conexão em 1 clique*).
+- **Revisão Espaçada Integrada (Flashcards SM-2):**
+  - Transforme suas notas em flashcards automaticamente com **3 sintaxes naturais**: em linha (`Pergunta :: Resposta`), lacunas (`{{termo}}`) e blocos `Toggle`, além de criação rápida direto no painel de Revisão.
+  - Algoritmo **SM-2** calibrado (atalhos `Espaço` e `1–4`), meta diária, **sequência (streak)**, filtro por espaço, isolamento total do Cofre e sincronização **LWW por cartão** entre PC e celular.
+- **IA Nativa Contextual (BYOK & Ollama Local) + Organização Automática:**
+  - Assistente IA integrado (**`Alt+I`**, Sidebar e topo da nota) compatível com **Google Gemini**, **OpenAI**, **Groq** e **Ollama local (100% offline/privado)** — chaves salvas **somente no dispositivo**, nunca enviadas ao servidor.
+  - **Chat RAG sobre suas notas** (com chips clicáveis das notas-fonte), ações em 1 clique na nota aberta (**Resumir**, **Reorganizar**, **Gerar Flashcards `::`** e **Extrair Checklist**) e aba **Organizar** (sugestão offline e via IA de **Links `[[...]]`**, **Tags `#...`** e **Espaço recomendado**).
+- **Captura Inteligente (Voz, Foto/OCR, Compartilhar Android e Bot do Telegram):**
+  - **Ditado por Voz em pt-BR** ao vivo, **Foto / OCR** (lê cadernos, quadros e prints via Visão IA) e botão **Estruturar IA** direto na Captura Rápida (`Alt+Shift+N`).
+  - **Share Target no Android & PWA** (*Compartilhar com Zurea* direto do YouTube, Chrome ou WhatsApp) e **Bot do Telegram → Inbox** configurável direto em **Configurações → IA & Integrações** (com ativação automática do webhook em 1 clique, sem editar `.env`).
 - **Produtividade & Ergonomia:**
   - **Tela Início Modular**, layout de **2 ou 3 colunas**, **Sumário (Outline)** flutuante, **Navegação estilo navegador** (`←` / `→`, breadcrumbs clicáveis, barra opcional de abas), **Modo Foco (`Ctrl+\`)**, **Notas Diárias (`Alt+D`)**, **Captura Rápida (`Alt+Shift+N`)** e barra de formatação mobile acima do teclado virtual.
 - **Bases de Dados Relacionais (Estilo Notion / Fibery):**
@@ -102,8 +111,9 @@ O mesmo aplicativo Zurea (PWA, Desktop ou Mobile) funciona em dois modos interca
 | :--- | :---: | :---: |
 | Funciona sem internet e sem servidor | ✅ Sim | ✅ Sim (Local-First + Sync em segundo plano) |
 | Armazenamento em `IndexedDB` local | ✅ Sim | ✅ Sim (cache local com dirty tracking) |
-| Editor, Bases, Rollups, Gráficos, PDF e Markdown | ✅ Completo | ✅ Completo |
+| Editor, Bases, Rollups, Gráficos, Flashcards SM-2, IA, PDF e Markdown | ✅ Completo | ✅ Completo |
 | Cofre AES-256-GCM + Biometria WebAuthn | ✅ Completo | ✅ Completo (servidor só recebe `encryptedPayload`) |
+| Bot do Telegram → Inbox automática | ❌ Requer servidor | ✅ Configurável direto em **Configurações → IA & Integrações** |
 | Sincronização multi-dispositivo (PC ↔ Celular) | ❌ Apenas neste aparelho | ✅ Merge LWW + Anexos SHA-256 + Versões 15 dias |
 | Descarregar anexos do cache local (Offload) | ❌ Bloqueado (evita perda) | ✅ Permitido após confirmação no servidor |
 | Backups versionados no servidor | ❌ Backup manual `.zip`/`.md` | ✅ Automático + Snapshots no servidor |

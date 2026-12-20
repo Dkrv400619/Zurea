@@ -60,6 +60,8 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
       return { title: 'Inbox', icon: '📥', kindLabel: 'Inbox' };
     case 'graph':
       return { title: 'Grafo de Conhecimento', icon: '🕸️', kindLabel: 'Grafo' };
+    case 'flashcards':
+      return { title: 'Revisão Espaçada', icon: '🧠', kindLabel: 'Flashcards' };
     case 'reports':
       return { title: 'Relatórios', icon: '📊', kindLabel: 'Relatórios' };
     case 'investigation':
