@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Eye,
   EyeOff,
   Loader2,
   Send,
+  Sparkles,
   WifiOff,
   Zap,
 } from 'lucide-react';
@@ -12,6 +16,7 @@ import { useAuth } from '../store/AuthContext';
 import { httpRequest } from '../core/http/httpClient';
 import { getSavedServerUrl } from '../core/config/apiConfig';
 import { toAppFailure } from '../core/errors/AppFailure';
+import { AI_PROVIDER_PRESETS, AiProviderId, loadAiConfig } from '../core/ai/aiClient';
 import { CardHelpTip } from './CardHelpTip';
 
 interface TelegramConfigResponse {
@@ -22,6 +27,12 @@ interface TelegramConfigResponse {
   webhookPath: string;
   allowedChatIds: string;
   targetUserEmail: string;
+  aiEnabled?: boolean;
+  aiProvider?: AiProviderId;
+  aiModel?: string;
+  aiBaseUrl?: string;
+  hasAiApiKey?: boolean;
+  aiApiKeyMasked?: string;
 }
 
 export const TelegramIntegrationCard: React.FC = () => {
@@ -49,6 +60,16 @@ export const TelegramIntegrationCard: React.FC = () => {
 
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  // Telegram Bot AI settings
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [aiProvider, setAiProvider] = useState<AiProviderId>('gemini');
+  const [aiModel, setAiModel] = useState(AI_PROVIDER_PRESETS.gemini.defaultModel);
+  const [aiBaseUrl, setAiBaseUrl] = useState(AI_PROVIDER_PRESETS.gemini.defaultBaseUrl);
+  const [aiApiKey, setAiApiKey] = useState('');
+  const [hasAiApiKey, setHasAiApiKey] = useState(false);
+  const [aiApiKeyMasked, setAiApiKeyMasked] = useState('');
+  const [showCommandsHelp, setShowCommandsHelp] = useState(false);
+
   useEffect(() => {
     if (!isServerAdmin || !accessToken) return;
     let active = true;
@@ -67,6 +88,12 @@ export const TelegramIntegrationCard: React.FC = () => {
         setBotTokenMasked(res.botTokenMasked);
         setAllowedChatIds(res.allowedChatIds || '');
         setTargetUserEmail(res.targetUserEmail || user?.email || '');
+        if (typeof res.aiEnabled === 'boolean') setAiEnabled(res.aiEnabled);
+        if (res.aiProvider) setAiProvider(res.aiProvider);
+        if (res.aiModel) setAiModel(res.aiModel);
+        if (res.aiBaseUrl) setAiBaseUrl(res.aiBaseUrl);
+        if (typeof res.hasAiApiKey === 'boolean') setHasAiApiKey(res.hasAiApiKey);
+        if (res.aiApiKeyMasked) setAiApiKeyMasked(res.aiApiKeyMasked);
       })
       .catch(() => {
         // ignore if server doesn't have endpoint yet
@@ -95,6 +122,11 @@ export const TelegramIntegrationCard: React.FC = () => {
             botToken: botToken.trim() || undefined,
             allowedChatIds,
             targetUserEmail,
+            aiEnabled,
+            aiProvider,
+            aiModel: aiModel.trim() || AI_PROVIDER_PRESETS[aiProvider].defaultModel,
+            aiBaseUrl: aiBaseUrl.trim() || AI_PROVIDER_PRESETS[aiProvider].defaultBaseUrl,
+            aiApiKey: aiApiKey.trim() || undefined,
           },
           maxRetries: 0,
           timeoutMs: 8000,
@@ -104,6 +136,10 @@ export const TelegramIntegrationCard: React.FC = () => {
       setHasBotToken(res.hasBotToken);
       setBotTokenMasked(res.botTokenMasked);
       setBotToken('');
+      if (typeof res.aiEnabled === 'boolean') setAiEnabled(res.aiEnabled);
+      if (typeof res.hasAiApiKey === 'boolean') setHasAiApiKey(res.hasAiApiKey);
+      if (res.aiApiKeyMasked !== undefined) setAiApiKeyMasked(res.aiApiKeyMasked);
+      setAiApiKey('');
       setStatusMsg({
         ok: true,
         text: 'Configuração do Bot do Telegram salva com segurança no banco do servidor!',
@@ -295,6 +331,151 @@ export const TelegramIntegrationCard: React.FC = () => {
               className="w-full px-3 py-2 rounded-xl border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               style={{ borderColor: 'var(--border-strong)' }}
             />
+          </div>
+
+          {/* AI inside Telegram Bot */}
+          <div
+            className="p-3.5 rounded-xl border space-y-3"
+            style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Sparkles size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
+                <span className="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
+                  IA no Bot do Telegram (/ia, /nota, /resumir, /flashcards)
+                </span>
+              </div>
+              <label className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-secondary)] cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={aiEnabled}
+                  onChange={(e) => setAiEnabled(e.target.checked)}
+                  className="accent-[var(--accent)] cursor-pointer"
+                />
+                <span>{aiEnabled ? 'Ativa' : 'Desativada'}</span>
+              </label>
+            </div>
+
+            {aiEnabled && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11.5px] text-[var(--text-muted)]">
+                    Copie a IA já configurada acima com 1 clique ou defina um provedor para o servidor:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const localAi = loadAiConfig();
+                      setAiProvider(localAi.provider);
+                      setAiModel(localAi.model || AI_PROVIDER_PRESETS[localAi.provider].defaultModel);
+                      setAiBaseUrl(localAi.baseUrl || AI_PROVIDER_PRESETS[localAi.provider].defaultBaseUrl);
+                      if (localAi.apiKey) setAiApiKey(localAi.apiKey);
+                      setStatusMsg({
+                        ok: true,
+                        text: `Configuração de ${AI_PROVIDER_PRESETS[localAi.provider].label} (${localAi.model}) copiada! Clique em "Salvar" para ativar no Bot.`,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  >
+                    <Copy size={12} style={{ color: 'var(--accent)' }} />
+                    Usar mesma IA do Zurea
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                      Provedor
+                    </label>
+                    <select
+                      value={aiProvider}
+                      onChange={(e) => {
+                        const next = e.target.value as AiProviderId;
+                        setAiProvider(next);
+                        setAiModel(AI_PROVIDER_PRESETS[next].defaultModel);
+                        setAiBaseUrl(AI_PROVIDER_PRESETS[next].defaultBaseUrl);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {(Object.keys(AI_PROVIDER_PRESETS) as AiProviderId[]).map((id) => (
+                        <option key={id} value={id}>
+                          {AI_PROVIDER_PRESETS[id].label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                      Modelo
+                    </label>
+                    <input
+                      type="text"
+                      value={aiModel}
+                      onChange={(e) => setAiModel(e.target.value)}
+                      placeholder={AI_PROVIDER_PRESETS[aiProvider].defaultModel}
+                      className="w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    />
+                  </div>
+                </div>
+
+                {AI_PROVIDER_PRESETS[aiProvider].requiresKey && (
+                  <div className="space-y-1">
+                    <label className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                      Chave de API no servidor
+                    </label>
+                    <input
+                      type="password"
+                      value={aiApiKey}
+                      onChange={(e) => setAiApiKey(e.target.value)}
+                      placeholder={
+                        hasAiApiKey
+                          ? `Chave salva (${aiApiKeyMasked}) — vazio p/ manter`
+                          : AI_PROVIDER_PRESETS[aiProvider].keyHint
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] font-mono bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Collapsible Commands Cheat Sheet */}
+          <div
+            className="rounded-xl border overflow-hidden"
+            style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+          >
+            <button
+              type="button"
+              onClick={() => setShowCommandsHelp((v) => !v)}
+              className="w-full px-3.5 py-2 flex items-center justify-between text-[12px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            >
+              <span>Ver lista de comandos do Bot no Telegram</span>
+              {showCommandsHelp ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {showCommandsHelp && (
+              <div
+                className="px-3.5 pb-3 pt-1 text-[11.5px] text-[var(--text-secondary)] space-y-1 border-t"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div><code>/ajuda</code> — Lista todos os comandos</div>
+                <div><code>Texto livre</code> — Salva direto na Inbox</div>
+                <div><code>/diario texto</code> — Anexa na Nota de Hoje</div>
+                <div><code>/tarefa texto</code> — Adiciona tarefa [ ] na Nota de Hoje</div>
+                <div><code>/salvar Espaço | texto</code> — Salva em um espaço específico</div>
+                <div><code>/buscar termo</code> — Busca nas suas notas</div>
+                <div><code>/espacos</code> — Lista seus espaços</div>
+                <div><code>/ia pergunta</code> — IA responde usando suas notas (RAG)</div>
+                <div><code>/nota texto</code> — IA organiza e salva na Inbox</div>
+                <div><code>/resumir título ou texto</code> — Resumo rápido com IA</div>
+                <div><code>/flashcards tema</code> — Cria flashcards SM-2 no Zurea</div>
+              </div>
+            )}
           </div>
 
           {statusMsg && (
