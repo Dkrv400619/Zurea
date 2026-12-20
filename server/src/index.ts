@@ -56,9 +56,23 @@ function isOriginAllowed(origin: string): boolean {
   return false;
 }
 
+const AI_AND_OCR_CONNECT_SOURCES = [
+  'https://generativelanguage.googleapis.com',
+  'https://api.openai.com',
+  'https://api.groq.com',
+  'http://localhost:11434',
+  'http://127.0.0.1:11434',
+  'https://cdn.jsdelivr.net',
+  'https://tessdata.projectnaptha.com',
+];
+
 const cspConnectSources = config.corsOrigins.includes('*')
   ? ["'self'", 'https:', 'http:']
-  : ["'self'", ...config.corsOrigins.filter((o) => o !== '*')];
+  : [
+      "'self'",
+      ...config.corsOrigins.filter((o) => o !== '*'),
+      ...AI_AND_OCR_CONNECT_SOURCES,
+    ];
 
 // Security headers (Helmet + HSTS)
 app.use(
