@@ -247,6 +247,11 @@ export async function callAiChat(
         `Não foi possível conectar ao Ollama em ${baseUrl}. Verifique se o Ollama está rodando com OLLAMA_ORIGINS="*".`
       );
     }
+    if (err instanceof TypeError && /fetch|network|load failed/i.test(err.message)) {
+      throw new Error(
+        `Não foi possível acessar ${preset.label} (${baseUrl}). Verifique sua internet, se o servidor foi atualizado com a política CSP de IA ou se há bloqueio de firewall/adblocker.`
+      );
+    }
     throw err instanceof Error ? err : new Error(String(err));
   } finally {
     clearTimeout(timer);
