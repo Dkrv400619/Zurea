@@ -246,12 +246,12 @@ async function processIncomingTelegramMessage(
     }
 
     const wsRow = db
-      .prepare('SELECT state_json, version FROM workspaces WHERE user_id = ?')
-      .get(targetUser.id) as { state_json: string; version: number } | undefined;
+      .prepare('SELECT data_json, version FROM workspaces WHERE user_id = ?')
+      .get(targetUser.id) as { data_json: string; version: number } | undefined;
 
     const now = new Date().toISOString();
     const state = wsRow
-      ? (JSON.parse(wsRow.state_json) as {
+      ? (JSON.parse(wsRow.data_json) as {
           spaces?: Array<{ id: string; name: string; icon?: string; color?: string; createdAt?: string; deletedAt?: string | null }>;
           documents?: Array<Record<string, unknown>>;
           [key: string]: unknown;
@@ -308,11 +308,11 @@ async function processIncomingTelegramMessage(
 
     if (wsRow) {
       db.prepare(
-        'UPDATE workspaces SET state_json = ?, version = ?, updated_at = ? WHERE user_id = ?'
+        'UPDATE workspaces SET data_json = ?, version = ?, updated_at = ? WHERE user_id = ?'
       ).run(serialized, nextVersion, now, targetUser.id);
     } else {
       db.prepare(
-        'INSERT INTO workspaces (user_id, state_json, version, updated_at) VALUES (?, ?, ?, ?)'
+        'INSERT INTO workspaces (user_id, data_json, version, updated_at) VALUES (?, ?, ?, ?)'
       ).run(targetUser.id, serialized, nextVersion, now);
     }
 
