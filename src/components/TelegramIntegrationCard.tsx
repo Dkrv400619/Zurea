@@ -117,6 +117,39 @@ export const TelegramIntegrationCard: React.FC = () => {
     }
   };
 
+  const handleStartPolling = async () => {
+    if (!accessToken) return;
+    setStatusMsg(null);
+
+    if (botToken.trim() || !hasBotToken) {
+      const saved = await handleSave();
+      if (!saved) return;
+    }
+
+    setRegistering(true);
+    try {
+      const res = await httpRequest<{ ok: boolean; botUsername: string }>(
+        '/integrations/telegram/start-polling',
+        {
+          method: 'POST',
+          accessToken,
+          onUnauthorized: refreshSession,
+          maxRetries: 0,
+          timeoutMs: 18000,
+        }
+      );
+      setEnabled(true);
+      setStatusMsg({
+        ok: true,
+        text: `Bot ${res.botUsername} ativado em Modo Direto (funciona em Tailscale privado, LAN e Docker)! Mande /start ou qualquer mensagem para ele no Telegram.`,
+      });
+    } catch (err) {
+      setStatusMsg({ ok: false, text: toAppFailure(err).userMessage });
+    } finally {
+      setRegistering(false);
+    }
+  };
+
   const handleActivateWebhook = async () => {
     if (!accessToken) return;
     setStatusMsg(null);
@@ -284,22 +317,32 @@ export const TelegramIntegrationCard: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
+              disabled={registering || saving}
+              onClick={() => void handleStartPolling()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60"
+              style={{ background: 'var(--accent)' }}
+            >
+              {registering ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
+              {registering ? 'Conectando...' : 'Ativar Bot (Modo Direto)'}
+            </button>
+            <button
+              type="button"
               disabled={saving || registering}
               onClick={() => void handleSave()}
-              className="px-4 py-2 rounded-xl border text-[12.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
+              className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
               style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
             >
-              {saving ? 'Salvando...' : 'Salvar configuração'}
+              {saving ? 'Salvando...' : 'Salvar'}
             </button>
             <button
               type="button"
               disabled={registering || saving}
               onClick={() => void handleActivateWebhook()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer disabled:opacity-60"
-              style={{ background: 'var(--accent)' }}
+              title="Use apenas se o servidor tiver domínio público HTTPS acessível pela internet"
+              className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer disabled:opacity-60"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }}
             >
-              {registering ? <Loader2 size={14} className="animate-spin" /> : <Zap size={14} />}
-              {registering ? 'Ativando webhook...' : 'Ativar Webhook automaticamente'}
+              Webhook HTTPS
             </button>
           </div>
         </div>

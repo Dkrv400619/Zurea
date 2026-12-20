@@ -16,6 +16,7 @@ import {
   Maximize2,
   Check,
   MoreHorizontal,
+  Sparkles,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
@@ -264,6 +265,19 @@ export const EntityDetailPage: React.FC<{
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
+              )
+            }
+            title="Assistente IA neste item (Resumir, Flashcards, Tarefas — Alt+I)"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+            <span className="hidden sm:inline">IA</span>
+          </button>
           {!isSecondary && !isPeek && (
             <button
               type="button"

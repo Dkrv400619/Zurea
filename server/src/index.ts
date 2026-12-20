@@ -11,7 +11,10 @@ import { authRouter } from './routes/auth.js';
 import { adminRouter } from './routes/adminRoutes.js';
 import { workspaceRouter } from './routes/workspace.js';
 import { attachmentsRouter } from './routes/attachments.js';
-import { telegramRouter } from './routes/telegramWebhook.js';
+import {
+  startTelegramPollingIfEnabled,
+  telegramRouter,
+} from './routes/telegramWebhook.js';
 import {
   documentVersionsRouter,
   pruneExpiredServerDailyVersions,
@@ -147,6 +150,7 @@ app.use('/api', workspaceRouter);
 
 // Automatic 15-day retention cleanup on boot and every 6 hours
 pruneExpiredServerDailyVersions();
+startTelegramPollingIfEnabled();
 const HISTORY_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 setInterval(() => {
   pruneExpiredServerDailyVersions();

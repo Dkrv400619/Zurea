@@ -54,7 +54,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   onClose,
   initialTab = 'chat',
 }) => {
-  const { state, route, setRoute, updateDocument, moveDocument } = useWorkspace();
+  const { state, route, setRoute, updateDocument, updateEntity, moveDocument } = useWorkspace();
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
 
   const [tab, setTab] = useState<AssistantTab>(initialTab);
@@ -111,6 +111,21 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     if (isItemLockedAndSealed(doc, state.spaces, isVaultUnlocked)) return null;
     return doc;
   }, [state, route, isVaultUnlocked]);
+
+  const activeEntity = useMemo(() => {
+    if (!state || route.page !== 'entity') return null;
+    return state.entities.find((e) => e.id === route.id && !e.deletedAt) ?? null;
+  }, [state, route]);
+
+  const activeTarget = useMemo(() => {
+    if (activeDoc) {
+      return { kind: 'document' as const, id: activeDoc.id, title: activeDoc.title, content: activeDoc.content || '' };
+    }
+    if (activeEntity) {
+      return { kind: 'entity' as const, id: activeEntity.id, title: activeEntity.name, content: activeEntity.content || '' };
+    }
+    return null;
+  }, [activeDoc, activeEntity]);
 
   const localOrganize = useMemo(() => {
     if (!state || !activeDoc) return null;
@@ -191,8 +206,8 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   };
 
   const runNoteAction = async (kind: 'summarize' | 'reorganize' | 'flashcards' | 'tasks') => {
-    if (!activeDoc || noteActionLoading) return;
-    const plain = stripHtmlToPlainText(activeDoc.content || '');
+    if (!activeTarget || noteActionLoading) return;
+    const plain = stripHtmlToPlainText(activeTarget.content);
     if (plain.length < 15) {
       setNoteActionError('A nota atual tem pouco conteúdo para processar. Escreva um pouco mais primeiro.');
       return;
@@ -235,7 +250,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         },
         {
           role: 'user',
-          content: `Título da nota: ${activeDoc.title}\n\nConteúdo:\n${plain.slice(0, 6000)}\n\nTarefa:\n${cfg.instruction}`,
+          content: `Título da nota: ${activeTarget.title}\n\nConteúdo:\n${plain.slice(0, 6000)}\n\nTarefa:\n${cfg.instruction}`,
         },
       ]);
       setNoteActionResult({ kind, title: cfg.title, markdown: reply });
@@ -247,13 +262,17 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   };
 
   const insertResultIntoDoc = (position: 'top' | 'bottom') => {
-    if (!activeDoc || !noteActionResult) return;
+    if (!activeTarget || !noteActionResult) return;
     const htmlChunk = aiMarkdownToHtml(noteActionResult.markdown);
     const nextContent =
       position === 'top'
-        ? `${htmlChunk}<hr />${activeDoc.content || ''}`
-        : `${activeDoc.content || ''}<hr />${htmlChunk}`;
-    updateDocument(activeDoc.id, { content: nextContent });
+        ? `${htmlChunk}<hr />${activeTarget.content}`
+        : `${activeTarget.content}<hr />${htmlChunk}`;
+    if (activeTarget.kind === 'document') {
+      updateDocument(activeTarget.id, { content: nextContent });
+    } else {
+      updateEntity(activeTarget.id, { content: nextContent });
+    }
     showToast(
       position === 'top'
         ? 'Inserido no topo da nota!'
@@ -576,7 +595,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
         {/* ==================== TAB 2: CURRENT NOTE ACTIONS ==================== */}
         {tab === 'note' && (
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {!activeDoc ? (
+            {!activeTarget ? (
               <div
                 className="p-5 rounded-2xl border text-center space-y-2 text-[12.5px] text-[var(--text-secondary)]"
                 style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }}
@@ -593,7 +612,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
               <>
                 <div className="text-[12px] text-[var(--text-muted)]">
                   Nota ativa:{' '}
-                  <strong className="text-[var(--text-primary)]">{activeDoc.title}</strong>
+                  <strong className="text-[var(--text-primary)]">{activeTarget.title}</strong>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">

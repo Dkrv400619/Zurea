@@ -573,14 +573,30 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileActionsSheetOpen(true)}
-            aria-label="Mais ações da nota"
-            className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-          >
-            <MoreHorizontal size={20} />
-          </button>
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
+                )
+              }
+              aria-label="Assistente IA nesta nota"
+              title="Assistente IA nesta nota"
+              className="min-w-[40px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              style={{ color: 'var(--accent)' }}
+            >
+              <Sparkles size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileActionsSheetOpen(true)}
+              aria-label="Mais ações da nota"
+              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            >
+              <MoreHorizontal size={20} />
+            </button>
+          </div>
         </header>
       )}
 
@@ -1883,6 +1899,21 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   })}
                 </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  window.dispatchEvent(
+                    new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
+                  );
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center gap-3 text-left text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <Sparkles size={17} style={{ color: 'var(--accent)' }} />
+                <span>Assistente IA (Resumir, Flashcards, Organizar)</span>
+              </button>
 
               <button
                 type="button"
