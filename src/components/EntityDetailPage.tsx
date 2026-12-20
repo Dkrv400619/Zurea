@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   Database as DbIcon,
   Star,
@@ -17,7 +17,23 @@ import {
   Check,
   MoreHorizontal,
   Sparkles,
+  Type,
+  Printer,
+  Lock,
+  Copy,
+  FilePlus2,
+  Upload,
+  GitBranch,
+  ListTree,
 } from 'lucide-react';
+import { aiMarkdownToHtml } from '../core/ai/contextRag';
+import {
+  getCoverHeightClass,
+  getPageTintStyle,
+  getPageWidthClass,
+  PagePersonalizationPopover,
+} from './PagePersonalizationPopover';
+import { getFontFamilyStack, resolveAppearance } from '../utils/appearance';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
@@ -81,6 +97,7 @@ export const EntityDetailPage: React.FC<{
   const entities = useDatabaseStore((s) => s.entities);
   const databases = useDatabaseStore((s) => s.databases);
   const updateEntity = useDatabaseStore((s) => s.updateEntity);
+  const createEntity = useDatabaseStore((s) => s.createEntity);
   const setEntityFieldValue = useDatabaseStore((s) => s.setEntityFieldValue);
   const toggleRelationLink = useDatabaseStore((s) => s.toggleRelationLink);
   const runActionButton = useDatabaseStore((s) => s.runActionButton);
@@ -91,6 +108,7 @@ export const EntityDetailPage: React.FC<{
 
   const spaces = useKnowledgeStore((s) => s.spaces);
   const documents = useKnowledgeStore((s) => s.documents);
+  const createDocument = useKnowledgeStore((s) => s.createDocument);
   const threads = useKnowledgeStore((s) => s.comments[entityId]) ?? [];
   const customTemplates = useKnowledgeStore((s) => s.customTemplates);
   const fav = useKnowledgeStore((s) =>
@@ -102,7 +120,10 @@ export const EntityDetailPage: React.FC<{
   const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
 
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
+  const theme = useWorkspaceSyncStore((s) => s.theme);
+  const settings = useWorkspaceSyncStore((s) => s.settings);
   const lang = useWorkspaceSyncStore((s) => s.settings?.language ?? 'pt');
+  const toggleFocusMode = useNavigationStore((s) => s.toggleFocusMode);
   const addCommentThread = (docKey: string, quote: string, firstText: string) =>
     addCommentThreadRaw(
       docKey,
@@ -124,8 +145,58 @@ export const EntityDetailPage: React.FC<{
   const [commentDraft, setCommentDraft] = useState('');
   const [showEmptyHelper, setShowEmptyHelper] = useState(true);
   const [showBacklinks, setShowBacklinks] = useState(false);
+  const [pagePrefsOpen, setPagePrefsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
 
   const pickerContainerRef = useRef<HTMLDivElement | null>(null);
+  const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const mdInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const entityHeadings = useMemo(() => {
+    const html = entity?.content || '';
+    if (!html) return [] as Array<{ level: number; text: string; index: number }>;
+    const matches: Array<{ level: number; text: string; index: number }> = [];
+    const regex = /<h([1-3])[^>]*>([\s\S]*?)<\/h\1>/gi;
+    let m: RegExpExecArray | null;
+    let idx = 0;
+    while ((m = regex.exec(html)) !== null) {
+      const text = m[2].replace(/<[^>]+>/g, '').trim();
+      if (text) {
+        matches.push({ level: Number(m[1]), text, index: idx });
+      }
+      idx += 1;
+    }
+    return matches;
+  }, [entity?.content]);
+
+  const isLongTitle = (entity?.name || '').trim().length > 36;
+  const globalAppearance = resolveAppearance(theme, settings);
+  const prefs = entity?.displayPrefs;
+  const effectiveFontFamily = prefs?.fontFamily ?? globalAppearance.fontFamily;
+  const effectiveFontSize = prefs?.fontSize ?? globalAppearance.fontSize;
+  const effectivePageWidth = prefs?.pageWidth ?? globalAppearance.pageWidth;
+  const editorFontStack = getFontFamilyStack(effectiveFontFamily);
+  const pageTintBg = getPageTintStyle(prefs?.pageTint);
+  const fontScaleClass =
+    effectiveFontSize === 'sm'
+      ? 'text-[14px]'
+      : effectiveFontSize === 'lg'
+        ? 'text-[17.5px]'
+        : 'text-[15.5px]';
+
+  useEffect(() => {
+    const syncTitleHeight = () => {
+      const el = titleTextareaRef.current;
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    syncTitleHeight();
+    window.addEventListener('resize', syncTitleHeight);
+    return () => window.removeEventListener('resize', syncTitleHeight);
+  }, [entity?.id, entity?.name, isLongTitle]);
 
   useEffect(() => {
     if (!openPickerFieldId) return;
@@ -211,11 +282,43 @@ export const EntityDetailPage: React.FC<{
     setCommentDraft('');
   };
 
+  const handleImportMdFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const importedHtml = aiMarkdownToHtml(text);
+      const current = entity.content?.trim() || '';
+      const combined =
+        current && current !== '<p></p>' && current !== '<p><br></p>'
+          ? `${current}<hr />${importedHtml}`
+          : importedHtml;
+      updateEntity(entity.id, { content: combined });
+      setShowEmptyHelper(false);
+    } catch {
+      // ignore read failure
+    }
+  };
+
+  const handleScrollToHeading = (headingIndex: number) => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const nodes = container.querySelectorAll('.ProseMirror h1, .ProseMirror h2, .ProseMirror h3');
+    const target = nodes[headingIndex] as HTMLElement | undefined;
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
   return (
-    <div className="h-full flex flex-col bg-[var(--bg-canvas)]">
+    <div
+      className="h-full flex flex-col transition-colors duration-200"
+      style={{ background: pageTintBg || 'var(--bg-canvas)' }}
+    >
       {/* Top Bar (Notion-style) */}
       <header
-        className="h-11 px-3 sm:px-4 flex items-center justify-between shrink-0 text-[13px] border-b"
+        className="h-11 px-3 sm:px-4 flex items-center justify-between shrink-0 text-[13px] border-b relative"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-1.5 text-[var(--text-secondary)] min-w-0">
@@ -267,9 +370,20 @@ export const EntityDetailPage: React.FC<{
         <div className="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
+            onClick={() => toggleFavorite({ kind: 'entity', id: entity.id })}
+            title="Favoritar"
+            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Star size={14.5} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+          </button>
+
+          <button
+            type="button"
             onClick={() =>
               window.dispatchEvent(
-                new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
+                new CustomEvent('zurea:open-ai-assistant', {
+                  detail: { tab: 'note', entityId: entity.id },
+                })
               )
             }
             title="Assistente IA neste item (Resumir, Flashcards, Tarefas — Alt+I)"
@@ -278,59 +392,277 @@ export const EntityDetailPage: React.FC<{
             <Sparkles size={14} style={{ color: 'var(--accent)' }} />
             <span className="hidden sm:inline">IA</span>
           </button>
-          {!isSecondary && !isPeek && (
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            title="Imprimir / Salvar PDF"
+            className="hidden sm:inline-flex p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+          >
+            <Printer size={14.5} />
+          </button>
+
+          <div className="relative">
             <button
               type="button"
-              onClick={() => openInSplit({ page: 'entity', id: entity.id })}
-              title="Abrir no painel lateral"
-              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              onClick={() => {
+                setMoreMenuOpen(false);
+                setPagePrefsOpen((v) => !v);
+              }}
+              title="Personalizar página (Tipografia, largura, cor de papel, leitura)"
+              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
+                pagePrefsOpen || prefs
+                  ? 'text-[var(--accent)] bg-[var(--bg-hover)]'
+                  : 'text-[var(--text-secondary)]'
+              }`}
             >
-              <Columns2 size={15} />
+              <Type size={14.5} />
+            </button>
+            {pagePrefsOpen && (
+              <PagePersonalizationPopover
+                prefs={prefs}
+                effectiveFontFamily={effectiveFontFamily}
+                effectiveFontSize={effectiveFontSize}
+                effectivePageWidth={effectivePageWidth}
+                showPropertiesToggle
+                showCommentsToggle
+                onUpdate={(next) => updateEntity(entity.id, { displayPrefs: next })}
+              />
+            )}
+          </div>
+
+          {!isPeek && (
+            <button
+              type="button"
+              onClick={toggleFocusMode}
+              title="Modo Foco (Ctrl+\)"
+              className="hidden sm:inline-flex p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <Maximize2 size={14} />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => toggleFavorite({ kind: 'entity', id: entity.id })}
-            title="Favoritar"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              deleteEntity(entity.id);
-              if (isPeek && onClosePeek) {
-                onClosePeek();
-              } else {
-                setRoute({ page: 'home' });
-              }
-            }}
-            title="Mover para Lixeira"
-            className="p-1.5 rounded-md hover:bg-red-500/10 hover:text-red-500 text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Trash2 size={15} />
-          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setPagePrefsOpen(false);
+                setMoreMenuOpen((v) => !v);
+              }}
+              title="Mais opções"
+              className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer transition-colors ${
+                moreMenuOpen ? 'text-[var(--accent)] bg-[var(--bg-hover)]' : 'text-[var(--text-secondary)]'
+              }`}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+
+            {moreMenuOpen && (
+              <div
+                className="absolute right-0 top-full mt-1.5 w-60 rounded-xl border shadow-xl py-1.5 z-50 text-[13px]"
+                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sub = createDocument(
+                      db?.spaceId ?? null,
+                      `Sub-documento de ${entity.name || 'Sem título'}`,
+                      '📄',
+                      null,
+                      { navigate: false }
+                    );
+                    const linkHtml = `<p><span data-wiki-link="" data-target-id="${sub.id}" data-target-type="document" data-label="${sub.title.replace(/"/g, '&quot;')}">[[${sub.title}]]</span></p>`;
+                    const current = entity.content?.trim() || '';
+                    updateEntity(entity.id, {
+                      content: current && current !== '<p></p>' ? `${current}${linkHtml}` : linkHtml,
+                    });
+                    setMoreMenuOpen(false);
+                    if (isPeek && onClosePeek) onClosePeek();
+                    setRoute({ page: 'document', id: sub.id });
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <FilePlus2 size={14} className="text-[var(--text-muted)] shrink-0" />
+                  <span>Criar sub-documento</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const copy = createEntity(
+                      entity.databaseId,
+                      `${entity.name || 'Sem título'} (cópia)`,
+                      { ...entity.values },
+                      {
+                        skipDefaultTemplate: true,
+                        content: entity.content,
+                        icon: entity.icon,
+                      }
+                    );
+                    if (entity.coverUrl || entity.displayPrefs) {
+                      updateEntity(copy.id, {
+                        coverUrl: entity.coverUrl,
+                        displayPrefs: entity.displayPrefs ? { ...entity.displayPrefs } : undefined,
+                      });
+                    }
+                    setMoreMenuOpen(false);
+                    if (isPeek && onClosePeek) onClosePeek();
+                    setRoute({ page: 'entity', id: copy.id });
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <Copy size={14} className="text-[var(--text-muted)] shrink-0" />
+                  <span>Duplicar nota</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    mdInputRef.current?.click();
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <Upload size={14} className="text-[var(--text-muted)] shrink-0" />
+                  <span>Importar Markdown (.md)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const starter =
+                      '<div data-mermaid-block="" data-code="graph TD&#10;  A[Início] --> B[Processo]&#10;  B --> C[Conclusão]"></div><p></p>';
+                    const current = entity.content?.trim() || '';
+                    updateEntity(entity.id, {
+                      content: current && current !== '<p></p>' ? `${current}${starter}` : starter,
+                    });
+                    setShowEmptyHelper(false);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <GitBranch size={14} className="text-[var(--text-muted)] shrink-0" />
+                  <span>Diagrama Mermaid</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOutlineOpen((v) => !v);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <ListTree size={14} className="text-[var(--text-muted)] shrink-0" />
+                    <span>Sumário lateral</span>
+                  </span>
+                  {outlineOpen && <Check size={13} style={{ color: 'var(--accent)' }} />}
+                </button>
+
+                {!isSecondary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openInSplit({ page: 'entity', id: entity.id });
+                      setMoreMenuOpen(false);
+                      if (isPeek && onClosePeek) onClosePeek();
+                    }}
+                    className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  >
+                    <Columns2 size={14} className="text-[var(--text-muted)] shrink-0" />
+                    <span>Abrir em tela dividida</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    window.print();
+                  }}
+                  className="sm:hidden w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <Printer size={14} className="text-[var(--text-muted)] shrink-0" />
+                  <span>Imprimir / Salvar PDF</span>
+                </button>
+
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    deleteEntity(entity.id);
+                    if (isPeek && onClosePeek) {
+                      onClosePeek();
+                    } else {
+                      setRoute({ page: 'home' });
+                    }
+                  }}
+                  className="w-full px-3 py-2 flex items-center gap-2.5 text-left text-red-500 hover:bg-red-500/10 cursor-pointer"
+                >
+                  <Trash2 size={14} className="shrink-0" />
+                  <span>Mover para Lixeira</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <input
+            ref={mdInputRef}
+            type="file"
+            accept=".md,.markdown,text/markdown,text/plain"
+            className="hidden"
+            onChange={handleImportMdFile}
+          />
         </div>
       </header>
 
-      {/* Scrollable Page Content */}
-      <div className="flex-1 overflow-y-auto">
+      {/* Scrollable Page Content + Optional Outline Sidebar */}
+      <div
+        className="flex-1 min-h-0 flex overflow-hidden relative"
+        onClick={() => {
+          if (pagePrefsOpen) setPagePrefsOpen(false);
+          if (moreMenuOpen) setMoreMenuOpen(false);
+        }}
+      >
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto">
         {/* Optional Cover Image */}
         {entity.coverUrl && (
           <CoverBanner
             coverUrl={entity.coverUrl}
-            heightClass="h-36 sm:h-44"
+            heightClass={getCoverHeightClass(prefs?.coverHeight)}
             onChangeCover={() => setShowCoverPicker(true)}
             onRemoveCover={() => updateEntity(entity.id, { coverUrl: undefined })}
           />
         )}
 
-        <div className={`mx-auto px-4 sm:px-14 py-5 sm:py-8 ${isPeek ? 'max-w-2xl' : 'max-w-3xl'}`}>
+        <div
+          className={`mx-auto px-4 sm:px-14 py-5 sm:py-8 ${getPageWidthClass(effectivePageWidth, isPeek)} ${fontScaleClass}`}
+          style={{ fontFamily: editorFontStack }}
+        >
+          {prefs?.readOnly && (
+            <div className="mb-3 px-3 py-1.5 rounded-xl border text-[12px] inline-flex items-center gap-1.5 text-[var(--text-secondary)]" style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}>
+              <Lock size={12} style={{ color: 'var(--accent)' }} />
+              <span>Página travada (Modo leitura)</span>
+              <button
+                type="button"
+                onClick={() => updateEntity(entity.id, { displayPrefs: { ...prefs, readOnly: false } })}
+                className="ml-1 font-semibold hover:underline cursor-pointer"
+                style={{ color: 'var(--accent)' }}
+              >
+                Destravar
+              </button>
+            </div>
+          )}
+
           {/* Notion Hover Controls (Add icon / Add cover) */}
           <div className="group/header">
             <div className="flex items-center gap-2 mb-2 min-h-[24px] opacity-60 hover:opacity-100 transition-opacity">
-              {!entity.icon && (
+              {!entity.icon && !prefs?.hideIcon && (
                 <button
                   type="button"
                   onClick={() => setShowIconPicker(true)}
@@ -353,7 +685,7 @@ export const EntityDetailPage: React.FC<{
             </div>
 
             {/* Large Page Icon */}
-            {entity.icon && (
+            {entity.icon && !prefs?.hideIcon && (
               <div className={entity.coverUrl ? '-mt-12 mb-2 relative z-10' : 'mb-2'}>
                 <button
                   type="button"
@@ -366,13 +698,29 @@ export const EntityDetailPage: React.FC<{
               </div>
             )}
 
-            {/* Page Title */}
-            <input
-              type="text"
+            {/* Page Title (auto-wrapping & 20% smaller when long) */}
+            <textarea
+              ref={titleTextareaRef}
+              rows={1}
+              readOnly={Boolean(prefs?.readOnly)}
               value={entity.name}
-              onChange={(e) => updateEntity(entity.id, { name: e.target.value })}
+              onChange={(e) => {
+                const clean = e.target.value.replace(/\r?\n/g, ' ');
+                updateEntity(entity.id, { name: clean });
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
               placeholder="Sem título"
-              className="w-full text-[32px] sm:text-[36px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 leading-tight mb-4"
+              style={{ fontFamily: editorFontStack }}
+              className={`w-full font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 mb-4 resize-none overflow-hidden break-words transition-[font-size] duration-150 ${
+                isLongTitle
+                  ? 'text-[24px] sm:text-[29px] leading-[1.22]'
+                  : 'text-[30px] sm:text-[36px] leading-[1.18]'
+              }`}
             />
           </div>
 
@@ -1097,6 +1445,7 @@ export const EntityDetailPage: React.FC<{
             <RichTextEditor
               docKey={entity.id}
               content={entity.content}
+              readOnly={Boolean(prefs?.readOnly)}
               onChange={(html) => {
                 updateEntity(entity.id, { content: html });
                 if (showEmptyHelper && html && html !== '<p></p>') {
@@ -1147,6 +1496,46 @@ export const EntityDetailPage: React.FC<{
             </div>
           )}
         </div>
+      </div>
+
+      {outlineOpen && (
+        <aside
+          className="absolute inset-y-0 right-0 z-30 shadow-xl sm:shadow-none sm:static w-60 sm:w-56 shrink-0 border-l overflow-y-auto p-3.5 text-[12.5px]"
+          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="flex items-center justify-between mb-2.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              Sumário
+            </span>
+            <button
+              type="button"
+              onClick={() => setOutlineOpen(false)}
+              className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] cursor-pointer"
+            >
+              <X size={13} />
+            </button>
+          </div>
+          {entityHeadings.length === 0 ? (
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Adicione títulos (H1, H2 ou H3) na nota para montar o sumário.
+            </p>
+          ) : (
+            <div className="space-y-1">
+              {entityHeadings.map((h) => (
+                <button
+                  key={`${h.index}-${h.text}`}
+                  type="button"
+                  onClick={() => handleScrollToHeading(h.index)}
+                  style={{ paddingLeft: `${(h.level - 1) * 10 + 8}px` }}
+                  className="w-full text-left py-1 pr-2 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] truncate cursor-pointer transition-colors"
+                >
+                  {h.text}
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+      )}
       </div>
 
       {showIconPicker && (

@@ -62,6 +62,10 @@ import {
   serializeDocumentToMarkdown,
 } from '../core/export/markdownSerializer';
 import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
+import {
+  getPageTintStyle,
+  PagePersonalizationPopover,
+} from './PagePersonalizationPopover';
 import { DocumentPropertiesPanel, InheritablePropertySource } from './DocumentPropertiesPanel';
 import { DocumentHistoryDrawer } from './DocumentHistoryDrawer';
 import {
@@ -519,9 +523,10 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
   return (
     <div
-      className={`h-full flex flex-col bg-[var(--bg-canvas)] relative zurea-print-root ${
+      className={`h-full flex flex-col relative zurea-print-root transition-colors duration-200 ${
         focusMode ? 'zurea-focus-mode' : ''
       }`}
+      style={{ background: getPageTintStyle(doc.displayPrefs?.pageTint) || 'var(--bg-canvas)' }}
     >
       {/* Mobile Minimalist Auto-Hide Header (max 3 elements: Back, Title on scroll, More ...) */}
       {!focusMode && !isSecondary && (
@@ -576,6 +581,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           <div className="flex items-center shrink-0">
             <button
               type="button"
+              onClick={() => toggleFavorite({ kind: 'document', id: doc.id })}
+              aria-label={fav ? 'Remover dos favoritos' : 'Favoritar'}
+              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            >
+              <Star size={17} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 window.dispatchEvent(
                   new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
@@ -583,18 +596,52 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               }
               aria-label="Assistente IA nesta nota"
               title="Assistente IA nesta nota"
-              className="min-w-[40px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
               style={{ color: 'var(--accent)' }}
             >
-              <Sparkles size={18} />
+              <Sparkles size={17} />
             </button>
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              aria-label="Histórico da nota"
+              title="Histórico e versões"
+              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+            >
+              <History size={17} />
+            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPagePrefsOpen((v) => !v)}
+                aria-label="Personalizar página"
+                title="Personalizar página"
+                className={`min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 ${
+                  pagePrefsOpen || hasPageOverride
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Type size={17} />
+              </button>
+              {pagePrefsOpen && (
+                <PagePersonalizationPopover
+                  prefs={doc.displayPrefs}
+                  effectiveFontFamily={effectiveFontFamily}
+                  effectiveFontSize={effectiveFontSize}
+                  effectivePageWidth={effectivePageWidth}
+                  showPropertiesToggle
+                  onUpdate={(next) => updateDocument(doc.id, { displayPrefs: next })}
+                />
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setMobileActionsSheetOpen(true)}
               aria-label="Mais ações da nota"
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              className="min-w-[40px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             >
-              <MoreHorizontal size={20} />
+              <MoreHorizontal size={19} />
             </button>
           </div>
         </header>
@@ -900,142 +947,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             </button>
 
             {pagePrefsOpen && (
-              <div
-                data-zurea-popover="open"
-                className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-[268px] max-w-[calc(100vw-24px)] p-3.5 rounded-2xl border space-y-3.5"
-                style={{
-                  background: 'var(--toolbar-bg)',
-                  borderColor: 'var(--toolbar-border)',
-                  boxShadow: 'var(--shadow-float)',
-                }}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
-                    Aparência da página
-                  </span>
-                  {hasPageOverride && (
-                    <button
-                      type="button"
-                      onClick={() => updateDocument(doc.id, { displayPrefs: undefined })}
-                      className="text-[11px] font-medium hover:underline cursor-pointer"
-                      style={{ color: 'var(--accent)' }}
-                    >
-                      Herdar global
-                    </button>
-                  )}
-                </div>
-
-                {/* Typography */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Tipografia</div>
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
-                    {(
-                      [
-                        { id: 'sans', label: 'Sans', sample: 'Ag' },
-                        { id: 'serif', label: 'Serif', sample: 'Ag' },
-                        { id: 'mono', label: 'Mono', sample: 'Ag' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = effectiveFontFamily === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            updateDocument(doc.id, {
-                              displayPrefs: { ...doc.displayPrefs, fontFamily: opt.id },
-                            })
-                          }
-                          className={`py-1.5 px-2 rounded-lg text-center transition-all cursor-pointer ${
-                            active
-                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
-                        >
-                          <div
-                            className="text-[14px] leading-tight"
-                            style={{ fontFamily: getFontFamilyStack(opt.id) }}
-                          >
-                            {opt.sample}
-                          </div>
-                          <div className="text-[10.5px] mt-0.5">{opt.label}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Font Size */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Tamanho da fonte</div>
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
-                    {(
-                      [
-                        { id: 'sm', label: 'Pequeno' },
-                        { id: 'md', label: 'Padrão' },
-                        { id: 'lg', label: 'Grande' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = effectiveFontSize === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            updateDocument(doc.id, {
-                              displayPrefs: { ...doc.displayPrefs, fontSize: opt.id },
-                            })
-                          }
-                          className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
-                            active
-                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Page Width */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-[var(--text-muted)]">Largura de leitura</div>
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-xl" style={{ background: 'var(--bg-subtle)' }}>
-                    {(
-                      [
-                        { id: 'narrow', label: 'Estreita' },
-                        { id: 'standard', label: 'Padrão' },
-                        { id: 'full', label: 'Total' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = effectivePageWidth === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() =>
-                            updateDocument(doc.id, {
-                              displayPrefs: { ...doc.displayPrefs, pageWidth: opt.id },
-                            })
-                          }
-                          className={`py-1.5 rounded-lg text-[11.5px] transition-all cursor-pointer ${
-                            active
-                              ? 'shadow-xs font-semibold text-[var(--text-primary)]'
-                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                          }`}
-                          style={active ? { background: 'var(--bg-elevated)' } : undefined}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+              <PagePersonalizationPopover
+                prefs={doc.displayPrefs}
+                effectiveFontFamily={effectiveFontFamily}
+                effectiveFontSize={effectiveFontSize}
+                effectivePageWidth={effectivePageWidth}
+                showPropertiesToggle
+                onUpdate={(next) => updateDocument(doc.id, { displayPrefs: next })}
+              />
             )}
           </div>
 
@@ -1410,7 +1329,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
               {/* Title + Emoji Picker */}
               <div className="flex items-start gap-3 mb-3 relative">
-                {!focusMode && (
+                {!focusMode && !doc.displayPrefs?.hideIcon && (
                   <button
                     type="button"
                     onClick={() => setEmojiOpen((o) => !o)}
@@ -1432,6 +1351,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 <textarea
                   ref={titleTextareaRef}
                   rows={1}
+                  readOnly={Boolean(doc.displayPrefs?.readOnly)}
                   value={doc.title}
                   onChange={(e) => {
                     const clean = e.target.value.replace(/\r?\n/g, ' ');
@@ -1705,6 +1625,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             <RichTextEditor
               docKey={doc.id}
               content={doc.content}
+              readOnly={Boolean(doc.displayPrefs?.readOnly)}
               onChange={(html) => updateDocument(doc.id, { content: html })}
               onOpenMermaid={() => {
                 if (!doc.mermaidCode?.trim()) {

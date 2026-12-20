@@ -166,7 +166,7 @@ export interface DatabaseStoreState extends DatabaseSliceData {
   ) => Entity;
   updateEntity: (
     id: string,
-    patch: Partial<Pick<Entity, 'name' | 'content' | 'icon' | 'coverUrl'>>
+    patch: Partial<Pick<Entity, 'name' | 'content' | 'icon' | 'coverUrl' | 'displayPrefs'>>
   ) => void;
   setEntityFieldValue: (entityId: string, fieldId: string, value: FieldValue) => void;
   toggleRelationLink: (entityId: string, fieldId: string, targetEntityId: string) => void;

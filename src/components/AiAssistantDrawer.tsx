@@ -47,12 +47,14 @@ interface AiAssistantDrawerProps {
   open: boolean;
   onClose: () => void;
   initialTab?: AssistantTab;
+  overrideEntityId?: string | null;
 }
 
 export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   open,
   onClose,
   initialTab = 'chat',
+  overrideEntityId = null,
 }) => {
   const { state, route, setRoute, updateDocument, updateEntity, moveDocument } = useWorkspace();
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
@@ -113,11 +115,16 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   }, [state, route, isVaultUnlocked]);
 
   const activeEntity = useMemo(() => {
-    if (!state || route.page !== 'entity') return null;
-    return state.entities.find((e) => e.id === route.id && !e.deletedAt) ?? null;
-  }, [state, route]);
+    if (!state) return null;
+    const targetId = overrideEntityId || (route.page === 'entity' ? route.id : null);
+    if (!targetId) return null;
+    return state.entities.find((e) => e.id === targetId && !e.deletedAt) ?? null;
+  }, [state, route, overrideEntityId]);
 
   const activeTarget = useMemo(() => {
+    if (overrideEntityId && activeEntity) {
+      return { kind: 'entity' as const, id: activeEntity.id, title: activeEntity.name, content: activeEntity.content || '' };
+    }
     if (activeDoc) {
       return { kind: 'document' as const, id: activeDoc.id, title: activeDoc.title, content: activeDoc.content || '' };
     }
@@ -125,7 +132,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
       return { kind: 'entity' as const, id: activeEntity.id, title: activeEntity.name, content: activeEntity.content || '' };
     }
     return null;
-  }, [activeDoc, activeEntity]);
+  }, [activeDoc, activeEntity, overrideEntityId]);
 
   const localOrganize = useMemo(() => {
     if (!state || !activeDoc) return null;

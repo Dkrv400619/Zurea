@@ -148,6 +148,7 @@ const WorkspaceShell: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiDrawerTab, setAiDrawerTab] = useState<'chat' | 'note' | 'organize'>('chat');
+  const [aiTargetEntityId, setAiTargetEntityId] = useState<string | null>(null);
   const edgeSwipeRef = useRef<{ startX: number; startY: number; active: boolean }>({
     startX: 0,
     startY: 0,
@@ -176,8 +177,11 @@ const WorkspaceShell: React.FC = () => {
   useEffect(() => {
     const onOpenDrawer = () => setMobileMenuOpen(true);
     const onOpenAi = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: 'chat' | 'note' | 'organize' }>).detail;
+      const detail = (
+        ev as CustomEvent<{ tab?: 'chat' | 'note' | 'organize'; entityId?: string }>
+      ).detail;
       setAiDrawerTab(detail?.tab ?? 'chat');
+      setAiTargetEntityId(detail?.entityId ?? null);
       setAiDrawerOpen(true);
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -517,7 +521,11 @@ const WorkspaceShell: React.FC = () => {
       <AiAssistantDrawer
         open={aiDrawerOpen}
         initialTab={aiDrawerTab}
-        onClose={() => setAiDrawerOpen(false)}
+        overrideEntityId={aiTargetEntityId}
+        onClose={() => {
+          setAiDrawerOpen(false);
+          setAiTargetEntityId(null);
+        }}
       />
       <VaultUnlockModal />
       <AuthModal />

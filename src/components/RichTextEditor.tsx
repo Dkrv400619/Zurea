@@ -121,6 +121,7 @@ interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
   placeholder?: string;
+  readOnly?: boolean;
   onOpenMermaid?: () => void;
   onCreateSubDocument?: () => void;
 }
@@ -268,6 +269,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   content,
   onChange,
   placeholder = 'Digite "/" para comandos ou "[[" para mencionar documentos/entidades...',
+  readOnly = false,
   onOpenMermaid,
   onCreateSubDocument,
 }) => {
@@ -502,14 +504,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     setMobileReadOnly(isMobile && editorSettings.openMobileInReadMode);
   }, [docKey, isMobile, editorSettings.openMobileInReadMode]);
 
-  // Keep TipTap editable flag synced with mobileReadOnly (prevents accidental keyboard popup on open/scroll)
+  // Keep TipTap editable flag synced with readOnly & mobileReadOnly
   useEffect(() => {
     if (!editor) return;
-    const shouldBeEditable = !isMobile || !mobileReadOnly;
+    const shouldBeEditable = !readOnly && (!isMobile || !mobileReadOnly);
     if (editor.isEditable !== shouldBeEditable) {
       editor.setEditable(shouldBeEditable);
     }
-  }, [editor, isMobile, mobileReadOnly]);
+  }, [editor, isMobile, mobileReadOnly, readOnly]);
 
   const activateMobileEditing = useCallback(() => {
     if (!isMobile || !mobileReadOnly) return;

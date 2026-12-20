@@ -67,10 +67,19 @@ export interface DocumentCover {
   positionY?: number; // 0 to 100
 }
 
+export type PageTintId = 'default' | 'warm' | 'ocean' | 'sage' | 'lavender' | 'amber';
+export type PageCoverHeight = 'compact' | 'medium' | 'tall';
+
 export interface DocumentDisplayPrefs {
   fontFamily?: AppearanceFontFamily;
   pageWidth?: PageWidthMode;
   fontSize?: 'sm' | 'md' | 'lg';
+  coverHeight?: PageCoverHeight;
+  pageTint?: PageTintId;
+  hideIcon?: boolean;
+  hideProperties?: boolean;
+  hideComments?: boolean;
+  readOnly?: boolean;
 }
 
 export type FieldType =
@@ -214,6 +223,7 @@ export interface Entity {
   name: string;
   icon?: string;
   coverUrl?: string;
+  displayPrefs?: DocumentDisplayPrefs;
   values: Record<string, FieldValue>;
   content: string;
   createdAt: string;
