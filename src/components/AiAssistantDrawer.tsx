@@ -369,8 +369,11 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
       >
         {/* Header */}
         <div
-          className="px-4 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 pt-[max(0.875rem,env(safe-area-inset-top))]"
-          style={{ borderColor: 'var(--border-subtle)' }}
+          className="px-4 pb-3.5 border-b flex items-center justify-between gap-2 shrink-0"
+          style={{
+            paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 14px)',
+            borderColor: 'var(--border-subtle)',
+          }}
         >
           <div className="flex items-center gap-2 min-w-0">
             <div

@@ -132,11 +132,10 @@ const ToggleBlockNodeView: React.FC<NodeViewProps> = ({
           }}
           aria-expanded={isOpen}
           title={isOpen ? 'Recolher seção' : 'Expandir seção'}
-          className="mt-1 w-6 h-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors shrink-0 cursor-pointer select-none touch-manipulation"
+          className="mt-0.5 md:mt-1 w-9 h-9 md:w-6 md:h-6 rounded-lg md:rounded-md flex items-center justify-center text-[var(--text-secondary)] md:text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] transition-colors shrink-0 cursor-pointer select-none touch-manipulation"
         >
           <ChevronRight
-            size={15}
-            className={`transition-transform duration-150 ${isOpen ? 'rotate-90' : 'rotate-0'}`}
+            className={`w-5 h-5 md:w-[15px] md:h-[15px] transition-transform duration-150 ${isOpen ? 'rotate-90' : 'rotate-0'}`}
           />
         </button>
 

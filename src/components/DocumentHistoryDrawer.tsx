@@ -335,8 +335,12 @@ export const DocumentHistoryDrawer: React.FC<DocumentHistoryDrawerProps> = ({
       >
         {/* Drawer Header */}
         <div
-          className="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
-          style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
+          className="px-4 pb-3 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
+          style={{
+            paddingTop: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 12px)',
+            background: 'var(--bg-sidebar)',
+            borderColor: 'var(--border-subtle)',
+          }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <div

@@ -61,6 +61,7 @@ import {
   sanitizeFileName,
   serializeDocumentToMarkdown,
 } from '../core/export/markdownSerializer';
+import { exportNoteToPdf } from '../core/export/pdfExporter';
 import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
 import {
   getPageTintStyle,
@@ -145,6 +146,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const [scrolledPastTitle, setScrolledPastTitle] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
+  const headerToggleLockUntilRef = useRef(0);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
@@ -409,25 +411,26 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     }
   };
 
-  const handlePrintPdf = () => {
-    const root = document.documentElement;
-    const prevTitle = document.title;
-    const pdfTitle = sanitizeFileName(doc.title || 'Sem título', 'Zurea');
-    document.title = pdfTitle;
-    root.setAttribute('data-printing', 'true');
-    root.setAttribute('data-print-hide-cover', pdfIncludeCover ? 'false' : 'true');
-    root.setAttribute('data-print-hide-meta', pdfIncludeMeta ? 'false' : 'true');
-    root.setAttribute('data-print-expand-toggles', pdfExpandToggles ? 'true' : 'false');
-    root.setAttribute('data-print-margin', pdfMargin);
+  const handlePrintPdf = async () => {
     setExportMenuOpen(false);
-    const restoreTitle = () => {
-      document.title = prevTitle;
-      window.removeEventListener('afterprint', restoreTitle);
-    };
-    window.addEventListener('afterprint', restoreTitle);
-    window.setTimeout(() => {
-      window.print();
-    }, 80);
+    const coverVal = activeCover?.value;
+    const res = await exportNoteToPdf({
+      title: doc.title || 'Sem título',
+      icon: doc.icon,
+      htmlContent: doc.content || '',
+      subtitle: `${space ? `${space.name} · ` : ''}Atualizado em ${new Date(doc.updatedAt).toLocaleString('pt-BR')}`,
+      coverUrl: coverVal,
+      includeCover: pdfIncludeCover,
+      includeMeta: pdfIncludeMeta,
+      expandToggles: pdfExpandToggles,
+      margin: pdfMargin,
+      fontFamilyStack: editorFontStack,
+    });
+    if (res.mode === 'pdf-download') {
+      showExportToast(`PDF "${res.fileName}" baixado!`);
+    } else if (res.mode === 'pdf-share') {
+      showExportToast(`PDF "${res.fileName}" pronto para salvar ou compartilhar!`);
+    }
   };
 
   const handleImportMd = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -475,13 +478,29 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   };
 
   const handleCanvasScroll = (e: React.UIEvent<HTMLDivElement>) => {
-    const st = e.currentTarget.scrollTop;
-    setScrolledPastTitle(st > 56);
+    const el = e.currentTarget;
+    const st = el.scrollTop;
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight);
+    const nearBottom = maxScroll > 0 && st >= maxScroll - 72;
+
+    // Hysteresis prevents title opacity flicker around the threshold
+    setScrolledPastTitle((prev) => (prev ? st > 36 : st > 64));
+
     if (isMobile && editorSettings.autoHideHeaderOnScroll && !focusMode) {
+      const now = Date.now();
       const delta = st - lastScrollTopRef.current;
-      if (st > 72 && delta > 8) {
-        setMobileHeaderHidden(true);
-      } else if (delta < -6 || st < 32) {
+
+      // Never toggle header during transition cooldown or at the bottom bounce/clamp zone
+      if (now >= headerToggleLockUntilRef.current && !nearBottom) {
+        if (st > 88 && delta > 14 && !mobileHeaderHidden) {
+          headerToggleLockUntilRef.current = now + 320;
+          setMobileHeaderHidden(true);
+        } else if ((delta < -14 || st < 28) && mobileHeaderHidden) {
+          headerToggleLockUntilRef.current = now + 320;
+          setMobileHeaderHidden(false);
+        }
+      } else if (st < 24 && mobileHeaderHidden) {
+        headerToggleLockUntilRef.current = now + 320;
         setMobileHeaderHidden(false);
       }
     } else if (mobileHeaderHidden) {
@@ -534,9 +553,10 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           className={`zurea-no-print md:hidden shrink-0 border-b flex items-center justify-between gap-2 px-2 transition-all duration-200 overflow-hidden ${
             mobileHeaderHidden
               ? 'max-h-0 opacity-0 border-transparent pointer-events-none pt-0'
-              : 'min-h-12 max-h-24 opacity-100 pt-[env(safe-area-inset-top)]'
+              : 'min-h-12 max-h-24 opacity-100'
           }`}
           style={{
+            paddingTop: mobileHeaderHidden ? 0 : 'var(--safe-top, env(safe-area-inset-top, 0px))',
             background: 'color-mix(in srgb, var(--bg-canvas) 94%, transparent)',
             borderColor: mobileHeaderHidden ? 'transparent' : 'var(--border-subtle)',
           }}
@@ -1108,7 +1128,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       )}
 
       {/* Main Editor Canvas + optional TOC sidebar */}
-      <div className="flex-1 flex min-h-0 overflow-hidden zurea-print-scroll">
+      <div
+        className="flex-1 flex min-h-0 overflow-hidden zurea-print-scroll"
+        style={
+          focusMode
+            ? { paddingTop: 'var(--safe-top, env(safe-area-inset-top, 0px))' }
+            : undefined
+        }
+      >
         <div
           ref={scrollContainerRef}
           onScroll={handleCanvasScroll}

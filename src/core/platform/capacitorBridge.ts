@@ -57,6 +57,16 @@ export async function initCapacitorBridge(): Promise<void> {
   } catch {
     // Ignore if @capacitor/app plugin is unavailable
   }
+  // Ensure status bar never overlaps top bars (Focus mode, History, AI drawer, Headers) on Android edge-to-edge
+  try {
+    const { StatusBar } = await import('@capacitor/status-bar');
+    if (typeof StatusBar.setOverlaysWebView === 'function') {
+      await StatusBar.setOverlaysWebView({ overlay: false });
+    }
+  } catch {
+    // Fallback safe-top inset if StatusBar plugin cannot disable overlay on Android 15+
+    document.documentElement.style.setProperty('--safe-top', 'max(env(safe-area-inset-top, 0px), 28px)');
+  }
 }
 
 /**
@@ -70,6 +80,9 @@ export async function syncCapacitorStatusBar(
 ): Promise<void> {
   try {
     const { StatusBar, Style } = await import('@capacitor/status-bar');
+    if (typeof StatusBar.setOverlaysWebView === 'function') {
+      await StatusBar.setOverlaysWebView({ overlay: false });
+    }
     const isDark = theme === 'graphite' || theme === 'amoled';
     await StatusBar.setStyle({ style: isDark ? Style.Dark : Style.Light });
     if (themeColor && /^#[0-9a-f]{6}$/i.test(themeColor)) {

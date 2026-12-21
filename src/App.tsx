@@ -504,14 +504,15 @@ const WorkspaceShell: React.FC = () => {
           type="button"
           onClick={() => setFocusMode(false)}
           title="Sair do Modo Foco (Esc ou Ctrl+\\)"
-          className="zurea-no-print fixed top-3.5 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[12px] font-medium backdrop-blur-md opacity-45 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
+          className="zurea-no-print fixed right-4 z-40 inline-flex items-center gap-1.5 px-3.5 py-2 md:px-3 md:py-1.5 rounded-full border text-[12.5px] md:text-[12px] font-medium backdrop-blur-md opacity-85 md:opacity-45 hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shadow-sm"
           style={{
-            background: 'color-mix(in srgb, var(--bg-elevated) 80%, transparent)',
+            top: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 14px)',
+            background: 'color-mix(in srgb, var(--bg-elevated) 88%, transparent)',
             borderColor: 'var(--border-subtle)',
             color: 'var(--text-secondary)',
           }}
         >
-          <Minimize2 size={13} />
+          <Minimize2 size={14} />
           <span>Sair do Foco</span>
         </button>
       )}

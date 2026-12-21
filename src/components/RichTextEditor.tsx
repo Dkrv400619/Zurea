@@ -1772,6 +1772,40 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     [editor, blockMenu, draggingBlockIdx, getTopLevelBlocks]
   );
 
+  // On mobile / touch, keep the enlarged ⋮⋮ handle aligned to the active block automatically
+  useEffect(() => {
+    if (!editor || !isMobile) return;
+    const syncActiveBlockHandle = () => {
+      if (blockMenu || draggingBlockIdx !== null) return;
+      const { $from } = editor.state.selection;
+      if ($from.depth < 1) return;
+      const topPos = $from.before(1);
+      const blocks = getTopLevelBlocks();
+      const match = blocks.find((b) => b.pos === topPos);
+      if (match) {
+        setHoveredBlock((prev) =>
+          prev && prev.pos === match.pos && Math.abs(prev.top - match.top) < 1
+            ? prev
+            : {
+                index: match.index,
+                pos: match.pos,
+                size: match.size,
+                top: match.top,
+                height: match.height,
+                nodeType: match.nodeType,
+                isHeadingCollapsed: match.isHeadingCollapsed,
+              }
+        );
+      }
+    };
+    editor.on('selectionUpdate', syncActiveBlockHandle);
+    editor.on('focus', syncActiveBlockHandle);
+    return () => {
+      editor.off('selectionUpdate', syncActiveBlockHandle);
+      editor.off('focus', syncActiveBlockHandle);
+    };
+  }, [editor, isMobile, blockMenu, draggingBlockIdx, getTopLevelBlocks]);
+
   const moveBlockToIndex = useCallback(
     (fromIdx: number, toIdx: number) => {
       if (!editor) return;
@@ -2243,6 +2277,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {/* Left-gutter ⋮⋮ Drag & Block Menu Handle */}
       {(hoveredBlock || blockMenu) && (() => {
         const active = blockMenu ?? hoveredBlock!;
+        // On mobile, headings already show the enlarged expand/collapse chevron in the left gutter
+        if (isMobile && active.nodeType === 'heading' && !blockMenu) return null;
         return (
           <button
             type="button"
@@ -2257,6 +2293,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               setDraggingBlockIdx(null);
               setDropIndicator(null);
             }}
+            onTouchStart={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -2264,18 +2301,25 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               if (blockMenu && blockMenu.pos === active.pos) {
                 setBlockMenu(null);
               } else {
+                const safeLeft =
+                  typeof window !== 'undefined' && window.innerWidth < 768
+                    ? Math.max(8, Math.min(r.right + 6, window.innerWidth - 260))
+                    : r.left - 248 > 8
+                      ? r.left - 248
+                      : r.right + 8;
                 setBlockMenu({
                   ...active,
-                  menuTop: r.top,
-                  menuLeft: r.left - 248 > 8 ? r.left - 248 : r.right + 8,
+                  menuTop: Math.max(56, Math.min(r.top, window.innerHeight - 360)),
+                  menuLeft: safeLeft,
                 });
               }
             }}
             title="Arraste para mover o bloco • Clique para abrir ações"
-            className="zurea-drag-handle absolute left-0.5 z-20 w-5 h-6 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity"
+            aria-label="Mover bloco ou abrir ações do bloco"
+            className="zurea-drag-handle absolute left-0.5 z-20 w-8 h-9 md:w-5 md:h-6 rounded-lg md:rounded flex items-center justify-center text-[var(--text-secondary)] md:text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity touch-manipulation"
             style={{ top: Math.max(0, active.top + 2) }}
           >
-            <GripVertical size={14} />
+            <GripVertical className="w-5 h-5 md:w-3.5 md:h-3.5" />
           </button>
         );
       })()}
@@ -3440,6 +3484,48 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             left: 0,
             from: editor.state.selection.from,
           });
+        }}
+        onOpenBlockActions={() => {
+          if (!editor) return;
+          const { $from } = editor.state.selection;
+          if ($from.depth < 1) return;
+          const topPos = $from.before(1);
+          const blocks = getTopLevelBlocks();
+          const match = blocks.find((b) => b.pos === topPos);
+          if (!match) return;
+          setBlockMenu({
+            index: match.index,
+            pos: match.pos,
+            size: match.size,
+            top: match.top,
+            height: match.height,
+            nodeType: match.nodeType,
+            isHeadingCollapsed: match.isHeadingCollapsed,
+            menuTop: Math.max(64, Math.min(match.clientTop, window.innerHeight - 380)),
+            menuLeft: Math.max(12, Math.min(28, window.innerWidth - 260)),
+          });
+        }}
+        onMoveBlockUp={() => {
+          if (!editor) return;
+          const { $from } = editor.state.selection;
+          if ($from.depth < 1) return;
+          const topPos = $from.before(1);
+          const blocks = getTopLevelBlocks();
+          const match = blocks.find((b) => b.pos === topPos);
+          if (match && match.index > 0) {
+            moveBlockToIndex(match.index, match.index - 1);
+          }
+        }}
+        onMoveBlockDown={() => {
+          if (!editor) return;
+          const { $from } = editor.state.selection;
+          if ($from.depth < 1) return;
+          const topPos = $from.before(1);
+          const blocks = getTopLevelBlocks();
+          const match = blocks.find((b) => b.pos === topPos);
+          if (match && match.index < blocks.length - 1) {
+            moveBlockToIndex(match.index, match.index + 2);
+          }
         }}
         onTriggerWikiLink={() => {
           editor?.chain().focus().insertContent('[[').run();

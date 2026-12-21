@@ -5,6 +5,7 @@
 :root {
   --bg-sidebar: #f8f6f2;
   --bg-canvas: #ffffff;
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg-elevated: #ffffff;
   --bg-subtle: #f2efe9;
   --bg-hover: #ede8df;
@@ -48,6 +49,7 @@
 .theme-neutral {
   --bg-sidebar: #f4f5f7;
   --bg-canvas: #ffffff;
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg-elevated: #ffffff;
   --bg-subtle: #eff1f5;
   --bg-hover: #e5e8ef;
@@ -111,6 +113,7 @@
 :root,
 html[data-theme='pure'] {
   --bg-canvas: #ffffff;
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg-sidebar: #f8f9fa;
   --bg-elevated: #ffffff;
   --bg-subtle: #f1f3f5;
@@ -422,16 +425,25 @@ html.reduce-motion *::after {
   overflow-wrap: break-word;
 }
 
-/* Hide desktop left-gutter drag handles and free full text width on touch / mobile */
+/* Mobile / touch editor ergonomics: comfortable gutter for enlarged expand & block handles */
 @media (max-width: 767px), (pointer: coarse) {
   .zurea-editor {
-    padding-left: 0 !important;
+    padding-left: 34px !important;
   }
   .zurea-drag-handle {
-    display: none !important;
+    width: 34px !important;
+    height: 36px !important;
+    left: -2px !important;
+    opacity: 0.9 !important;
+    border-radius: 10px !important;
   }
   .zurea-heading-toggle-btn {
-    left: -14px;
+    left: -34px !important;
+    width: 30px !important;
+    height: 30px !important;
+    font-size: 19px !important;
+    opacity: 0.78 !important;
+    border-radius: 8px !important;
   }
 }
 
@@ -472,9 +484,6 @@ input {
 }
 
 @media (max-width: 639px) {
-  .zurea-editor {
-    padding-left: 8px;
-  }
   input[type='text'],
   input[type='email'],
   input[type='password'],
@@ -496,25 +505,48 @@ input {
 
 .zurea-heading-toggle-btn {
   position: absolute;
-  left: -18px;
+  left: -22px;
   top: 50%;
   transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1;
-  border-radius: 4px;
+  border-radius: 5px;
   cursor: pointer;
-  opacity: 0.45;
+  opacity: 0.55;
   transition: opacity 0.15s, background-color 0.15s, color 0.15s;
   user-select: none;
   padding: 0;
+  touch-action: manipulation;
+}
+
+.zurea-editor h1.zurea-heading-collapsed,
+.zurea-editor h2.zurea-heading-collapsed,
+.zurea-editor h3.zurea-heading-collapsed,
+.zurea-editor h4.zurea-heading-collapsed {
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+  padding-right: 0.5em;
+}
+
+.zurea-editor h1.zurea-heading-collapsed::after,
+.zurea-editor h2.zurea-heading-collapsed::after,
+.zurea-editor h3.zurea-heading-collapsed::after,
+.zurea-editor h4.zurea-heading-collapsed::after {
+  content: '•••';
+  margin-left: 0.5em;
+  font-size: 0.65em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  vertical-align: middle;
 }
 
 .zurea-editor h1:hover .zurea-heading-toggle-btn,
@@ -560,35 +592,61 @@ input {
   height: 0;
 }
 
+/* Clear Visual Hierarchy for Headings (H1 > H2 > H3 > H4) */
 .zurea-editor h1 {
-  font-size: 1.85rem;
-  font-weight: 700;
-  line-height: 1.25;
-  margin: 1.1em 0 0.45em;
-  letter-spacing: -0.02em;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.22;
+  margin: 1.35em 0 0.5em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border-subtle);
+  letter-spacing: -0.025em;
+  color: var(--text-primary);
 }
 
 .zurea-editor h2 {
-  font-size: 1.4rem;
-  font-weight: 650;
-  line-height: 1.3;
-  margin: 1em 0 0.4em;
-  letter-spacing: -0.015em;
+  font-size: 1.44rem;
+  font-weight: 700;
+  line-height: 1.28;
+  margin: 1.15em 0 0.42em;
+  padding-left: 0.55em;
+  border-left: 3px solid var(--accent);
+  letter-spacing: -0.018em;
+  color: var(--text-primary);
 }
 
 .zurea-editor h3 {
-  font-size: 1.12rem;
-  font-weight: 600;
+  font-size: 1.16rem;
+  font-weight: 650;
   line-height: 1.35;
-  margin: 0.9em 0 0.35em;
+  margin: 0.95em 0 0.35em;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
 }
 
 .zurea-editor h4 {
-  font-size: 0.98rem;
-  font-weight: 600;
+  font-size: 0.96rem;
+  font-weight: 650;
   line-height: 1.4;
-  margin: 0.8em 0 0.3em;
+  margin: 0.8em 0 0.28em;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
   color: var(--text-secondary);
+}
+
+@media (max-width: 767px) {
+  .zurea-editor h1 {
+    font-size: 1.62rem;
+  }
+  .zurea-editor h2 {
+    font-size: 1.32rem;
+  }
+  .zurea-editor h3 {
+    font-size: 1.12rem;
+  }
+  .zurea-editor h4 {
+    font-size: 0.9rem;
+  }
 }
 
 /* Editorial Heading Scale (stronger hierarchy between H1 / H2 / H3) */

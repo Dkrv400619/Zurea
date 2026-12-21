@@ -1,5 +1,5 @@
 import { Extension, Mark, Node, mergeAttributes } from '@tiptap/core';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent, NodeViewProps } from '@tiptap/react';
 import React from 'react';
@@ -372,10 +372,150 @@ export const CollapsibleHeadingExtension = Extension.create({
   },
 
   addProseMirrorPlugins() {
+    let touchState: {
+      headingPos: number;
+      startX: number;
+      startY: number;
+      moved: boolean;
+      longPressed: boolean;
+      timer: number | null;
+    } | null = null;
+
+    const isMobileTouchEnv = () =>
+      typeof window !== 'undefined' &&
+      (window.innerWidth < 768 || window.matchMedia?.('(pointer: coarse)').matches);
+
+    const clearTouchTimer = () => {
+      if (touchState?.timer != null) {
+        window.clearTimeout(touchState.timer);
+        touchState.timer = null;
+      }
+    };
+
+    const resolveHeadingPosFromEl = (
+      view: import('@tiptap/pm/view').EditorView,
+      headingEl: HTMLElement
+    ): number | null => {
+      try {
+        const innerPos = view.posAtDOM(headingEl, 0);
+        const $pos = view.state.doc.resolve(innerPos);
+        for (let depth = $pos.depth; depth >= 1; depth--) {
+          if ($pos.node(depth).type.name === 'heading') {
+            return $pos.before(depth);
+          }
+        }
+        const direct = view.state.doc.nodeAt(innerPos);
+        if (direct?.type.name === 'heading') return innerPos;
+      } catch {
+        // ignore invalid DOM position
+      }
+      return null;
+    };
+
     return [
       new Plugin({
         key: collapsibleHeadingKey,
         props: {
+          handleDOMEvents: {
+            touchstart(view, event) {
+              if (!isMobileTouchEnv() || event.touches.length !== 1) return false;
+              const target = event.target as HTMLElement | null;
+              if (!target || target.closest('.zurea-heading-toggle-btn')) return false;
+
+              const headingEl = target.closest('h1, h2, h3, h4') as HTMLElement | null;
+              if (!headingEl || !view.dom.contains(headingEl)) return false;
+
+              const headingPos = resolveHeadingPosFromEl(view, headingEl);
+              if (headingPos === null) return false;
+
+              // If the user is already editing inside this exact heading, let normal taps move the cursor
+              if (view.hasFocus()) {
+                const { $from } = view.state.selection;
+                for (let d = $from.depth; d >= 1; d--) {
+                  if ($from.node(d).type.name === 'heading' && $from.before(d) === headingPos) {
+                    return false;
+                  }
+                }
+              }
+
+              clearTouchTimer();
+              const touch = event.touches[0];
+              const startX = touch.clientX;
+              const startY = touch.clientY;
+
+              const stateObj = {
+                headingPos,
+                startX,
+                startY,
+                moved: false,
+                longPressed: false,
+                timer: null as number | null,
+              };
+
+              stateObj.timer = window.setTimeout(() => {
+                if (!touchState || touchState !== stateObj || stateObj.moved) return;
+                stateObj.longPressed = true;
+                stateObj.timer = null;
+                if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                  navigator.vibrate(14);
+                }
+                const coordsPos = view.posAtCoords({ left: startX, top: startY });
+                const curNode = view.state.doc.nodeAt(headingPos);
+                if (!curNode || curNode.type.name !== 'heading') return;
+                const fallbackEnd = headingPos + Math.max(1, curNode.nodeSize - 1);
+                const targetPos = coordsPos?.pos ?? fallbackEnd;
+                const safePos = Math.max(headingPos + 1, Math.min(targetPos, fallbackEnd));
+                const tr = view.state.tr.setSelection(
+                  TextSelection.near(view.state.doc.resolve(safePos))
+                );
+                view.dispatch(tr);
+                view.focus();
+              }, 420);
+
+              touchState = stateObj;
+              return false;
+            },
+            touchmove(_view, event) {
+              if (!touchState || event.touches.length !== 1) return false;
+              const touch = event.touches[0];
+              const dx = touch.clientX - touchState.startX;
+              const dy = touch.clientY - touchState.startY;
+              if (Math.hypot(dx, dy) > 10) {
+                touchState.moved = true;
+                clearTouchTimer();
+              }
+              return false;
+            },
+            touchend(view, event) {
+              if (!touchState) return false;
+              const cur = touchState;
+              clearTouchTimer();
+              touchState = null;
+
+              if (cur.moved || cur.longPressed) return false;
+
+              // Short tap on heading on mobile: expand/collapse without opening keyboard
+              event.preventDefault();
+              event.stopPropagation();
+              const curNode = view.state.doc.nodeAt(cur.headingPos);
+              if (curNode && curNode.type.name === 'heading') {
+                const tr = view.state.tr.setNodeMarkup(cur.headingPos, undefined, {
+                  ...curNode.attrs,
+                  collapsed: !curNode.attrs.collapsed,
+                });
+                view.dispatch(tr);
+              }
+              const dom = view.dom as HTMLElement;
+              dom.blur();
+              window.requestAnimationFrame(() => dom.blur());
+              return true;
+            },
+            touchcancel() {
+              clearTouchTimer();
+              touchState = null;
+              return false;
+            },
+          },
           decorations(state) {
             const decorations: Decoration[] = [];
             let foldedLevel: number | null = null;

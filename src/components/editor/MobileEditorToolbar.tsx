@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Editor } from '@tiptap/react';
 import {
+  ArrowDown,
+  ArrowUp,
   Bold,
   CheckSquare,
   ChevronRight,
+  GripVertical,
   Heading1,
   Heading2,
   Heading3,
@@ -38,6 +41,9 @@ const QUICK_HIGHLIGHTS = [
 interface MobileEditorToolbarProps {
   editor: Editor | null;
   onTriggerSlashSheet: () => void;
+  onOpenBlockActions?: () => void;
+  onMoveBlockUp?: () => void;
+  onMoveBlockDown?: () => void;
   onTriggerWikiLink: () => void;
   onTriggerImage: () => void;
   onTriggerAttachment: () => void;
@@ -47,6 +53,9 @@ interface MobileEditorToolbarProps {
 export const MobileEditorToolbar: React.FC<MobileEditorToolbarProps> = ({
   editor,
   onTriggerSlashSheet,
+  onOpenBlockActions,
+  onMoveBlockUp,
+  onMoveBlockDown,
   onTriggerWikiLink,
   onTriggerImage,
   onTriggerAttachment,
@@ -232,14 +241,50 @@ export const MobileEditorToolbar: React.FC<MobileEditorToolbarProps> = ({
             onClick={onTriggerSlashSheet}
             aria-label="Inserir bloco"
             title="Inserir bloco (/)"
-            className="w-[40px] h-[40px] rounded-xl inline-flex items-center justify-center shrink-0 active:scale-95 transition-transform cursor-pointer"
+            className="w-[42px] h-[42px] rounded-xl inline-flex items-center justify-center shrink-0 active:scale-95 transition-transform cursor-pointer"
             style={{
               background: 'var(--accent-soft)',
               color: 'var(--accent)',
             }}
           >
-            <Plus size={19} strokeWidth={2.4} />
+            <Plus size={21} strokeWidth={2.4} />
           </button>
+          {onOpenBlockActions && (
+            <button
+              type="button"
+              onMouseDown={preventBlur}
+              onClick={onOpenBlockActions}
+              aria-label="Ações do bloco"
+              title="Ações do bloco (duplicar, converter, excluir)"
+              className={btnClass(false)}
+            >
+              <GripVertical size={20} />
+            </button>
+          )}
+          {onMoveBlockUp && (
+            <button
+              type="button"
+              onMouseDown={preventBlur}
+              onClick={onMoveBlockUp}
+              aria-label="Mover bloco para cima"
+              title="Mover bloco para cima"
+              className={btnClass(false)}
+            >
+              <ArrowUp size={19} />
+            </button>
+          )}
+          {onMoveBlockDown && (
+            <button
+              type="button"
+              onMouseDown={preventBlur}
+              onClick={onMoveBlockDown}
+              aria-label="Mover bloco para baixo"
+              title="Mover bloco para baixo"
+              className={btnClass(false)}
+            >
+              <ArrowDown size={19} />
+            </button>
+          )}
           <button
             type="button"
             onMouseDown={preventBlur}

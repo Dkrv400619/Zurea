@@ -27,6 +27,7 @@ import {
   ListTree,
 } from 'lucide-react';
 import { aiMarkdownToHtml } from '../core/ai/contextRag';
+import { exportNoteToPdf } from '../core/export/pdfExporter';
 import {
   getCoverHeightClass,
   getPageTintStyle,
@@ -395,7 +396,16 @@ export const EntityDetailPage: React.FC<{
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              void exportNoteToPdf({
+                title: entity.name || 'Sem título',
+                icon: entity.icon,
+                htmlContent: entity.content || '',
+                subtitle: `${db ? `${db.name} · ` : ''}Atualizado em ${new Date(entity.updatedAt).toLocaleString('pt-BR')}`,
+                coverUrl: entity.coverUrl,
+                fontFamilyStack: editorFontStack,
+              })
+            }
             title="Imprimir / Salvar PDF"
             className="hidden sm:inline-flex p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
@@ -581,7 +591,14 @@ export const EntityDetailPage: React.FC<{
                   type="button"
                   onClick={() => {
                     setMoreMenuOpen(false);
-                    window.print();
+                    void exportNoteToPdf({
+                      title: entity.name || 'Sem título',
+                      icon: entity.icon,
+                      htmlContent: entity.content || '',
+                      subtitle: `${db ? `${db.name} · ` : ''}Atualizado em ${new Date(entity.updatedAt).toLocaleString('pt-BR')}`,
+                      coverUrl: entity.coverUrl,
+                      fontFamilyStack: editorFontStack,
+                    });
                   }}
                   className="sm:hidden w-full px-3 py-2 flex items-center gap-2.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 >
