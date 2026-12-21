@@ -34,6 +34,7 @@ export const AiSettingsCard: React.FC = () => {
       ...config,
       provider,
       model: nextPreset.defaultModel,
+      proModel: nextPreset.defaultProModel,
       baseUrl: nextPreset.defaultBaseUrl,
     };
     setConfig(next);
@@ -100,10 +101,12 @@ export const AiSettingsCard: React.FC = () => {
         })}
       </div>
 
-      {/* Model & Base URL */}
+      {/* Models (Fast vs Pro routing) & Base URL */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="space-y-1">
-          <label className="text-[12px] font-medium text-[var(--text-secondary)]">Modelo</label>
+          <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+            Modelo rápido (Editor, tags, resumos)
+          </label>
           <input
             type="text"
             value={config.model}
@@ -128,22 +131,39 @@ export const AiSettingsCard: React.FC = () => {
 
         <div className="space-y-1">
           <label className="text-[12px] font-medium text-[var(--text-secondary)]">
-            Endpoint da API (URL)
+            Modelo avançado / Pro (RAG e síntese profunda)
           </label>
           <input
-            type="url"
-            value={config.baseUrl || ''}
-            onChange={(e) => setConfig({ ...config, baseUrl: e.target.value })}
-            placeholder={preset.defaultBaseUrl}
+            type="text"
+            value={config.proModel || ''}
+            onChange={(e) => setConfig({ ...config, proModel: e.target.value })}
+            placeholder={preset.defaultProModel}
             className="w-full px-3 py-2 rounded-xl border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             style={{ borderColor: 'var(--border-strong)' }}
           />
-          {config.provider === 'ollama' && (
-            <p className="text-[11px] text-[var(--text-muted)]">
-              Inicie o Ollama com <code>OLLAMA_ORIGINS="*" ollama serve</code>.
-            </p>
-          )}
+          <p className="text-[10.5px] text-[var(--text-muted)]">
+            Usado automaticamente em chat RAG, síntese de múltiplas notas e análises profundas.
+          </p>
         </div>
+      </div>
+
+      <div className="space-y-1">
+        <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+          Endpoint da API (URL)
+        </label>
+        <input
+          type="url"
+          value={config.baseUrl || ''}
+          onChange={(e) => setConfig({ ...config, baseUrl: e.target.value })}
+          placeholder={preset.defaultBaseUrl}
+          className="w-full px-3 py-2 rounded-xl border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          style={{ borderColor: 'var(--border-strong)' }}
+        />
+        {config.provider === 'ollama' && (
+          <p className="text-[11px] text-[var(--text-muted)]">
+            Inicie o Ollama com <code>OLLAMA_ORIGINS="*" ollama serve</code>.
+          </p>
+        )}
       </div>
 
       {/* API Key */}

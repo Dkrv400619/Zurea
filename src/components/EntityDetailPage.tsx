@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { aiMarkdownToHtml } from '../core/ai/contextRag';
 import { exportNoteToPdf } from '../core/export/pdfExporter';
+import { isAiBlockedForEntity } from '../core/ai/aiService';
 import {
   getCoverHeightClass,
   getPageTintStyle,
@@ -221,6 +222,8 @@ export const EntityDetailPage: React.FC<{
 
   const db = databases.find((d) => d.id === entity.databaseId);
   const space = db ? spaces.find((s) => s.id === db.spaceId) : null;
+  const aiLockedByVault = Boolean(space?.isLocked);
+  const aiBlocked = isAiBlockedForEntity(entity, databases, spaces);
   const backlinks = getBacklinksForTitle(entity.name, entity.id, {
     documents,
     entities,
@@ -380,6 +383,7 @@ export const EntityDetailPage: React.FC<{
 
           <button
             type="button"
+            disabled={aiBlocked}
             onClick={() =>
               window.dispatchEvent(
                 new CustomEvent('zurea:open-ai-assistant', {
@@ -387,10 +391,14 @@ export const EntityDetailPage: React.FC<{
                 })
               )
             }
-            title="Assistente IA neste item (Resumir, Flashcards, Tarefas — Alt+I)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            title={
+              aiBlocked
+                ? 'IA desativada por privacidade neste item'
+                : 'Assistente IA neste item (Resumir, Flashcards, Tarefas — Alt+I)'
+            }
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
           >
-            <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+            <Sparkles size={14} style={{ color: aiBlocked ? 'var(--text-muted)' : 'var(--accent)' }} />
             <span className="hidden sm:inline">IA</span>
           </button>
 
@@ -436,6 +444,9 @@ export const EntityDetailPage: React.FC<{
                 effectivePageWidth={effectivePageWidth}
                 showPropertiesToggle
                 showCommentsToggle
+                aiDisabled={Boolean(entity.aiDisabled)}
+                aiLockedByVault={aiLockedByVault}
+                onToggleAiDisabled={(disabled) => updateEntity(entity.id, { aiDisabled: disabled })}
                 onUpdate={(next) => updateEntity(entity.id, { displayPrefs: next })}
               />
             )}
@@ -1463,6 +1474,7 @@ export const EntityDetailPage: React.FC<{
               docKey={entity.id}
               content={entity.content}
               readOnly={Boolean(prefs?.readOnly)}
+              aiBlocked={aiBlocked}
               onChange={(html) => {
                 updateEntity(entity.id, { content: html });
                 if (showEmptyHelper && html && html !== '<p></p>') {

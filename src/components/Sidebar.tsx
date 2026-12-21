@@ -2599,12 +2599,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           type="button"
                           onClick={() => {
                             setAccountMenuOpen(false);
-                            setRoute({ page: 'settings' });
-                            window.setTimeout(() => {
-                              window.dispatchEvent(
-                                new CustomEvent('zurea:open-settings-tab', { detail: 'admin' })
-                              );
-                            }, 40);
+                            setRoute({ page: 'settings', tab: 'admin' });
                             onNavigateMobile?.();
                           }}
                           className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
@@ -3645,7 +3640,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => {
                       setContextMenu(null);
                       if (!vaultEnabled) {
-                        setRoute({ page: 'settings' });
+                        setRoute({ page: 'settings', tab: 'security' });
                         onNavigateMobile?.();
                         return;
                       }
@@ -3711,7 +3706,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={() => {
                       setContextMenu(null);
                       if (!vaultEnabled) {
-                        setRoute({ page: 'settings' });
+                        setRoute({ page: 'settings', tab: 'security' });
                         onNavigateMobile?.();
                         return;
                       }

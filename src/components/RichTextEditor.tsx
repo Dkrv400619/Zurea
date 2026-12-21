@@ -78,7 +78,16 @@ import {
 } from 'lucide-react';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
+import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
+import {
+  EDITOR_AI_ACTIONS,
+  EditorAiActionDef,
+  EditorAiActionId,
+  richAiMarkdownToHtml,
+  runEditorAiActionStream,
+} from '../core/ai/aiService';
+import { AiEditorPreviewCard } from './editor/AiEditorPreviewCard';
 import { useDialog } from '../store/DialogContext';
 import {
   CustomHeadingStyle,
@@ -122,6 +131,8 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   placeholder?: string;
   readOnly?: boolean;
+  /** When true (aiDisabled or Vault-locked note/space), completely blocks AI actions & buttons */
+  aiBlocked?: boolean;
   onOpenMermaid?: () => void;
   onCreateSubDocument?: () => void;
 }
@@ -270,6 +281,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   onChange,
   placeholder = 'Digite "/" para comandos ou "[[" para mencionar documentos/entidades...',
   readOnly = false,
+  aiBlocked = false,
   onOpenMermaid,
   onCreateSubDocument,
 }) => {
@@ -311,10 +323,30 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     from: number;
   }>({ open: false, query: '', top: 0, left: 0, from: 0 });
   const [wikiIndex, setWikiIndex] = useState(0);
-  const [bubblePopover, setBubblePopover] = useState<'heading' | 'size' | 'color' | 'highlight' | null>(null);
+  const [bubblePopover, setBubblePopover] = useState<'heading' | 'size' | 'color' | 'highlight' | 'ai' | null>(null);
   const [pageCardPickerOpen, setPageCardPickerOpen] = useState(false);
   const [pageCardQuery, setPageCardQuery] = useState('');
   const lastHighlightColorRef = useRef<string>('var(--hl-yellow)');
+
+  // Phase 1: Inline AI Preview / Streaming state (never overwrites text directly)
+  const setRoute = useNavigationStore((s) => s.setRoute);
+  const [aiSession, setAiSession] = useState<{
+    action: EditorAiActionDef;
+    originalText: string;
+    from: number;
+    to: number;
+    hasSelection: boolean;
+    generatedText: string;
+    isStreaming: boolean;
+    error: string | null;
+  } | null>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      aiAbortRef.current?.abort();
+    };
+  }, [docKey]);
 
   // Left-gutter Drag Handle + Block Action Menu state
   interface HoveredBlockInfo {
@@ -868,10 +900,95 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     [editor, showPrompt]
   );
 
+  const triggerEditorAiAction = useCallback(
+    async (
+      actionId: EditorAiActionId,
+      overrideRange?: { from: number; to: number; originalText: string }
+    ) => {
+      if (!editor || aiBlocked) return;
+      const actionDef = EDITOR_AI_ACTIONS.find((a) => a.id === actionId);
+      if (!actionDef) return;
+
+      aiAbortRef.current?.abort();
+      const abortCtrl = new AbortController();
+      aiAbortRef.current = abortCtrl;
+
+      const { from: selFrom, to: selTo } = editor.state.selection;
+      const from = overrideRange ? overrideRange.from : selFrom;
+      const to = overrideRange ? overrideRange.to : selTo;
+      const hasSelection = to > from;
+      const originalText = overrideRange
+        ? overrideRange.originalText
+        : hasSelection
+          ? editor.state.doc.textBetween(from, to, '\n')
+          : '';
+      const fullDocText = editor.state.doc.textBetween(
+        0,
+        Math.min(
+          editor.state.doc.content.size,
+          from > 0 && actionId === 'continue' ? from : editor.state.doc.content.size
+        ),
+        '\n'
+      );
+
+      setBubblePopover(null);
+      setAiSession({
+        action: actionDef,
+        originalText,
+        from,
+        to,
+        hasSelection,
+        generatedText: '',
+        isStreaming: true,
+        error: null,
+      });
+
+      try {
+        const final = await runEditorAiActionStream({
+          actionId,
+          selectedText: originalText,
+          surroundingContext: fullDocText,
+          privacyBlocked: aiBlocked,
+          signal: abortCtrl.signal,
+          onChunk: (_delta, accumulated) => {
+            setAiSession((prev) => (prev ? { ...prev, generatedText: accumulated } : prev));
+          },
+        });
+        setAiSession((prev) =>
+          prev ? { ...prev, generatedText: final, isStreaming: false } : prev
+        );
+      } catch (err) {
+        if (abortCtrl.signal.aborted) {
+          setAiSession((prev) => (prev ? { ...prev, isStreaming: false } : prev));
+          return;
+        }
+        const msg = err instanceof Error ? err.message : 'Erro ao gerar texto com IA.';
+        setAiSession((prev) =>
+          prev ? { ...prev, isStreaming: false, error: msg } : prev
+        );
+      }
+    },
+    [editor, aiBlocked]
+  );
+
   const allSlashItems: SlashItem[] = useMemo(() => {
     if (!editor) return [];
 
+    const aiSlashItems: SlashItem[] = aiBlocked
+      ? []
+      : EDITOR_AI_ACTIONS.map((a) => ({
+          id: `ai-${a.id}`,
+          group: 'IA (/ia)',
+          label: `IA: ${a.label}`,
+          keywords: a.keywords,
+          icon: <Sparkles size={15} style={{ color: 'var(--accent)' }} />,
+          command: () => {
+            void triggerEditorAiAction(a.id);
+          },
+        }));
+
     const items: SlashItem[] = [
+      ...aiSlashItems,
       // Basic Blocks
       {
         id: 'h1',
@@ -3022,6 +3139,61 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           >
             <RemoveFormatting size={14} />
           </button>
+          {/* Floating ✨ IA Dropdown inside BubbleMenu (disabled when aiBlocked) */}
+          {!aiBlocked && (
+            <>
+              <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
+              <div className="relative">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => setBubblePopover((p) => (p === 'ai' ? null : 'ai'))}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-semibold transition-colors cursor-pointer ${
+                    bubblePopover === 'ai'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--accent)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                  title="Ações de IA sobre o texto selecionado"
+                >
+                  <Sparkles size={13} />
+                  <span>IA</span>
+                </button>
+                {bubblePopover === 'ai' && (
+                  <div
+                    data-zurea-popover="open"
+                    className="zurea-popover-enter absolute left-0 top-full mt-1.5 z-50 w-64 max-h-80 overflow-y-auto p-1.5 rounded-2xl border shadow-xl text-[12px]"
+                    style={{
+                      background: 'var(--toolbar-bg)',
+                      borderColor: 'var(--toolbar-border)',
+                      boxShadow: 'var(--shadow-float)',
+                    }}
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    {(['Organizar', 'Resumo', 'Reescrita', 'Converter', 'Escrita'] as const).map(
+                      (grp) => (
+                        <div key={grp} className="mb-1 last:mb-0">
+                          <div className="px-2 pt-1.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            {grp}
+                          </div>
+                          {EDITOR_AI_ACTIONS.filter((a) => a.group === grp).map((act) => (
+                            <button
+                              key={act.id}
+                              type="button"
+                              onClick={() => void triggerEditorAiAction(act.id)}
+                              className="w-full px-2 py-1.5 rounded-lg text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center gap-2 cursor-pointer transition-colors"
+                            >
+                              <Sparkles size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
+                              <span className="truncate">{act.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
           <div className="w-px h-4 mx-0.5 bg-[var(--border-subtle)]" />
           <button
             type="button"
@@ -3061,6 +3233,67 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             <SquarePen size={13} style={{ color: 'var(--accent)' }} />
             <span>Editar nota</span>
           </button>
+        </div>
+      )}
+
+      {aiSession && (
+        <div className="sticky top-2 z-30">
+          <AiEditorPreviewCard
+            action={aiSession.action}
+            originalText={aiSession.originalText}
+            generatedText={aiSession.generatedText}
+            isStreaming={aiSession.isStreaming}
+            error={aiSession.error}
+            hasSelection={aiSession.hasSelection}
+            onStop={() => {
+              aiAbortRef.current?.abort();
+              setAiSession((prev) => (prev ? { ...prev, isStreaming: false } : prev));
+            }}
+            onReplace={() => {
+              if (!editor || !aiSession.generatedText.trim()) return;
+              const html = richAiMarkdownToHtml(aiSession.generatedText);
+              const safeFrom = Math.min(aiSession.from, editor.state.doc.content.size);
+              const safeTo = Math.min(aiSession.to, editor.state.doc.content.size);
+              editor
+                .chain()
+                .focus()
+                .insertContentAt({ from: safeFrom, to: safeTo }, html)
+                .run();
+              setAiSession(null);
+            }}
+            onInsertBelow={() => {
+              if (!editor || !aiSession.generatedText.trim()) return;
+              const html = richAiMarkdownToHtml(aiSession.generatedText);
+              const insertPos = Math.min(
+                aiSession.hasSelection ? aiSession.to : editor.state.selection.to,
+                editor.state.doc.content.size
+              );
+              editor.chain().focus().insertContentAt(insertPos, `<p></p>${html}`).run();
+              setAiSession(null);
+            }}
+            onInsertTop={() => {
+              if (!editor || !aiSession.generatedText.trim()) return;
+              const html = richAiMarkdownToHtml(aiSession.generatedText);
+              editor.chain().focus().insertContentAt(0, `${html}<hr />`).run();
+              setAiSession(null);
+            }}
+            onRetry={() => {
+              void triggerEditorAiAction(aiSession.action.id, {
+                from: aiSession.from,
+                to: aiSession.to,
+                originalText: aiSession.originalText,
+              });
+            }}
+            onDiscard={() => {
+              aiAbortRef.current?.abort();
+              setAiSession(null);
+            }}
+            onOpenSettings={() => {
+              aiAbortRef.current?.abort();
+              setAiSession(null);
+              setRoute({ page: 'settings', tab: 'ai' });
+            }}
+          />
         </div>
       )}
 

@@ -968,11 +968,11 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               )}
 
               {/* Split "Novo v" Button (matching Notion's blue Novo split button) */}
-              <div className="relative inline-flex items-center ml-1">
+              <div className="relative inline-flex items-stretch h-8 sm:h-7 ml-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleCreateAndOpen(false)}
-                  className="px-3 py-1 rounded-l-md text-[12.5px] font-medium text-white hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center justify-center px-3 h-full rounded-l-md text-[12.5px] leading-none font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: 'var(--accent)' }}
                 >
                   Novo
@@ -980,7 +980,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                 <button
                   type="button"
                   onClick={() => setNewMenuOpen((v) => !v)}
-                  className="px-1.5 py-1 rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center justify-center w-7 h-full rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
                   style={{ background: 'var(--accent)' }}
                   title="Templates e opções de criação"
                 >

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Lock, RotateCcw } from 'lucide-react';
+import { Lock, RotateCcw, ShieldOff } from 'lucide-react';
 import {
   AppearanceFontFamily,
   DocumentDisplayPrefs,
@@ -64,6 +64,9 @@ interface PagePersonalizationPopoverProps {
   effectivePageWidth: PageWidthMode;
   showPropertiesToggle?: boolean;
   showCommentsToggle?: boolean;
+  aiDisabled?: boolean;
+  aiLockedByVault?: boolean;
+  onToggleAiDisabled?: (disabled: boolean) => void;
   onUpdate: (next: DocumentDisplayPrefs | undefined) => void;
 }
 
@@ -74,6 +77,9 @@ export const PagePersonalizationPopover: React.FC<PagePersonalizationPopoverProp
   effectivePageWidth,
   showPropertiesToggle = true,
   showCommentsToggle = false,
+  aiDisabled = false,
+  aiLockedByVault = false,
+  onToggleAiDisabled,
   onUpdate,
 }) => {
   const hasOverride = Boolean(
@@ -342,6 +348,30 @@ export const PagePersonalizationPopover: React.FC<PagePersonalizationPopoverProp
             onChange={(e) => patch({ readOnly: e.target.checked })}
           />
         </label>
+        {onToggleAiDisabled && (
+          <label
+            className="flex items-center justify-between text-[var(--text-primary)] font-medium cursor-pointer pt-1"
+            title={
+              aiLockedByVault
+                ? 'Notas protegidas no Cofre têm IA bloqueada automaticamente.'
+                : 'Impede envio desta nota para APIs de IA e indexação de embeddings.'
+            }
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldOff
+                size={12}
+                style={{ color: aiDisabled || aiLockedByVault ? '#ef4444' : undefined }}
+              />
+              {aiLockedByVault ? 'IA bloqueada (Cofre)' : 'Desativar IA nesta nota'}
+            </span>
+            <input
+              type="checkbox"
+              disabled={aiLockedByVault}
+              checked={Boolean(aiDisabled || aiLockedByVault)}
+              onChange={(e) => onToggleAiDisabled(e.target.checked)}
+            />
+          </label>
+        )}
       </div>
     </div>
   );

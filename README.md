@@ -36,14 +36,18 @@
 - **Revisão Espaçada Integrada (Flashcards SM-2):**
   - Transforme suas notas em flashcards automaticamente com **3 sintaxes naturais**: em linha (`Pergunta :: Resposta`), lacunas (`{{termo}}`) e blocos `Toggle`, além de criação rápida direto no painel de Revisão.
   - Algoritmo **SM-2** calibrado (atalhos `Espaço` e `1–4`), meta diária, **sequência (streak)**, filtro por espaço, isolamento total do Cofre e sincronização **LWW por cartão** entre PC e celular.
-- **IA Nativa Contextual (BYOK & Ollama Local) + Organização Automática:**
-  - Assistente IA integrado (**`Alt+I`**, Sidebar e topo da nota) compatível com **Google Gemini**, **OpenAI**, **Groq** e **Ollama local (100% offline/privado)** — chaves salvas **somente no dispositivo**, nunca enviadas ao servidor.
-  - **Chat RAG sobre suas notas** (com chips clicáveis das notas-fonte), ações em 1 clique na nota aberta (**Resumir**, **Reorganizar**, **Gerar Flashcards `::`** e **Extrair Checklist**) e aba **Organizar** (sugestão offline e via IA de **Links `[[...]]`**, **Tags `#...`** e **Espaço recomendado**).
+- **Suíte Completa de IA Nativa (Google Gemini, OpenAI, Groq & Ollama Local):**
+  - **Camada `aiService` com Roteamento Flash/Pro, Streaming e Structured Outputs:** usa automaticamente modelos rápidos (`gemini-2.5-flash`) para ações de editor, tags, títulos e quizzes, e modelos avançados (`gemini-2.5-pro`) para síntese de múltiplas notas e Chat RAG; chaves BYOK ficam **somente no dispositivo**.
+  - **Ações Diretas no Editor (`/ia` e Menu de Seleção):** organizar rascunho, resumo em níveis (TL;DR, tópicos, executivo no topo), reescrita por tom (formal, direto, técnico, didático, gramática, expandir), conversão em tabela Markdown / checklist / passo a passo e *continuar escrevendo* — sempre em **streaming com Preview/Diff não-destrutivo** (*Substituir*, *Inserir no topo*, *Inserir abaixo*, *Comparar*, *Tentar novamente* e *Descartar*).
+  - **Organização & PKM (Structured Outputs):** auto-tagging priorizando tags existentes no workspace, descoberta de **links semânticos `[[...]]`**, extração de **ações, prazos e responsáveis** (envio direto ao checklist ou à Nota Diária da data) e gerador de **título + resumo curto para cards**.
+  - **Estudar com IA:** gerador de **Flashcards estruturados** (salva no SM-2 nativo + download **CSV/Anki**), **Quiz comentado interativo** (múltipla escolha e V/F com gabarito explicado), **Técnica Feynman** (explicação simples + analogias + lacunas na nota) e **Nota-Mestre** (síntese de 2+ notas com modelo `Pro`).
+  - **Busca Semântica (`text-embedding-004`), Chat RAG & Revisão Periódica:** indexação incremental de embeddings em `IndexedDB` (`zurea-embeddings-db`), busca por significado direto no `Ctrl+K`, Chat RAG híbrido com streaming e citações clicáveis e **Revisão Semanal (7d) / Mensal (30d)**.
+  - **Trava de Privacidade (`aiDisabled` + Cofre):** notas marcadas com *Desativar IA* ou dentro do Cofre nunca são enviadas para APIs nem indexadas em embeddings, com botões automaticamente desabilitados na UI.
 - **Captura Inteligente (Voz, Foto/OCR, Compartilhar Android e Bot do Telegram):**
-  - **Ditado por Voz em pt-BR** ao vivo, **Foto / OCR** (lê cadernos, quadros e prints via Visão IA) e botão **Estruturar IA** direto na Captura Rápida (`Alt+Shift+N`).
-  - **Share Target no Android & PWA** (*Compartilhar com Zurea* direto do YouTube, Chrome ou WhatsApp) e **Bot do Telegram → Inbox** configurável direto em **Configurações → IA & Integrações** (com ativação automática do webhook em 1 clique, sem editar `.env`).
-- **Produtividade & Ergonomia:**
-  - **Tela Início Modular**, layout de **2 ou 3 colunas**, **Sumário (Outline)** flutuante, **Navegação estilo navegador** (`←` / `→`, breadcrumbs clicáveis, barra opcional de abas), **Modo Foco (`Ctrl+\`)**, **Notas Diárias (`Alt+D`)**, **Captura Rápida (`Alt+Shift+N`)** e barra de formatação mobile acima do teclado virtual.
+  - **Ditado por Voz em pt-BR** ao vivo, **Foto / OCR** e **Estruturar IA** direto na Captura Rápida (`Alt+Shift+N`).
+  - **Share Target no Android & PWA** (*Compartilhar com Zurea*) e **Bot do Telegram → Inbox** em **Modo Direto (Long Polling)** configurável em **Configurações → IA & Integrações** (funciona até em rede privada Tailscale/LAN sem domínio público).
+- **Produtividade & Ergonomia Mobile/Desktop:**
+  - **Tela Início Modular**, layout de **2 ou 3 colunas**, **Sumário (Outline)**, **Navegação estilo navegador** (`←` / `→`, breadcrumbs, abas), **Modo Foco (`Ctrl+\`)**, **Notas Diárias (`Alt+D`)**, **Captura Rápida (`Alt+Shift+N`)**, **Personalização por Página** (`T`: fonte, largura, cor de papel, trava leitura e `aiDisabled`) e ergonomia mobile dedicada (tocar em título expande/recolhe sem abrir teclado, segurar abre edição, ícones ampliados, proteção contra barra de status e **PDF A4 nativo no Android APK**).
 - **Bases de Dados Relacionais (Estilo Notion / Fibery):**
   - Visualizações de **Tabela, Kanban, Lista, Calendário e Linha do Tempo (Timeline)** com drag-and-drop.
   - Propriedades tipadas, **Relações**, motor determinístico de **Rollups** (`count`, `sum`, `avg`, `min`, `max`, `percent_checked`, etc.), **Fórmulas seguras** (sem `eval`), **Templates por Base** e **Blocos de Gráfico SVG** (`bar`, `line`, `donut`, `progress`) embutíveis em notas e na tela Início.
@@ -53,6 +57,28 @@
   - Retenção automática de **15 dias** de versões diárias (preservando o estado inicial pré-edição de cada dia) + **Log de Edições de Hoje** com diff visual e restauração de blocos, com limpeza automática à meia-noite.
 - **Portabilidade & Saída Profissional:**
   - **PDF Diagramado** multipágina com expansão automática de Toggles, **Exportação/Importação Markdown (`.md` / `.zip` compatível com Obsidian)**, **Backup Completo (`.zip` / `.zurea.enc`)** e painel dedicado de **Armazenamento Local** com offload seguro de anexos já sincronizados.
+
+---
+
+## 🧠 Guia Rápido: Suíte de Inteligência Artificial (Gemini)
+
+O Zurea traz uma suíte completa de IA integrada em 4 pilares, com **streaming em tempo real**, **Structured Outputs (JSON Schema)**, **roteamento automático `Flash` vs `Pro`** e **trava de privacidade**.
+
+### 1. Como configurar em 1 minuto
+1. Abra **Configurações → IA & Integrações → Inteligência Artificial (BYOK & Ollama)**.
+2. Escolha **Google Gemini** (gratuito no [Google AI Studio](https://aistudio.google.com/apikey)), **OpenAI**, **Groq** ou **Ollama local**.
+3. Configure o **Modelo rápido** (padrão: `gemini-2.5-flash`) e o **Modelo avançado / Pro** (padrão: `gemini-2.5-pro`), cole sua chave e clique em **Testar conexão** e **Salvar**.
+
+### 2. Como usar cada módulo de IA
+
+| Módulo | Onde acessar | O que faz |
+| :--- | :--- | :--- |
+| **Editor com IA (`/ia` & Seleção)** | Selecione qualquer texto → **✨ IA** no menu flutuante, ou digite `/ia` em uma linha vazia | Organiza rascunhos, gera resumo (TL;DR, tópicos ou executivo no topo), reescreve por tom/gramática, converte em tabela Markdown/checklist/passos e continua escrevendo. Exibe **Preview / Comparar (Diff)** em streaming sem sobrescrever nada sem sua confirmação. |
+| **PKM & Organização** | `Alt+I` (ou botão **✨ IA**) → aba **PKM** | **Título & Resumo** (salva descrição curta nos cards do Espaço), **Auto-tagging** (prioriza tags já existentes no app), **Links Semânticos `[[...]]`** e **Extração de Ações/Prazos** (envia para checklist da nota ou direto para a Nota Diária da data). |
+| **Estudar com IA** | `Alt+I` → aba **Estudar** | **Flashcards** (salva no SM-2 + exporta **CSV/Anki**), **Quiz Comentado** interativo (múltipla escolha e V/F com gabarito explicado), **Técnica Feynman** (explicação simples + analogias + lacunas) e **Nota-Mestre** (consolida 2+ notas usando modelo `Pro`). |
+| **Busca Semântica & Chat RAG** | `Ctrl+K` → botão **✨ Semântica** · e `Alt+I` → aba **Chat** | Indexa notas localmente em `IndexedDB` (`text-embedding-004`), busca por significado com `%` de similaridade, responde perguntas no **Chat RAG (`Pro`)** com citações clicáveis e gera **Revisão Semanal (7d) / Mensal (30d)**. |
+| **Multimodalidade (Áudio, Foto & PDF)** | **Captura Rápida (`Alt+Shift+N`)** e botão **✨ Fichar PDF** em anexos | **Áudio → IA** (gravação ou arquivo convertido em nota estruturada com tarefas), **Foto / OCR inteligente** (reconstrói tabelas em Markdown real) e **Fichamento de PDF** direto no card de anexo. |
+| **Privacidade (`aiDisabled` + Cofre)** | Botão **`T` (Personalizar página)** → *Desativar IA nesta nota* | Bloqueia completamente o envio da nota para APIs de IA e remove/impede qualquer vetor de embedding. Notas no **Cofre** já vêm bloqueadas automaticamente. |
 
 ---
 

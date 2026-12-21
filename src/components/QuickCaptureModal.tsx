@@ -3,12 +3,14 @@ import {
   CalendarCheck,
   Camera,
   CheckSquare,
+  FileAudio,
   Inbox,
   Loader2,
   Mic,
   MicOff,
   Send,
   Sparkles,
+  Square,
   X,
   Zap,
 } from 'lucide-react';
@@ -22,7 +24,12 @@ import {
   structureCaptureWithAi,
   VoiceDictationController,
 } from '../core/capture/smartCapture';
-import { isAiConfigured } from '../core/ai/aiClient';
+import { isAiConfigured, loadAiConfig } from '../core/ai/aiClient';
+import {
+  audioToStructuredNoteWithAi,
+  imageToFormattedMarkdownWithAi,
+} from '../core/ai/multimodalService';
+import { richAiMarkdownToHtml } from '../core/ai/aiService';
 
 type CaptureDest = 'daily' | 'inbox';
 
@@ -108,20 +115,30 @@ const QuickCaptureModalInner: React.FC<{
   const [recording, setRecording] = useState(false);
   const [interimVoice, setInterimVoice] = useState('');
   const [ocrLoading, setOcrLoading] = useState(false);
+  const [audioAiLoading, setAudioAiLoading] = useState(false);
+  const [audioRecording, setAudioRecording] = useState(false);
   const [aiStructuring, setAiStructuring] = useState(false);
   const [captureError, setCaptureError] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const ocrInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const voiceRef = useRef<VoiceDictationController | null>(null);
 
   const voiceSupported = isVoiceDictationSupported();
-  const aiReady = isAiConfigured();
+  const aiCfg = loadAiConfig();
+  const aiReady = isAiConfigured(aiCfg);
+  const geminiReady = aiCfg.provider === 'gemini' && aiReady;
 
   useEffect(() => {
     return () => {
       voiceRef.current?.stop();
       voiceRef.current = null;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
     };
   }, []);
 
@@ -164,12 +181,69 @@ const QuickCaptureModalInner: React.FC<{
     setCaptureError(null);
     setOcrLoading(true);
     try {
-      const extracted = await extractTextFromImage(file);
+      const extracted = geminiReady
+        ? await imageToFormattedMarkdownWithAi(file, file.type)
+        : await extractTextFromImage(file);
       setText((prev) => (prev.trim() ? `${prev.trim()}\n\n${extracted}` : extracted));
     } catch (err) {
       setCaptureError(err instanceof Error ? err.message : 'Falha ao extrair texto da imagem.');
     } finally {
       setOcrLoading(false);
+    }
+  };
+
+  const processAudioBlobWithAi = async (blob: Blob, mimeType?: string) => {
+    setCaptureError(null);
+    setAudioAiLoading(true);
+    try {
+      const structured = await audioToStructuredNoteWithAi(blob, mimeType || blob.type);
+      setText((prev) => (prev.trim() ? `${prev.trim()}\n\n${structured}` : structured));
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : 'Falha ao processar áudio com IA.');
+    } finally {
+      setAudioAiLoading(false);
+    }
+  };
+
+  const handleAudioFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processAudioBlobWithAi(file, file.type);
+  };
+
+  const toggleAudioRecordToAi = async () => {
+    setCaptureError(null);
+    if (audioRecording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setAudioRecording(false);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      audioInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      mr.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mime = mr.mimeType || 'audio/webm';
+        const blob = new Blob(audioChunksRef.current, { type: mime });
+        audioChunksRef.current = [];
+        if (blob.size > 0) {
+          void processAudioBlobWithAi(blob, mime);
+        }
+      };
+      mediaRecorderRef.current = mr;
+      mr.start();
+      setAudioRecording(true);
+    } catch {
+      setCaptureError('Permissão de microfone negada. Você também pode anexar um arquivo de áudio.');
     }
   };
 
@@ -212,7 +286,10 @@ const QuickCaptureModalInner: React.FC<{
       return;
     }
 
-    const html = buildCaptureHtml(trimmed, asChecklist);
+    const looksLikeMarkdown = /^(#{1,3}\s|\|.*\|)|- \[ \]/m.test(trimmed);
+    const html = !asChecklist && looksLikeMarkdown
+      ? richAiMarkdownToHtml(trimmed)
+      : buildCaptureHtml(trimmed, asChecklist);
     if (chosenDest === 'daily') {
       const timeLabel = new Date().toLocaleTimeString('pt-BR', {
         hour: '2-digit',
@@ -333,7 +410,7 @@ const QuickCaptureModalInner: React.FC<{
             </div>
           )}
 
-          {/* Smart Capture Tools: Voice + Camera OCR + AI Structure */}
+          {/* Smart Capture Tools: Voice + Audio AI + Camera OCR + AI Structure */}
           <input
             ref={ocrInputRef}
             type="file"
@@ -341,7 +418,54 @@ const QuickCaptureModalInner: React.FC<{
             onChange={handleOcrFile}
             className="hidden"
           />
+          <input
+            ref={audioInputRef}
+            type="file"
+            accept="audio/*"
+            onChange={handleAudioFile}
+            className="hidden"
+          />
           <div className="flex flex-wrap items-center gap-1.5">
+            {geminiReady && (
+              <>
+                <button
+                  type="button"
+                  disabled={audioAiLoading}
+                  onClick={() => void toggleAudioRecordToAi()}
+                  title="Gravar áudio e enviar ao Gemini para gerar nota estruturada com tarefas"
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium cursor-pointer transition-colors disabled:opacity-60 ${
+                    audioRecording
+                      ? 'border-red-500 bg-red-500/15 text-red-600 dark:text-red-400'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                  style={audioRecording ? undefined : { borderColor: 'var(--border-strong)' }}
+                >
+                  {audioAiLoading ? (
+                    <Loader2 size={13} className="animate-spin" style={{ color: 'var(--accent)' }} />
+                  ) : audioRecording ? (
+                    <Square size={11} fill="currentColor" />
+                  ) : (
+                    <Mic size={13} style={{ color: 'var(--accent)' }} />
+                  )}
+                  {audioAiLoading
+                    ? 'Processando áudio…'
+                    : audioRecording
+                      ? 'Parar e estruturar'
+                      : 'Áudio → IA'}
+                </button>
+                <button
+                  type="button"
+                  disabled={audioAiLoading || audioRecording}
+                  onClick={() => audioInputRef.current?.click()}
+                  title="Enviar arquivo de áudio (.mp3, .m4a, .wav, .ogg) para nota estruturada"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <FileAudio size={13} />
+                  Arquivo áudio
+                </button>
+              </>
+            )}
             {voiceSupported && (
               <button
                 type="button"

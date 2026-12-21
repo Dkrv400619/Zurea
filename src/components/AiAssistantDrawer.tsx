@@ -2,21 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Brain,
+  Calendar,
   Check,
   CheckSquare,
   Copy,
   FileText,
   FolderInput,
+  GraduationCap,
   Hash,
+  Heading,
   Link2,
   Loader2,
   Send,
   Settings,
+  ShieldOff,
   Sparkles,
+  User,
   Wand2,
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
+import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
 import {
@@ -32,6 +38,24 @@ import {
   retrieveRelevantNotes,
   stripHtmlToPlainText,
 } from '../core/ai/contextRag';
+import {
+  isAiBlockedForDocument,
+  richAiMarkdownToHtml,
+  streamAiText,
+} from '../core/ai/aiService';
+import { semanticSearchNotes } from '../core/ai/embeddingsService';
+import {
+  AiExtractedActionItem,
+  AiSemanticLinkSuggestion,
+  AiTagSuggestionsResult,
+  AiTitleSummaryResult,
+  extractActionsAndDatesWithAi,
+  formatExtractedActionsHtml,
+  generateTitleAndSummaryWithAi,
+  suggestSemanticLinksWithAi,
+  suggestTagsWithAi,
+} from '../core/ai/pkmService';
+import { StudyWithAiPanel } from './StudyWithAiPanel';
 
 interface ChatTurn {
   id: string;
@@ -41,7 +65,7 @@ interface ChatTurn {
   error?: boolean;
 }
 
-type AssistantTab = 'chat' | 'note' | 'organize';
+type AssistantTab = 'chat' | 'note' | 'organize' | 'study';
 
 interface AiAssistantDrawerProps {
   open: boolean;
@@ -56,13 +80,16 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   initialTab = 'chat',
   overrideEntityId = null,
 }) => {
-  const { state, route, setRoute, updateDocument, updateEntity, moveDocument } = useWorkspace();
+  const { state, route, setRoute, createDocument, updateDocument, updateEntity, moveDocument } =
+    useWorkspace();
+  const appendToDailyNote = useKnowledgeStore((s) => s.appendToDailyNote);
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
 
   const [tab, setTab] = useState<AssistantTab>(initialTab);
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
+  const chatAbortRef = useRef<AbortController | null>(null);
 
   // Note actions state
   const [noteActionLoading, setNoteActionLoading] = useState<string | null>(null);
@@ -75,10 +102,13 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   const [copiedResult, setCopiedResult] = useState(false);
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
 
-  // AI-refined auto-organize tags/summary
-  const [aiOrgLoading, setAiOrgLoading] = useState(false);
-  const [aiOrgSummary, setAiOrgSummary] = useState<string | null>(null);
-  const [aiExtraTags, setAiExtraTags] = useState<string[]>([]);
+  // Phase 2 PKM AI state
+  const [pkmBusy, setPkmBusy] = useState<'all' | 'title' | 'tags' | 'links' | 'actions' | null>(null);
+  const [pkmError, setPkmError] = useState<string | null>(null);
+  const [pkmTitleSummary, setPkmTitleSummary] = useState<AiTitleSummaryResult | null>(null);
+  const [pkmTags, setPkmTags] = useState<AiTagSuggestionsResult | null>(null);
+  const [pkmLinks, setPkmLinks] = useState<AiSemanticLinkSuggestion[] | null>(null);
+  const [pkmActions, setPkmActions] = useState<AiExtractedActionItem[] | null>(null);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const aiConfig = loadAiConfig();
@@ -88,8 +118,11 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     if (open) {
       setTab(initialTab);
       setNoteActionError(null);
-      setAiOrgSummary(null);
-      setAiExtraTags([]);
+      setPkmError(null);
+      setPkmTitleSummary(null);
+      setPkmTags(null);
+      setPkmLinks(null);
+      setPkmActions(null);
     }
   }, [open, initialTab]);
 
@@ -139,6 +172,15 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     return computeLocalAutoOrganize(activeDoc, state.documents, state.spaces, isVaultUnlocked);
   }, [state, activeDoc, isVaultUnlocked]);
 
+  const mergedLinks = useMemo(() => {
+    const map = new Map<string, AiSemanticLinkSuggestion>();
+    for (const l of pkmLinks ?? []) map.set(l.targetDocId, l);
+    for (const l of localOrganize?.suggestedLinks ?? []) {
+      if (!map.has(l.targetDocId)) map.set(l.targetDocId, l);
+    }
+    return Array.from(map.values()).slice(0, 6);
+  }, [pkmLinks, localOrganize]);
+
   if (!open || !state) return null;
 
   const showToast = (msg: string) => {
@@ -151,21 +193,53 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     const q = chatInput.trim();
     if (!q || chatLoading) return;
 
+    chatAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    chatAbortRef.current = ctrl;
+
     const userTurn: ChatTurn = {
       id: `u-${Date.now()}`,
       role: 'user',
       content: q,
     };
-    setMessages((prev) => [...prev, userTurn]);
+    const assistantId = `a-${Date.now() + 1}`;
+    setMessages((prev) => [
+      ...prev,
+      userTurn,
+      { id: assistantId, role: 'assistant', content: '', sources: [] },
+    ]);
     setChatInput('');
     setChatLoading(true);
 
     try {
-      const relevant = retrieveRelevantNotes(q, state.documents, state.spaces, {
+      // Hybrid retrieval: Gemini Embeddings (when indexed) + keyword RAG fallback
+      let semanticHits: RetrievedNoteContext[] = [];
+      if (aiConfig.provider === 'gemini') {
+        try {
+          semanticHits = await semanticSearchNotes(q, state.documents, state.spaces, {
+            limit: 4,
+          });
+        } catch {
+          // fallback cleanly to keyword RAG
+        }
+      }
+
+      const keywordHits = retrieveRelevantNotes(q, state.documents, state.spaces, {
         isVaultUnlocked,
         limit: 5,
         maxExcerptChars: 800,
       });
+
+      const mergedMap = new Map<string, RetrievedNoteContext>();
+      for (const hit of semanticHits) mergedMap.set(hit.documentId, hit);
+      for (const hit of keywordHits) {
+        if (!mergedMap.has(hit.documentId)) mergedMap.set(hit.documentId, hit);
+      }
+      const relevant = Array.from(mergedMap.values()).slice(0, 6);
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, sources: relevant } : m))
+      );
 
       const contextBlock =
         relevant.length > 0
@@ -178,35 +252,135 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
           : 'Nenhuma nota relevante encontrada no workspace.';
 
       const systemPrompt =
-        'Você é o Assistente IA nativo do Zurea. Responda sempre em português do Brasil (pt-BR), de forma clara, objetiva e bem estruturada. Use prioritariamente o contexto real das notas do usuário fornecidas abaixo e cite os títulos das notas quando usar informações delas. Se a informação não estiver nas notas, diga claramente.';
+        'Você é o Assistente IA nativo do Zurea (RAG). Responda sempre em português do Brasil (pt-BR), de forma clara e estruturada. Use prioritariamente o contexto real das notas fornecidas abaixo e cite obrigatoriamente os títulos das notas entre colchetes duplos [[Título da Nota]] quando usar informações delas. Se a informação não estiver nas notas, diga claramente.';
 
-      const reply = await callAiChat([
-        { role: 'system', content: systemPrompt },
-        {
-          role: 'user',
-          content: `CONTEXTO DAS NOTAS DO USUÁRIO:\n${contextBlock}\n\nPERGUNTA DO USUÁRIO:\n${q}`,
+      const finalReply = await streamAiText({
+        tier: 'pro',
+        signal: ctrl.signal,
+        onChunk: (_delta, acc) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, content: acc } : m))
+          );
         },
-      ]);
+        messages: [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: `CONTEXTO DAS NOTAS DO USUÁRIO:\n${contextBlock}\n\nPERGUNTA DO USUÁRIO:\n${q}`,
+          },
+        ],
+      });
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: reply,
-          sources: relevant,
-        },
-      ]);
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: finalReply } : m))
+      );
     } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `e-${Date.now()}`,
-          role: 'assistant',
-          content: err instanceof Error ? err.message : 'Erro ao consultar a IA.',
-          error: true,
+      if (ctrl.signal.aborted) return;
+      const errMsg = err instanceof Error ? err.message : 'Erro ao consultar a IA.';
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId ? { ...m, content: errMsg, error: true } : m
+        )
+      );
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const handlePeriodicReview = async (days: 7 | 30) => {
+    if (chatLoading || !configured) return;
+    chatAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    chatAbortRef.current = ctrl;
+
+    const label = days === 7 ? 'Revisão Semanal (últimos 7 dias)' : 'Revisão Mensal (últimos 30 dias)';
+    const cutoff = Date.now() - days * 86_400_000;
+    const dormantCutoff = Date.now() - 30 * 86_400_000;
+
+    const eligible = state.documents.filter(
+      (d) =>
+        d &&
+        !d.deletedAt &&
+        !d.isTutorial &&
+        !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked) &&
+        !isAiBlockedForDocument(d, state.spaces)
+    );
+
+    const recentDocs = eligible
+      .filter((d) => new Date(d.updatedAt).getTime() >= cutoff)
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+      .slice(0, 12);
+
+    const dormantDocs = eligible
+      .filter((d) => new Date(d.updatedAt).getTime() < dormantCutoff)
+      .slice(0, 4);
+
+    const sources: RetrievedNoteContext[] = [...recentDocs, ...dormantDocs].slice(0, 8).map((d) => ({
+      documentId: d.id,
+      title: d.title || 'Sem título',
+      spaceName: state.spaces.find((s) => s.id === d.spaceId)?.name || 'Espaço',
+      excerpt: stripHtmlToPlainText(d.content || '').slice(0, 300),
+      score: 100,
+    }));
+
+    const assistantId = `rev-${Date.now() + 1}`;
+    setMessages((prev) => [
+      ...prev,
+      { id: `u-${Date.now()}`, role: 'user', content: `📅 Gerar ${label}` },
+      { id: assistantId, role: 'assistant', content: '', sources },
+    ]);
+    setChatLoading(true);
+
+    try {
+      const recentBlock =
+        recentDocs.length > 0
+          ? recentDocs
+              .map(
+                (d) =>
+                  `- [[${d.title || 'Sem título'}]] (${new Date(d.updatedAt).toLocaleDateString('pt-BR')}): ${stripHtmlToPlainText(d.content || '').slice(0, 450)}`
+              )
+              .join('\n')
+          : 'Nenhuma nota editada neste período.';
+
+      const dormantBlock =
+        dormantDocs.length > 0
+          ? dormantDocs
+              .map((d) => `- [[${d.title || 'Sem título'}]] (última edição: ${new Date(d.updatedAt).toLocaleDateString('pt-BR')})`)
+              .join('\n')
+          : 'Nenhuma nota antiga parada.';
+
+      const finalReply = await streamAiText({
+        tier: 'pro',
+        signal: ctrl.signal,
+        onChunk: (_d, acc) => {
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantId ? { ...m, content: acc } : m))
+          );
         },
-      ]);
+        messages: [
+          {
+            role: 'system',
+            content:
+              'Você faz revisões periódicas de um sistema de conhecimento pessoal (PKM) em português do Brasil. Estruture a revisão em Markdown com:\n## Padrões e Temas Principais\n## Pendências e Ações em Aberto\n## Ideias Esquecidas para Retomar\n## Sugestão de Foco para o Próximo Período\nSempre cite os títulos usando [[Título da Nota]].',
+          },
+          {
+            role: 'user',
+            content: `Gere a ${label}.\n\nNOTAS CRIADAS/EDITADAS NO PERÍODO (${recentDocs.length}):\n${recentBlock}\n\nIDEIAS ANTIGAS PARADAS:\n${dormantBlock}`,
+          },
+        ],
+      });
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === assistantId ? { ...m, content: finalReply } : m))
+      );
+    } catch (err) {
+      if (ctrl.signal.aborted) return;
+      const errMsg = err instanceof Error ? err.message : 'Erro ao gerar revisão periódica.';
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId ? { ...m, content: errMsg, error: true } : m
+        )
+      );
     } finally {
       setChatLoading(false);
     }
@@ -313,45 +487,116 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
     showToast(`Tag #${cleanTag} adicionada à nota!`);
   };
 
-  const handleAiRefineOrganize = async () => {
-    if (!activeDoc || aiOrgLoading) return;
-    const plain = stripHtmlToPlainText(activeDoc.content || '');
-    setAiOrgLoading(true);
+  const activeDocAiBlocked = activeDoc ? isAiBlockedForDocument(activeDoc, state.spaces) : false;
+
+  const handlePkmGenerateTitleSummary = async () => {
+    if (!activeDoc || pkmBusy || activeDocAiBlocked) return;
+    setPkmBusy('title');
+    setPkmError(null);
     try {
-      const reply = await callAiChat([
-        {
-          role: 'system',
-          content:
-            'Responda em JSON válido com o formato {"summary": "resumo em 1 frase", "tags": ["tag1", "tag2", "tag3"]}. Use palavras simples sem # nas tags, em português.',
-        },
-        {
-          role: 'user',
-          content: `Título: ${activeDoc.title}\nConteúdo:\n${plain.slice(0, 3500)}`,
-        },
-      ]);
-      const match = reply.match(/\{[\s\S]*\}/);
-      if (match) {
-        const parsed = JSON.parse(match[0]) as { summary?: string; tags?: string[] };
-        if (parsed.summary) setAiOrgSummary(parsed.summary);
-        if (Array.isArray(parsed.tags)) {
-          setAiExtraTags(
-            parsed.tags
-              .map((t) => String(t).replace(/^#+/, '').trim().toLowerCase())
-              .filter(Boolean)
-              .slice(0, 6)
-          );
-        }
-      }
+      const res = await generateTitleAndSummaryWithAi(activeDoc, state.spaces);
+      setPkmTitleSummary(res);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Erro ao consultar IA.');
+      setPkmError(err instanceof Error ? err.message : 'Erro ao gerar título e resumo.');
     } finally {
-      setAiOrgLoading(false);
+      setPkmBusy(null);
     }
   };
 
-  const mergedTags = Array.from(
-    new Set([...(aiExtraTags ?? []), ...(localOrganize?.suggestedTags ?? [])])
-  ).slice(0, 8);
+  const handlePkmSuggestTags = async () => {
+    if (!activeDoc || pkmBusy || activeDocAiBlocked) return;
+    setPkmBusy('tags');
+    setPkmError(null);
+    try {
+      const res = await suggestTagsWithAi(activeDoc, state.documents, state.spaces);
+      setPkmTags(res);
+    } catch (err) {
+      setPkmError(err instanceof Error ? err.message : 'Erro ao sugerir tags.');
+    } finally {
+      setPkmBusy(null);
+    }
+  };
+
+  const handlePkmSuggestLinks = async () => {
+    if (!activeDoc || pkmBusy || activeDocAiBlocked) return;
+    setPkmBusy('links');
+    setPkmError(null);
+    try {
+      const res = await suggestSemanticLinksWithAi(activeDoc, state.documents, state.spaces);
+      setPkmLinks(res);
+    } catch (err) {
+      setPkmError(err instanceof Error ? err.message : 'Erro ao buscar links semânticos.');
+    } finally {
+      setPkmBusy(null);
+    }
+  };
+
+  const handlePkmExtractActions = async () => {
+    if (!activeDoc || pkmBusy || activeDocAiBlocked) return;
+    setPkmBusy('actions');
+    setPkmError(null);
+    try {
+      const res = await extractActionsAndDatesWithAi(activeDoc, state.spaces);
+      setPkmActions(res);
+      if (res.length === 0) showToast('Nenhuma tarefa ou prazo identificado nesta nota.');
+    } catch (err) {
+      setPkmError(err instanceof Error ? err.message : 'Erro ao extrair ações e datas.');
+    } finally {
+      setPkmBusy(null);
+    }
+  };
+
+  const handlePkmRunAll = async () => {
+    if (!activeDoc || pkmBusy || activeDocAiBlocked) return;
+    setPkmBusy('all');
+    setPkmError(null);
+    try {
+      const [ts, tags, links, actions] = await Promise.all([
+        generateTitleAndSummaryWithAi(activeDoc, state.spaces),
+        suggestTagsWithAi(activeDoc, state.documents, state.spaces),
+        suggestSemanticLinksWithAi(activeDoc, state.documents, state.spaces),
+        extractActionsAndDatesWithAi(activeDoc, state.spaces),
+      ]);
+      setPkmTitleSummary(ts);
+      setPkmTags(tags);
+      setPkmLinks(links);
+      setPkmActions(actions);
+    } catch (err) {
+      setPkmError(err instanceof Error ? err.message : 'Erro ao analisar nota com IA.');
+    } finally {
+      setPkmBusy(null);
+    }
+  };
+
+  const handleInsertMultipleTags = (tags: string[]) => {
+    if (!activeDoc || tags.length === 0) return;
+    const line = tags.map((t) => `#${t.replace(/^#+/, '').trim()}`).join(' ');
+    updateDocument(activeDoc.id, {
+      content: `${activeDoc.content || ''}<p>${line}</p>`,
+    });
+    showToast(`${tags.length} tags adicionadas à nota!`);
+  };
+
+  const handleSendActionToChecklist = (items: AiExtractedActionItem[]) => {
+    if (!activeDoc || items.length === 0) return;
+    const html = formatExtractedActionsHtml(items);
+    updateDocument(activeDoc.id, {
+      content: `${activeDoc.content || ''}<h3>Ações extraídas</h3>${html}`,
+    });
+    showToast(
+      items.length === 1
+        ? 'Tarefa adicionada ao checklist da nota!'
+        : `${items.length} tarefas adicionadas ao checklist!`
+    );
+  };
+
+  const handleSendActionToDaily = (item: AiExtractedActionItem) => {
+    const html = formatExtractedActionsHtml([item]);
+    const targetDoc = appendToDailyNote(html, item.dueDate, state.settings?.dailyNotesSpaceId ?? null);
+    showToast(`Enviado para "${targetDoc.title}"!`);
+  };
+
+  const offlineFallbackTags = localOrganize?.suggestedTags ?? [];
 
   return (
     <div
@@ -399,7 +644,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
               type="button"
               onClick={() => {
                 onClose();
-                setRoute({ page: 'settings' });
+                setRoute({ page: 'settings', tab: 'ai' });
               }}
               title="Configurar provedor e chave de IA"
               className="p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -419,13 +664,13 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
 
         {/* Tabs */}
         <div
-          className="grid grid-cols-3 gap-1 p-2 border-b shrink-0 text-[12px]"
+          className="grid grid-cols-4 gap-1 p-2 border-b shrink-0 text-[11.5px]"
           style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-sidebar)' }}
         >
           <button
             type="button"
             onClick={() => setTab('chat')}
-            className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
               tab === 'chat'
                 ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold shadow-xs'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
@@ -436,24 +681,35 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
           <button
             type="button"
             onClick={() => setTab('note')}
-            className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
               tab === 'note'
                 ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold shadow-xs'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
-            <Wand2 size={13} /> Nota Atual
+            <Wand2 size={13} /> Nota
           </button>
           <button
             type="button"
             onClick={() => setTab('organize')}
-            className={`py-1.5 px-2 rounded-lg font-medium flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
               tab === 'organize'
                 ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold shadow-xs'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
             }`}
           >
-            <Link2 size={13} /> Organizar
+            <Link2 size={13} /> PKM
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('study')}
+            className={`py-1.5 px-1.5 rounded-lg font-medium flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              tab === 'study'
+                ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] font-semibold shadow-xs'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+            }`}
+          >
+            <GraduationCap size={13} /> Estudar
           </button>
         </div>
 
@@ -485,13 +741,50 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                     type="button"
                     onClick={() => {
                       onClose();
-                      setRoute({ page: 'settings' });
+                      setRoute({ page: 'settings', tab: 'ai' });
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white cursor-pointer"
                     style={{ background: 'var(--accent)' }}
                   >
                     <Settings size={13} /> Abrir Configurações → Inteligência IA
                   </button>
+                </div>
+              )}
+
+              {configured && (
+                <div className="flex flex-wrap items-center gap-1.5 pb-1">
+                  <button
+                    type="button"
+                    disabled={chatLoading}
+                    onClick={() => void handlePeriodicReview(7)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                  >
+                    <Calendar size={12} style={{ color: 'var(--accent)' }} />
+                    Revisão Semanal (7d)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={chatLoading}
+                    onClick={() => void handlePeriodicReview(30)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                  >
+                    <Calendar size={12} style={{ color: 'var(--accent)' }} />
+                    Revisão Mensal (30d)
+                  </button>
+                  {chatLoading && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        chatAbortRef.current?.abort();
+                        setChatLoading(false);
+                      }}
+                      className="ml-auto px-2.5 py-1 rounded-xl text-[11px] font-semibold bg-red-500/15 text-red-500 cursor-pointer"
+                    >
+                      Parar
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -563,6 +856,26 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                         </button>
                       ))}
                     </div>
+                  )}
+                  {m.role === 'assistant' && !m.error && m.id.startsWith('rev-') && m.content && !chatLoading && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const title = `Revisão Periódica — ${new Date().toLocaleDateString('pt-BR')}`;
+                        const created = createDocument(
+                          state.settings?.dailyNotesSpaceId ?? null,
+                          title,
+                          '🗓️',
+                          null
+                        );
+                        updateDocument(created.id, { content: richAiMarkdownToHtml(m.content) });
+                        showToast(`Revisão salva como "${title}"!`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                    >
+                      Salvar revisão como nota
+                    </button>
                   )}
                 </div>
               ))}
@@ -754,7 +1067,7 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
           </div>
         )}
 
-        {/* ==================== TAB 3: AUTO-ORGANIZE ==================== */}
+        {/* ==================== TAB 3: AUTO-ORGANIZE (PHASE 2 PKM) ==================== */}
         {tab === 'organize' && (
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
             {!activeDoc || !localOrganize ? (
@@ -764,56 +1077,365 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
               >
                 <Link2 size={24} className="mx-auto text-[var(--text-muted)]" />
                 <div className="font-semibold text-[var(--text-primary)]">
-                  Abra uma nota para organizar automaticamente
+                  Abra uma nota para organizar com PKM + IA
                 </div>
                 <p>
-                  O Zurea sugere tags, links <code>[[...]]</code> e o melhor espaço destino — funciona inclusive 100% offline.
+                  Gere título, resumo para cards, tags inteligentes, links semânticos <code>[[...]]</code> e extraia tarefas/prazos automaticamente.
+                </p>
+              </div>
+            ) : activeDocAiBlocked ? (
+              <div
+                className="p-4 rounded-2xl border space-y-2 text-[12.5px]"
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }}
+              >
+                <div className="flex items-center gap-2 font-semibold text-red-500">
+                  <ShieldOff size={16} />
+                  <span>IA desativada por privacidade nesta nota</span>
+                </div>
+                <p className="text-[var(--text-secondary)]">
+                  Esta nota está protegida no Cofre ou marcada com <strong>Desativar IA</strong>. Nenhum conteúdo é enviado à API.
                 </p>
               </div>
             ) : (
               <>
+                {/* Top Header + Analyze All */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[12px] text-[var(--text-muted)] truncate">
-                    Analisando:{' '}
-                    <strong className="text-[var(--text-primary)]">{activeDoc.title}</strong>
+                    Nota:{' '}
+                    <strong className="text-[var(--text-primary)]">{activeDoc.title || 'Sem título'}</strong>
                   </div>
                   {configured && (
                     <button
                       type="button"
-                      disabled={aiOrgLoading}
-                      onClick={() => void handleAiRefineOrganize()}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold text-white cursor-pointer shrink-0 disabled:opacity-60"
+                      disabled={pkmBusy !== null}
+                      onClick={() => void handlePkmRunAll()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11.5px] font-semibold text-white cursor-pointer shrink-0 disabled:opacity-60"
                       style={{ background: 'var(--accent)' }}
                     >
-                      {aiOrgLoading ? (
+                      {pkmBusy === 'all' ? (
                         <Loader2 size={12} className="animate-spin" />
                       ) : (
                         <Sparkles size={12} />
                       )}
-                      Refinar com IA
+                      Analisar tudo
                     </button>
                   )}
                 </div>
 
-                {aiOrgSummary && (
-                  <div
-                    className="p-3 rounded-xl border text-[12px] text-[var(--text-primary)]"
-                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-                  >
-                    <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
-                      Resumo em 1 frase
-                    </div>
-                    {aiOrgSummary}
+                {pkmError && (
+                  <div className="p-3 rounded-xl border border-red-500/30 bg-red-500/10 text-[12px] text-red-600 dark:text-red-300">
+                    {pkmError}
                   </div>
                 )}
 
-                {/* Suggested Space */}
+                {/* 1. Title & Short Summary for Cards */}
+                <div
+                  className="p-3.5 rounded-xl border space-y-2.5"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Heading size={12} /> Título &amp; Resumo (Card)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!configured || pkmBusy !== null}
+                      onClick={() => void handlePkmGenerateTitleSummary()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {pkmBusy === 'title' ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} style={{ color: 'var(--accent)' }} />}
+                      Gerar
+                    </button>
+                  </div>
+
+                  {pkmTitleSummary ? (
+                    <div className="space-y-2 text-[12.5px]">
+                      <div className="p-2.5 rounded-lg border space-y-1" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}>
+                        <div className="text-[10.5px] text-[var(--text-muted)] uppercase">Título sugerido</div>
+                        <div className="font-semibold text-[var(--text-primary)]">{pkmTitleSummary.suggestedTitle}</div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateDocument(activeDoc.id, { title: pkmTitleSummary.suggestedTitle });
+                            showToast('Título atualizado!');
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-white cursor-pointer"
+                          style={{ background: 'var(--accent)' }}
+                        >
+                          <Check size={11} /> Aplicar título
+                        </button>
+                      </div>
+                      {pkmTitleSummary.shortSummary && (
+                        <div className="p-2.5 rounded-lg border space-y-1" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}>
+                          <div className="text-[10.5px] text-[var(--text-muted)] uppercase">Resumo curto para cards</div>
+                          <p className="text-[12px] text-[var(--text-secondary)] leading-relaxed">{pkmTitleSummary.shortSummary}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateDocument(activeDoc.id, { summary: pkmTitleSummary.shortSummary });
+                              showToast('Resumo salvo nos cards da nota!');
+                            }}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                            style={{ borderColor: 'var(--border-strong)' }}
+                          >
+                            <Check size={11} /> Salvar resumo no card
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : activeDoc.summary ? (
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      <strong>Resumo salvo:</strong> {activeDoc.summary}
+                    </p>
+                  ) : (
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      Gere um título objetivo e uma descrição curta exibida nos cards do Espaço.
+                    </p>
+                  )}
+                </div>
+
+                {/* 2. Auto-Tagging (Existing Workspace Tags + New Tags) */}
+                <div
+                  className="p-3.5 rounded-xl border space-y-2.5"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Hash size={12} /> Auto-tagging
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!configured || pkmBusy !== null}
+                      onClick={() => void handlePkmSuggestTags()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {pkmBusy === 'tags' ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} style={{ color: 'var(--accent)' }} />}
+                      Sugerir com IA
+                    </button>
+                  </div>
+
+                  {pkmTags ? (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {pkmTags.existingTags.map((tag) => (
+                          <button
+                            key={`ex-${tag}`}
+                            type="button"
+                            onClick={() => handleInsertTag(tag)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11.5px] font-semibold cursor-pointer hover:opacity-90"
+                            style={{
+                              background: 'var(--accent-soft)',
+                              borderColor: 'var(--accent)',
+                              color: 'var(--accent)',
+                            }}
+                            title="Tag já existente no app — clique para inserir"
+                          >
+                            <span>#{tag}</span>
+                            <span className="text-[9.5px] opacity-80">existente +</span>
+                          </button>
+                        ))}
+                        {pkmTags.newTags.map((tag) => (
+                          <button
+                            key={`new-${tag}`}
+                            type="button"
+                            onClick={() => handleInsertTag(tag)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                            style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)' }}
+                            title="Nova tag sugerida — clique para inserir"
+                          >
+                            <span>#{tag}</span>
+                            <span className="text-[10px] text-[var(--text-muted)]">+</span>
+                          </button>
+                        ))}
+                      </div>
+                      {pkmTags.existingTags.length + pkmTags.newTags.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleInsertMultipleTags([...pkmTags.existingTags, ...pkmTags.newTags])
+                          }
+                          className="text-[11.5px] font-semibold hover:underline cursor-pointer"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          Aceitar todas ({pkmTags.existingTags.length + pkmTags.newTags.length})
+                        </button>
+                      )}
+                    </div>
+                  ) : offlineFallbackTags.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {offlineFallbackTags.map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => handleInsertTag(tag)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                          style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-elevated)' }}
+                        >
+                          <span>#{tag}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">+</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      Clique em "Sugerir com IA" para categorizar com tags existentes ou novas.
+                    </p>
+                  )}
+                </div>
+
+                {/* 3. Semantic Links ([[WikiLinks]]) */}
+                <div
+                  className="p-3.5 rounded-xl border space-y-2.5"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                      <Link2 size={12} /> Links Semânticos ({mergedLinks.length})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!configured || pkmBusy !== null}
+                      onClick={() => void handlePkmSuggestLinks()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {pkmBusy === 'links' ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} style={{ color: 'var(--accent)' }} />}
+                      Buscar com IA
+                    </button>
+                  </div>
+
+                  {mergedLinks.length === 0 ? (
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      Nenhuma nova conexão encontrada ainda. Use "Buscar com IA" para análise semântica.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {mergedLinks.map((sug) => (
+                        <div
+                          key={sug.targetDocId}
+                          className="p-2.5 rounded-xl border flex items-center justify-between gap-2"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[12px] font-semibold text-[var(--text-primary)] truncate">
+                              [[{sug.targetTitle}]]
+                            </div>
+                            <div className="text-[11px] text-[var(--text-muted)] line-clamp-2">
+                              {sug.reason}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleInsertSuggestedLink(sug.targetDocId, sug.targetTitle)
+                            }
+                            className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
+                            style={{ borderColor: 'var(--border-strong)' }}
+                          >
+                            + Conectar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. Action Items, Deadlines & Assignees */}
+                <div
+                  className="p-3.5 rounded-xl border space-y-2.5"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                      <CheckSquare size={12} /> Ações, Prazos &amp; Responsáveis
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!configured || pkmBusy !== null}
+                      onClick={() => void handlePkmExtractActions()}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      {pkmBusy === 'actions' ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} style={{ color: 'var(--accent)' }} />}
+                      Extrair
+                    </button>
+                  </div>
+
+                  {pkmActions && pkmActions.length > 0 ? (
+                    <div className="space-y-2">
+                      {pkmActions.map((act, idx) => (
+                        <div
+                          key={`${act.task}-${idx}`}
+                          className="p-2.5 rounded-xl border space-y-1.5"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                        >
+                          <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                            {act.task}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--text-muted)]">
+                            {(act.dueDate || act.dueLabel) && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-subtle)]">
+                                <Calendar size={10} /> {act.dueLabel || act.dueDate}
+                              </span>
+                            )}
+                            {act.assignee && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[var(--bg-subtle)]">
+                                <User size={10} /> {act.assignee}
+                              </span>
+                            )}
+                            {act.priority && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] uppercase">
+                                {act.priority}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSendActionToChecklist([act])}
+                              className="px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+                              style={{ borderColor: 'var(--border-strong)' }}
+                            >
+                              + Checklist na nota
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSendActionToDaily(act)}
+                              className="px-2 py-1 rounded-lg border text-[11px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                            >
+                              📅 Enviar p/ Diário{act.dueDate ? ` (${act.dueDate})` : ''}
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                      {pkmActions.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleSendActionToChecklist(pkmActions)}
+                          className="w-full py-1.5 rounded-xl text-[12px] font-semibold text-white cursor-pointer"
+                          style={{ background: 'var(--accent)' }}
+                        >
+                          Inserir todas ({pkmActions.length}) como checklist na nota
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      Identifica tarefas, datas e responsáveis no texto para enviar ao checklist ou à Nota Diária.
+                    </p>
+                  )}
+                </div>
+
+                {/* 5. Suggested Space (Offline + Smart) */}
                 {localOrganize.suggestedSpace && (
                   <div
                     className="p-3.5 rounded-xl border space-y-2"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
                   >
-                    <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
                       <FolderInput size={12} /> Espaço recomendado
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -843,75 +1465,27 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                     </div>
                   </div>
                 )}
-
-                {/* Suggested [[WikiLinks]] */}
-                <div className="space-y-2">
-                  <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
-                    <Link2 size={12} /> Links sugeridos ({localOrganize.suggestedLinks.length})
-                  </div>
-                  {localOrganize.suggestedLinks.length === 0 ? (
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      Nenhuma nova sugestão de link para esta nota.
-                    </div>
-                  ) : (
-                    localOrganize.suggestedLinks.map((sug) => (
-                      <div
-                        key={sug.targetDocId}
-                        className="p-2.5 rounded-xl border flex items-center justify-between gap-2"
-                        style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
-                            [[{sug.targetTitle}]]
-                          </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate">
-                            {sug.reason}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleInsertSuggestedLink(sug.targetDocId, sug.targetTitle)
-                          }
-                          className="px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
-                          style={{ borderColor: 'var(--border-strong)' }}
-                        >
-                          + Conectar
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Suggested Tags */}
-                <div className="space-y-2">
-                  <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
-                    <Hash size={12} /> Tags sugeridas ({mergedTags.length})
-                  </div>
-                  {mergedTags.length === 0 ? (
-                    <div className="text-[12px] text-[var(--text-muted)]">
-                      Escreva um pouco mais ou clique em "Refinar com IA" para gerar sugestões de tags.
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {mergedTags.map((tag) => (
-                        <button
-                          key={tag}
-                          type="button"
-                          onClick={() => handleInsertTag(tag)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
-                          style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
-                        >
-                          <span>#{tag}</span>
-                          <span className="text-[10px] text-[var(--text-muted)]">+</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
               </>
             )}
           </div>
+        )}
+
+        {/* ==================== TAB 4: STUDY WITH AI (PHASE 3) ==================== */}
+        {tab === 'study' && (
+          <StudyWithAiPanel
+            activeDoc={activeDoc}
+            allDocuments={state.documents}
+            spaces={state.spaces}
+            configured={configured}
+            onUpdateDocument={(id, patch) => updateDocument(id, patch)}
+            onCreateMasterDocument={(spaceId, title, htmlContent) => {
+              const created = createDocument(spaceId, title, '🧠', null);
+              updateDocument(created.id, { content: htmlContent });
+              setRoute({ page: 'document', id: created.id });
+              onClose();
+            }}
+            onToast={showToast}
+          />
         )}
       </aside>
     </div>

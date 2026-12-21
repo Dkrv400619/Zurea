@@ -135,6 +135,7 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
         | 'showPageIcon'
         | 'isHidden'
         | 'isLocked'
+        | 'aiDisabled'
         | 'order'
         | 'isFavorite'
       >
@@ -183,7 +184,9 @@ export interface KnowledgeStoreState extends KnowledgeSliceData {
         | 'cardPreview'
         | 'cardSize'
         | 'content'
+        | 'summary'
         | 'mermaidCode'
+        | 'aiDisabled'
       >
     >
   ) => void;

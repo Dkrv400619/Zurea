@@ -140,7 +140,9 @@ interface WorkspaceContextValue {
         | 'cardPreview'
         | 'cardSize'
         | 'content'
+        | 'summary'
         | 'mermaidCode'
+        | 'aiDisabled'
       >
     >
   ) => void;
@@ -243,7 +245,12 @@ interface WorkspaceContextValue {
   deleteServerBackup: (backupId: string) => Promise<void>;
 }
 
-const WorkspaceMountedContext = createContext<boolean>(false);
+const globalCtxStore = globalThis as unknown as {
+  __zureaWorkspaceMountedCtx?: React.Context<boolean>;
+};
+const WorkspaceMountedContext =
+  globalCtxStore.__zureaWorkspaceMountedCtx ??
+  (globalCtxStore.__zureaWorkspaceMountedCtx = createContext<boolean>(false));
 
 /**
  * Thin lifecycle provider: boots IndexedDB, sync polling, attachment sync bridge,

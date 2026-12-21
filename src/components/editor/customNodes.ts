@@ -3,9 +3,11 @@ import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { ReactNodeViewRenderer, NodeViewWrapper, NodeViewContent, NodeViewProps } from '@tiptap/react';
 import React from 'react';
-import { ChevronDown, ChevronRight, Download, Eye, FileText, Loader2, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Eye, FileText, Loader2, Sparkles, Trash2, X } from 'lucide-react';
 import { isSafeEmbedUrl } from '../../core/security/sanitize';
 import { deleteAttachmentBlob, getOrFetchAttachmentBlob } from '../../store/attachmentsDb';
+import { summarizePdfBlobWithAi } from '../../core/ai/multimodalService';
+import { richAiMarkdownToHtml } from '../../core/ai/aiService';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -635,7 +637,7 @@ export const CommentMark = Mark.create({
   },
 });
 
-const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
+const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, editor, getPos, deleteNode }) => {
   const attachId = String(node.attrs.attachId || '');
   const fileName = String(node.attrs.fileName || 'arquivo.pdf');
   const mimeType = String(node.attrs.mimeType || 'application/pdf');
@@ -644,6 +646,7 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
 
   const [previewUrl, setPreviewUrl] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState<boolean>(false);
+  const [isSummarizingPdf, setIsSummarizingPdf] = React.useState<boolean>(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -694,6 +697,32 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const summarizePdf = async () => {
+    if (!attachId || isSummarizingPdf || !isPdf) return;
+    setIsSummarizingPdf(true);
+    setErrorMsg(null);
+    try {
+      const rec = await getOrFetchAttachmentBlob(attachId);
+      if (!rec?.blob) {
+        setErrorMsg('Arquivo PDF não encontrado no cache local/servidor.');
+        return;
+      }
+      const md = await summarizePdfBlobWithAi(rec.blob, fileName);
+      const html = richAiMarkdownToHtml(md);
+      const pos = typeof getPos === 'function' ? getPos() : undefined;
+      if (typeof pos === 'number' && editor.isEditable) {
+        const insertAt = Math.min(pos + node.nodeSize, editor.state.doc.content.size);
+        editor.chain().focus().insertContentAt(insertAt, `${html}<p></p>`).run();
+      } else if (editor.isEditable) {
+        editor.chain().focus().insertContent(html).run();
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Falha ao fichar PDF com IA.');
+    } finally {
+      setIsSummarizingPdf(false);
     }
   };
 
@@ -754,6 +783,27 @@ const AttachmentNodeView: React.FC<NodeViewProps> = ({ node, deleteNode }) => {
                 ? React.createElement(X, { size: 12 })
                 : React.createElement(Eye, { size: 12 }),
             isLoading ? 'Carregando…' : previewUrl ? 'Fechar' : 'Visualizar'
+          ),
+        isPdf &&
+          editor.isEditable &&
+          React.createElement(
+            'button',
+            {
+              type: 'button',
+              onClick: summarizePdf,
+              disabled: isSummarizingPdf || isLoading,
+              title: 'Gerar fichamento estruturado deste PDF usando Gemini multimodal',
+              className: 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-60',
+              style: {
+                borderColor: 'var(--accent)',
+                background: 'var(--accent-soft)',
+                color: 'var(--accent)',
+              },
+            },
+            isSummarizingPdf
+              ? React.createElement(Loader2, { size: 12, className: 'animate-spin' })
+              : React.createElement(Sparkles, { size: 12 }),
+            isSummarizingPdf ? 'Fichando…' : 'Fichar PDF'
           ),
         React.createElement(
           'button',

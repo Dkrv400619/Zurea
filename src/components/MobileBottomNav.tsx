@@ -130,7 +130,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
 
   const handleVaultAction = () => {
     if (!vaultEnabled) {
-      setRoute({ page: 'settings' });
+      setRoute({ page: 'settings', tab: 'security' });
       return;
     }
     if (isVaultUnlocked) {

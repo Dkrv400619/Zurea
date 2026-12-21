@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ChevronRight,
   Copy,
+  PanelLeft,
   PanelTop,
   Pin,
   PinOff,
@@ -70,6 +71,7 @@ export const NavigationChrome: React.FC = () => {
   const [historyMenu, setHistoryMenu] = useState<HistoryMenuState | null>(null);
   const tabScrollRef = useRef<HTMLDivElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const navSwipeRef = useRef<{ x: number; y: number } | null>(null);
 
   const data: NavDataSnapshot = useMemo(
     () => ({ spaces, documents, databases, entities, views, whiteboards, isVaultUnlocked }),
@@ -292,18 +294,51 @@ export const NavigationChrome: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Browser Navigation Bar: Back / Forward + Clickable Breadcrumbs + Tab Bar Toggle (hidden on mobile documents to avoid stacked headers) */}
+      {/* 2. Browser Navigation Bar: Sidebar trigger + Back / Forward + Clickable Breadcrumbs + Swipe shortcuts on mobile */}
       <div
+        onTouchStart={(e) => {
+          if (e.touches.length !== 1) return;
+          navSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }}
+        onTouchEnd={(e) => {
+          if (!navSwipeRef.current) return;
+          const start = navSwipeRef.current;
+          navSwipeRef.current = null;
+          const t = e.changedTouches[0];
+          if (!t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (dy > 48 && dy > Math.abs(dx) * 1.2) {
+            setSearchOpen(true);
+            return;
+          }
+          if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+            if (dx > 0) {
+              window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'));
+            } else {
+              window.dispatchEvent(new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'chat' } }));
+            }
+          }
+        }}
         className={`${
           route.page === 'document' ? 'hidden md:flex' : 'flex'
-        } h-9 px-2.5 sm:px-3.5 border-b items-center justify-between gap-2 min-w-0`}
+        } h-10 md:h-9 px-2 sm:px-3.5 border-b items-center justify-between gap-2 min-w-0 select-none`}
         style={{
           background: 'var(--bg-canvas)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        {/* Back / Forward Buttons */}
+        {/* Sidebar Button (Mobile) + Back / Forward Buttons */}
         <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'))}
+            title="Abrir barra lateral (Espaços)"
+            aria-label="Abrir barra lateral"
+            className="md:hidden p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+          >
+            <PanelLeft size={16} />
+          </button>
           <button
             type="button"
             disabled={prevValidIndex < 0}

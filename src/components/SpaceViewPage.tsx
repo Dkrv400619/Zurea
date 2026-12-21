@@ -715,11 +715,11 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
               </button>
 
               {/* Split Novo Button */}
-              <div className="relative inline-flex items-center ml-1">
+              <div className="relative inline-flex items-stretch h-8 sm:h-7 ml-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleCreateChild('page')}
-                  className="px-3 py-1 rounded-l-md text-[12.5px] font-medium text-white hover:opacity-90 cursor-pointer"
+                  className="inline-flex items-center justify-center px-3 h-full rounded-l-md text-[12.5px] leading-none font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: 'var(--accent)' }}
                 >
                   Novo
@@ -727,8 +727,9 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setNewMenuOpen((v) => !v)}
-                  className="px-1.5 py-1 rounded-r-md text-white border-l border-white/25 hover:opacity-90 cursor-pointer"
+                  className="inline-flex items-center justify-center w-7 h-full rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
                   style={{ background: 'var(--accent)' }}
+                  title="Opções de criação"
                 >
                   <ChevronDown size={14} />
                 </button>
@@ -909,7 +910,7 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
 
               {childDocs.map((doc) => {
                 const subCount = getSubCount(doc.id);
-                const snippet = stripHtml(doc.content).slice(0, 120);
+                const snippet = doc.summary || stripHtml(doc.content).slice(0, 120);
                 return (
                   <div
                     key={doc.id}
@@ -990,6 +991,11 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
                         )}
                         <span className="truncate">{doc.title}</span>
                       </div>
+                      {doc.summary && cardPreview !== 'content' && (
+                        <p className="text-[11.5px] text-[var(--text-secondary)] line-clamp-2 leading-snug">
+                          {doc.summary}
+                        </p>
+                      )}
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                         <span>
                           {subCount > 0

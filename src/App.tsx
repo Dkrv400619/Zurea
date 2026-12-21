@@ -147,13 +147,18 @@ const WorkspaceShell: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
-  const [aiDrawerTab, setAiDrawerTab] = useState<'chat' | 'note' | 'organize'>('chat');
+  const [aiDrawerTab, setAiDrawerTab] = useState<'chat' | 'note' | 'organize' | 'study'>('chat');
   const [aiTargetEntityId, setAiTargetEntityId] = useState<string | null>(null);
-  const edgeSwipeRef = useRef<{ startX: number; startY: number; active: boolean }>({
+  const edgeSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    mode: 'left-edge' | 'right-edge' | 'top-pull' | 'top-horiz' | null;
+  }>({
     startX: 0,
     startY: 0,
-    active: false,
+    mode: null,
   });
+  const [gestureHint, setGestureHint] = useState<string | null>(null);
   const drawerSwipeRef = useRef<{ startX: number; startY: number; dx: number }>({
     startX: 0,
     startY: 0,
@@ -178,7 +183,7 @@ const WorkspaceShell: React.FC = () => {
     const onOpenDrawer = () => setMobileMenuOpen(true);
     const onOpenAi = (ev: Event) => {
       const detail = (
-        ev as CustomEvent<{ tab?: 'chat' | 'note' | 'organize'; entityId?: string }>
+        ev as CustomEvent<{ tab?: 'chat' | 'note' | 'organize' | 'study'; entityId?: string }>
       ).detail;
       setAiDrawerTab(detail?.tab ?? 'chat');
       setAiTargetEntityId(detail?.entityId ?? null);
@@ -200,44 +205,146 @@ const WorkspaceShell: React.FC = () => {
     };
   }, []);
 
-  // Native-feeling left-edge swipe (initial 24px zone) to open the Mobile Sidebar Drawer
+  // Native-feeling mobile gestures:
+  // 1. Left-edge swipe right -> open Sidebar Drawer
+  // 2. Right-edge swipe left -> open AI Assistant Drawer
+  // 3. Top pull-down -> Quick Search (58px+) or Quick Capture (115px+)
+  // 4. Top-zone swipe right/left -> Go Back / Go Forward (or Sidebar / Quick Capture)
   useEffect(() => {
-    if (focusMode || mobileMenuOpen) return;
+    if (focusMode || mobileMenuOpen || aiDrawerOpen) return;
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      if (t.clientX <= 24) {
-        edgeSwipeRef.current = { startX: t.clientX, startY: t.clientY, active: true };
-      } else {
-        edgeSwipeRef.current.active = false;
-      }
-    };
-    const onTouchMove = (e: TouchEvent) => {
-      if (!edgeSwipeRef.current.active || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      const dx = t.clientX - edgeSwipeRef.current.startX;
-      const dy = Math.abs(t.clientY - edgeSwipeRef.current.startY);
-      if (dy > 32 && dy > dx) {
-        edgeSwipeRef.current.active = false;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [role="dialog"], [aria-modal="true"]')) {
+        edgeSwipeRef.current.mode = null;
         return;
       }
-      if (dx > 56 && dx > dy * 1.4) {
-        edgeSwipeRef.current.active = false;
-        setMobileMenuOpen(true);
+      const t = e.touches[0];
+      const w = window.innerWidth;
+      let mode: 'left-edge' | 'right-edge' | 'top-pull' | 'top-horiz' | null = null;
+      if (t.clientX <= 42) {
+        mode = 'left-edge';
+      } else if (t.clientX >= w - 36) {
+        mode = 'right-edge';
+      } else if (t.clientY <= 115) {
+        mode = 'top-pull';
+      }
+      edgeSwipeRef.current = { startX: t.clientX, startY: t.clientY, mode };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const cur = edgeSwipeRef.current;
+      if (!cur.mode || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - cur.startX;
+      const dy = t.clientY - cur.startY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (cur.mode === 'left-edge') {
+        if (absY > 36 && absY > dx) {
+          cur.mode = null;
+          setGestureHint(null);
+          return;
+        }
+        if (dx > 28) setGestureHint('☰ Abrir Espaços');
+        if (dx > 56 && dx > absY * 1.3) {
+          cur.mode = null;
+          setGestureHint(null);
+          setMobileMenuOpen(true);
+        }
+        return;
+      }
+
+      if (cur.mode === 'right-edge') {
+        if (absY > 36 && absY > absX) {
+          cur.mode = null;
+          setGestureHint(null);
+          return;
+        }
+        if (dx < -28) setGestureHint('✨ Abrir Assistente IA');
+        if (dx < -56 && absX > absY * 1.3) {
+          cur.mode = null;
+          setGestureHint(null);
+          setAiDrawerTab('chat');
+          setAiDrawerOpen(true);
+        }
+        return;
+      }
+
+      if (cur.mode === 'top-pull') {
+        // Switch to horizontal shortcut if swiping sideways in top header zone
+        if (absX > 30 && absX > absY * 1.4) {
+          cur.mode = 'top-horiz';
+        } else if (dy > 115 && dy > absX * 1.3) {
+          setGestureHint('⚡ Solte para Captura Rápida');
+        } else if (dy > 58 && dy > absX * 1.3) {
+          setGestureHint('🔍 Solte para Busca Rápida');
+        } else {
+          setGestureHint(null);
+        }
+        return;
+      }
+
+      if (cur.mode === 'top-horiz') {
+        if (dx > 45) setGestureHint('← Voltar / Espaços');
+        else if (dx < -45) setGestureHint('→ Avançar / Captura');
+        else setGestureHint(null);
       }
     };
-    const onTouchEnd = () => {
-      edgeSwipeRef.current.active = false;
+    const onTouchEnd = (e: TouchEvent) => {
+      const cur = edgeSwipeRef.current;
+      edgeSwipeRef.current.mode = null;
+      setGestureHint(null);
+      if (!cur.mode) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      const dx = t.clientX - cur.startX;
+      const dy = t.clientY - cur.startY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (cur.mode === 'top-pull' && dy > 58 && dy > absX * 1.3) {
+        if (dy > 115) {
+          useNavigationStore.getState().setQuickCaptureOpen(true);
+        } else {
+          setSearchOpen(true);
+        }
+        return;
+      }
+
+      if (cur.mode === 'top-horiz' && absX > 64 && absX > absY * 1.3) {
+        const nav = useNavigationStore.getState();
+        const activeTab = nav.tabs.find((tb) => tb.id === nav.activeTabId);
+        if (dx > 0) {
+          if (activeTab && activeTab.historyIndex > 0) {
+            nav.goBack();
+          } else {
+            setMobileMenuOpen(true);
+          }
+        } else {
+          if (activeTab && activeTab.historyIndex < activeTab.history.length - 1) {
+            nav.goForward();
+          } else {
+            nav.setQuickCaptureOpen(true);
+          }
+        }
+      }
+    };
+    const onTouchCancel = () => {
+      edgeSwipeRef.current.mode = null;
+      setGestureHint(null);
     };
     window.addEventListener('touchstart', onTouchStart, { passive: true });
     window.addEventListener('touchmove', onTouchMove, { passive: true });
     window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchCancel, { passive: true });
     return () => {
       window.removeEventListener('touchstart', onTouchStart);
       window.removeEventListener('touchmove', onTouchMove);
       window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, [focusMode, mobileMenuOpen]);
+  }, [focusMode, mobileMenuOpen, aiDrawerOpen, setSearchOpen]);
 
   // Vault Auto-Lock: inactivity timeout & visibilitychange (lockOnHidden)
   useEffect(() => {
@@ -497,6 +604,21 @@ const WorkspaceShell: React.FC = () => {
         mobileMenuOpen={mobileMenuOpen}
         onOpenSpacesDrawer={() => setMobileMenuOpen(true)}
       />
+
+      {/* Mobile Gesture Feedback Pill */}
+      {gestureHint && (
+        <div
+          className="zurea-no-print md:hidden fixed left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full border text-[12px] font-semibold shadow-lg backdrop-blur-md pointer-events-none"
+          style={{
+            top: 'calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 54px)',
+            background: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
+            borderColor: 'var(--accent)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          {gestureHint}
+        </div>
+      )}
 
       {/* Floating Exit Focus Mode Button (Zen Mode) */}
       {focusMode && (

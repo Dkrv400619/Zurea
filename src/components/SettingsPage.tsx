@@ -70,6 +70,7 @@ import {
   DEFAULT_HIGHLIGHT_COLORS,
   DEFAULT_TEXT_COLORS,
   NotificationPreferences,
+  SettingsTabId,
 } from '../types/workspace';
 import { uid } from '../utils/id';
 import {
@@ -89,19 +90,7 @@ import {
   SURFACE_THEMES,
 } from '../utils/appearance';
 
-type SettingsTab =
-  | 'appearance'
-  | 'editor'
-  | 'preferences'
-  | 'notifications'
-  | 'storage'
-  | 'ai'
-  | 'admin'
-  | 'lab'
-  | 'general'
-  | 'users'
-  | 'security'
-  | 'public-sharing';
+type SettingsTab = SettingsTabId;
 
 const ACCENT_PRESETS = [
   { label: 'Laranja', hex: '#c86d20' },
@@ -247,6 +236,7 @@ const SettingsDropdownSection: React.FC<{
 export const SettingsPage: React.FC = () => {
   const {
     state,
+    route,
     setTheme,
     setWorkspaceName,
     updateSettings,
@@ -280,7 +270,19 @@ export const SettingsPage: React.FC = () => {
     getPersistentStorageStatus().then(setStorageStatus).catch(() => {});
   }, []);
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const initialSettingsTab: SettingsTab =
+    route.page === 'settings' && route.tab && (route.tab !== 'admin' || isServerAdmin)
+      ? route.tab
+      : 'appearance';
+  const [activeTab, setActiveTab] = useState<SettingsTab>(initialSettingsTab);
+
+  // Deep-link directly to the requested settings tab whenever route.tab changes
+  useEffect(() => {
+    if (route.page === 'settings' && route.tab) {
+      if (route.tab === 'admin' && !isServerAdmin) return;
+      setActiveTab(route.tab);
+    }
+  }, [route, isServerAdmin]);
 
   useEffect(() => {
     const onOpenTab = (e: Event) => {

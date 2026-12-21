@@ -535,7 +535,7 @@ export const TutorialPage: React.FC = () => {
                   </div>
 
                   <button
-                    onClick={() => setRoute({ page: 'settings' })}
+                    onClick={() => setRoute({ page: 'settings', tab: 'general' })}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white cursor-pointer"
                     style={{ background: 'var(--accent)' }}
                   >

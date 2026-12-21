@@ -23,7 +23,17 @@ import {
   Maximize2,
   PanelTop,
   History,
+  Sparkles,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
+import {
+  getIndexedDocumentCount,
+  SemanticSearchHit,
+  semanticSearchNotes,
+  syncEmbeddingsIndex,
+} from '../core/ai/embeddingsService';
+import { isAiConfigured, loadAiConfig } from '../core/ai/aiClient';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
 import { useDatabaseStore } from '../store/stores/useDatabaseStore';
@@ -77,6 +87,80 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
 
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const [semanticMode, setSemanticMode] = useState(false);
+  const [semanticHits, setSemanticHits] = useState<SemanticSearchHit[]>([]);
+  const [semanticLoading, setSemanticLoading] = useState(false);
+  const [semanticError, setSemanticError] = useState<string | null>(null);
+  const [indexingState, setIndexingState] = useState<{
+    running: boolean;
+    done: number;
+    total: number;
+  }>({ running: false, done: 0, total: 0 });
+  const [indexCounts, setIndexCounts] = useState<{ indexedDocs: number; totalEligible: number }>({
+    indexedDocs: 0,
+    totalEligible: 0,
+  });
+
+  const aiCfg = loadAiConfig();
+  const geminiReady = aiCfg.provider === 'gemini' && isAiConfigured(aiCfg);
+
+  useEffect(() => {
+    void getIndexedDocumentCount(documents, spaces).then(setIndexCounts).catch(() => {});
+  }, [documents, spaces]);
+
+  useEffect(() => {
+    if (!semanticMode || !geminiReady) {
+      setSemanticHits([]);
+      setSemanticError(null);
+      return;
+    }
+    const q = query.trim();
+    if (q.length < 3) {
+      setSemanticHits([]);
+      setSemanticError(null);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(async () => {
+      setSemanticLoading(true);
+      setSemanticError(null);
+      try {
+        const hits = await semanticSearchNotes(q, documents, spaces, { limit: 6 });
+        if (!cancelled) setSemanticHits(hits);
+      } catch (err) {
+        if (!cancelled) {
+          setSemanticError(err instanceof Error ? err.message : 'Erro na busca semântica.');
+        }
+      } finally {
+        if (!cancelled) setSemanticLoading(false);
+      }
+    }, 420);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [semanticMode, geminiReady, query, documents, spaces]);
+
+  const handleRunEmbeddingsSync = async () => {
+    if (indexingState.running) return;
+    setIndexingState({ running: true, done: 0, total: 0 });
+    setSemanticError(null);
+    try {
+      await syncEmbeddingsIndex(documents, spaces, {
+        onProgress: (done, total) => setIndexingState({ running: true, done, total }),
+      });
+      const counts = await getIndexedDocumentCount(documents, spaces);
+      setIndexCounts(counts);
+      if (query.trim().length >= 3 && semanticMode) {
+        const hits = await semanticSearchNotes(query.trim(), documents, spaces, { limit: 6 });
+        setSemanticHits(hits);
+      }
+    } catch (err) {
+      setSemanticError(err instanceof Error ? err.message : 'Erro ao indexar embeddings.');
+    } finally {
+      setIndexingState({ running: false, done: 0, total: 0 });
+    }
+  };
 
   useEffect(() => {
     setQuery('');
@@ -436,16 +520,122 @@ const SearchModalInner: React.FC<{ setSearchOpen: (open: boolean) => void }> = (
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="Buscar documentos, views, whiteboards, entidades ou comandos..."
+            placeholder={
+              semanticMode
+                ? 'Busca semântica por significado (ex.: "como funciona prescrição")...'
+                : 'Buscar documentos, views, whiteboards, entidades ou comandos...'
+            }
             autoFocus
             className="flex-1 bg-transparent text-[14.5px] outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
+          {geminiReady && (
+            <button
+              type="button"
+              onClick={() => setSemanticMode((v) => !v)}
+              title="Ativar busca semântica por significado (Gemini Embeddings)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer shrink-0 transition-colors ${
+                semanticMode
+                  ? 'text-white'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+              }`}
+              style={
+                semanticMode
+                  ? { background: 'var(--accent)', borderColor: 'var(--accent)' }
+                  : { borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }
+              }
+            >
+              <Sparkles size={11} />
+              <span>Semântica</span>
+            </button>
+          )}
           <kbd className="text-[11px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
             ESC
           </kbd>
         </div>
 
-        <div className="max-h-80 overflow-y-auto p-1.5">
+        {semanticMode && (
+          <div
+            className="px-4 py-2 border-b flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+            style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+          >
+            <span className="text-[var(--text-secondary)]">
+              Índice vetorial (<code>text-embedding-004</code>):{' '}
+              <strong className="text-[var(--text-primary)]">
+                {indexCounts.indexedDocs}/{indexCounts.totalEligible}
+              </strong>{' '}
+              notas
+              {indexingState.running && indexingState.total > 0
+                ? ` · indexando ${indexingState.done}/${indexingState.total}…`
+                : ''}
+            </span>
+            <button
+              type="button"
+              disabled={indexingState.running}
+              onClick={() => void handleRunEmbeddingsSync()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
+              style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+            >
+              {indexingState.running ? (
+                <Loader2 size={11} className="animate-spin" />
+              ) : (
+                <RefreshCw size={11} />
+              )}
+              {indexCounts.indexedDocs === 0 ? 'Indexar agora' : 'Atualizar índice'}
+            </button>
+          </div>
+        )}
+
+        <div className="max-h-96 overflow-y-auto p-1.5">
+          {semanticMode && semanticError && (
+            <div className="m-1.5 p-2.5 rounded-xl border border-red-500/30 bg-red-500/10 text-[12px] text-red-600 dark:text-red-300">
+              {semanticError}
+            </div>
+          )}
+
+          {semanticMode && query.trim().length >= 3 && (
+            <div className="mb-2">
+              <div className="px-3 py-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
+                <Sparkles size={11} style={{ color: 'var(--accent)' }} />
+                <span>Resultados Semânticos</span>
+                {semanticLoading && <Loader2 size={11} className="animate-spin" />}
+              </div>
+              {!semanticLoading && semanticHits.length === 0 ? (
+                <div className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
+                  {indexCounts.indexedDocs === 0
+                    ? 'Clique em "Indexar agora" acima para vetorizar suas notas.'
+                    : 'Nenhuma nota semanticamente próxima encontrada.'}
+                </div>
+              ) : (
+                semanticHits.map((hit) => (
+                  <button
+                    key={`sem-${hit.documentId}`}
+                    type="button"
+                    onClick={() => {
+                      setRoute({ page: 'document', id: hit.documentId });
+                      setSearchOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                        {hit.title}
+                      </span>
+                      <span className="block text-[11.5px] text-[var(--text-muted)] truncate mt-0.5">
+                        {hit.excerpt}
+                      </span>
+                    </span>
+                    <span
+                      className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                      style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      {hit.score}%
+                    </span>
+                  </button>
+                ))
+              )}
+              <div className="my-1.5 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+            </div>
+          )}
           {results.length === 0 ? (
             <div className="py-8 text-center text-[13px] text-[var(--text-muted)]">
               Nenhum resultado encontrado para &ldquo;{query}&rdquo;.

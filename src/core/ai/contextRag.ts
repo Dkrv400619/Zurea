@@ -1,6 +1,7 @@
 import { DocumentItem, Space } from '../../types/workspace';
 import { extractStructuredWikiLinks } from '../../utils/backlinks';
 import { isItemLockedAndSealed } from '../security/vaultCrypto';
+import { isAiBlockedForDocument } from './aiService';
 
 export interface RetrievedNoteContext {
   documentId: string;
@@ -98,7 +99,8 @@ export function retrieveRelevantNotes(
       !d.deletedAt &&
       !d.isTutorial &&
       d.id !== excludeDocId &&
-      !isItemLockedAndSealed(d, spaces, isVaultUnlocked)
+      !isItemLockedAndSealed(d, spaces, isVaultUnlocked) &&
+      !isAiBlockedForDocument(d, spaces)
   );
 
   const scored: RetrievedNoteContext[] = [];

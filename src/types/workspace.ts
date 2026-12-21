@@ -198,6 +198,7 @@ export interface Space {
   showPageIcon?: boolean;
   isHidden?: boolean;
   isLocked?: boolean;
+  aiDisabled?: boolean;
   order?: number;
   isFavorite?: boolean;
   isTutorial?: boolean;
@@ -224,6 +225,7 @@ export interface Entity {
   icon?: string;
   coverUrl?: string;
   displayPrefs?: DocumentDisplayPrefs;
+  aiDisabled?: boolean;
   values: Record<string, FieldValue>;
   content: string;
   createdAt: string;
@@ -370,12 +372,14 @@ export interface DocumentItem {
   cardPreview?: 'cover' | 'content' | 'none';
   cardSize?: 'small' | 'medium' | 'large';
   content: string;
+  summary?: string;
   mermaidCode?: string;
   isPrivate: boolean;
   isDailyNote?: boolean;
   dailyDate?: string; // YYYY-MM-DD
   isTutorial?: boolean;
   isLocked?: boolean;
+  aiDisabled?: boolean;
   encryptedPayload?: EncryptedVaultPayload;
   createdAt: string;
   updatedAt: string;
@@ -412,6 +416,20 @@ export interface Whiteboard {
   updatedAt: string;
 }
 
+export type SettingsTabId =
+  | 'appearance'
+  | 'editor'
+  | 'preferences'
+  | 'notifications'
+  | 'storage'
+  | 'ai'
+  | 'admin'
+  | 'lab'
+  | 'general'
+  | 'users'
+  | 'security'
+  | 'public-sharing';
+
 export type AppRoute =
   | { page: 'home' }
   | { page: 'inbox' }
@@ -420,7 +438,7 @@ export type AppRoute =
   | { page: 'reports' }
   | { page: 'investigation' }
   | { page: 'tutorial' }
-  | { page: 'settings' }
+  | { page: 'settings'; tab?: SettingsTabId }
   | { page: 'trash' }
   | { page: 'templates' }
   | { page: 'space'; id: string; parentDocId?: string | null }

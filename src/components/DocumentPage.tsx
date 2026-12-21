@@ -62,6 +62,7 @@ import {
   serializeDocumentToMarkdown,
 } from '../core/export/markdownSerializer';
 import { exportNoteToPdf } from '../core/export/pdfExporter';
+import { isAiBlockedForDocument } from '../core/ai/aiService';
 import { CoverPickerPopover, IconPickerPopover } from './NotionMediaPickers';
 import {
   getPageTintStyle,
@@ -166,6 +167,10 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const isLongTitle = (doc?.title || '').trim().length > 36;
+  const aiLockedByVault = Boolean(
+    doc?.isLocked || doc?.encryptedPayload || spaces.find((s) => s.id === doc?.spaceId)?.isLocked
+  );
+  const aiBlocked = isAiBlockedForDocument(doc, spaces);
 
   // Auto-resize multiline title textarea cleanly on text or viewport changes
   useEffect(() => {
@@ -609,15 +614,16 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             </button>
             <button
               type="button"
+              disabled={aiBlocked}
               onClick={() =>
                 window.dispatchEvent(
                   new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
                 )
               }
-              aria-label="Assistente IA nesta nota"
-              title="Assistente IA nesta nota"
-              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-              style={{ color: 'var(--accent)' }}
+              aria-label={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
+              title={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
+              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
+              style={{ color: aiBlocked ? 'var(--text-muted)' : 'var(--accent)' }}
             >
               <Sparkles size={17} />
             </button>
@@ -651,6 +657,9 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   effectiveFontSize={effectiveFontSize}
                   effectivePageWidth={effectivePageWidth}
                   showPropertiesToggle
+                  aiDisabled={Boolean(doc.aiDisabled)}
+                  aiLockedByVault={aiLockedByVault}
+                  onToggleAiDisabled={(disabled) => updateDocument(doc.id, { aiDisabled: disabled })}
                   onUpdate={(next) => updateDocument(doc.id, { displayPrefs: next })}
                 />
               )}
@@ -761,6 +770,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
           <button
             type="button"
+            disabled={aiBlocked}
             onClick={() => {
               setExportMenuOpen(false);
               setPagePrefsOpen(false);
@@ -769,10 +779,14 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
               );
             }}
-            title="Assistente IA nesta nota (Resumir, Flashcards, Organizar — Alt+I)"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+            title={
+              aiBlocked
+                ? 'IA desativada por privacidade nesta nota'
+                : 'Assistente IA nesta nota (Resumir, Flashcards, Organizar — Alt+I)'
+            }
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
           >
-            <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+            <Sparkles size={14} style={{ color: aiBlocked ? 'var(--text-muted)' : 'var(--accent)' }} />
             <span className="hidden sm:inline">IA</span>
           </button>
 
@@ -1653,6 +1667,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               docKey={doc.id}
               content={doc.content}
               readOnly={Boolean(doc.displayPrefs?.readOnly)}
+              aiBlocked={aiBlocked}
               onChange={(html) => updateDocument(doc.id, { content: html })}
               onOpenMermaid={() => {
                 if (!doc.mermaidCode?.trim()) {
@@ -2022,7 +2037,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 onClick={() => {
                   setMobileActionsSheetOpen(false);
                   if (!vaultEnabled) {
-                    setRoute({ page: 'settings' });
+                    setRoute({ page: 'settings', tab: 'security' });
                     return;
                   }
                   void toggleDocumentLocked(doc.id, !doc.isLocked);

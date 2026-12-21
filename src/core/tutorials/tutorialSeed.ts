@@ -94,6 +94,7 @@ const TITLES = {
   t11: '11. Calendário, Linha do Tempo, Gráficos de Bases e Histórico Diário',
   t12: '12. Cofre Privado, Criptografia AES-256-GCM e Biometria',
   t13: '13. Flashcards (SM-2), Grafo Acionável, Assistente IA e Captura Inteligente',
+  t14: '14. Suíte Completa de IA com Gemini — Editor, PKM, Estudo e Busca Semântica',
 } as const;
 
 export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] } {
@@ -160,6 +161,7 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         pageCard('doc-tutorial-11', TITLES.t11, 'compact'),
         pageCard('doc-tutorial-12', TITLES.t12, 'compact'),
         pageCard('doc-tutorial-13', TITLES.t13, 'compact'),
+        pageCard('doc-tutorial-14', TITLES.t14, 'compact'),
       ].join(''),
       {
         cover: {
@@ -651,6 +653,109 @@ export function buildTutorialSeed(): { space: Space; documents: DocumentItem[] }
         cover: {
           type: 'gradient',
           value: 'linear-gradient(135deg, #0F172A 0%, #3730A3 50%, #0EA5E9 100%)',
+          positionY: 50,
+        },
+      }
+    ),
+
+    // 14
+    baseDoc(
+      'doc-tutorial-14',
+      TITLES.t14,
+      '✨',
+      [
+        callout(
+          'tip',
+          '<p>O Zurea integra uma <strong>suíte completa de IA com Google Gemini</strong> (também compatível com OpenAI, Groq e Ollama local). Suas chaves ficam salvas <strong>apenas no seu dispositivo</strong>, com roteamento inteligente entre modelo <strong>Flash</strong> (rápido) e <strong>Pro</strong> (análises profundas), streaming em tempo real e proteção automática de privacidade.</p>',
+          'Como funciona a IA no Zurea'
+        ),
+
+        '<h2>1. Configuração Inicial (Roteamento Flash vs. Pro)</h2>',
+        '<ol>' +
+          '<li><p>Abra <strong>Configurações → IA &amp; Integrações</strong>.</p></li>' +
+          '<li><p>Selecione <strong>Google Gemini</strong> (chave gratuita no Google AI Studio) e cole sua API Key.</p></li>' +
+          '<li><p>Confirme o <strong>Modelo rápido</strong> (ex.: <code>gemini-2.5-flash</code> — usado no editor, tags, títulos e quizzes) e o <strong>Modelo avançado / Pro</strong> (ex.: <code>gemini-2.5-pro</code> — usado em Chat RAG, Revisão Periódica e Nota-Mestre).</p></li>' +
+          '<li><p>Clique em <strong>Testar conexão</strong> e <strong>Salvar</strong>.</p></li>' +
+        '</ol>',
+
+        '<h2>2. Ações Diretas no Editor (/ia e Menu de Seleção)</h2>',
+        '<p>Você pode acionar a IA sem sair do texto de duas formas: <strong>selecionando qualquer trecho</strong> e clicando em <strong>✨ IA</strong> no menu flutuante, ou digitando <code>/ia</code> em uma linha vazia.</p>',
+        toggle(
+          'Ver todas as ações disponíveis no editor',
+          '<ul>' +
+            '<li><p><strong>Organizar rascunho:</strong> transforma anotações soltas em estrutura limpa com títulos e tópicos.</p></li>' +
+            '<li><p><strong>Resumo em níveis:</strong> gera <em>TL;DR (1 frase)</em>, <em>tópicos (bullet points)</em> ou <em>Resumo Executivo</em> com botão <strong>Inserir no topo</strong>.</p></li>' +
+            '<li><p><strong>Reescrita contextual:</strong> ajusta o tom (<em>formal</em>, <em>direto</em>, <em>técnico</em>, <em>didático</em>), corrige gramática/clareza ou expande um conceito.</p></li>' +
+            '<li><p><strong>Converter formato:</strong> transforma parágrafos em <strong>tabela Markdown</strong>, <strong>checklist de tarefas</strong> ou <strong>passo a passo numerado</strong>.</p></li>' +
+            '<li><p><strong>Continuar escrevendo:</strong> completa seu raciocínio usando o contexto anterior da nota.</p></li>' +
+          '</ul>',
+          true
+        ),
+        callout(
+          'info',
+          '<p><strong>Regra de segurança editorial:</strong> a IA <em>nunca</em> sobrescreve seu texto automaticamente. Ela exibe um cartão de <strong>Preview em streaming</strong> com botão <strong>Comparar (Original vs. Sugestão)</strong>, <strong>Parar</strong>, <strong>Substituir</strong>, <strong>Inserir no topo</strong>, <strong>Inserir abaixo</strong>, <strong>Tentar novamente</strong> e <strong>Descartar</strong>.</p>',
+          'Preview e Diff Não-Destrutivo'
+        ),
+
+        '<h2>3. Organização e PKM (Aba "PKM" no Assistente IA)</h2>',
+        '<p>Pressione <code>Alt+I</code> (ou clique em <strong>✨ IA</strong> no topo da nota) e abra a aba <strong>PKM</strong> para usar <em>Structured Outputs</em> (JSON Schema):</p>',
+        '<ul>' +
+          '<li><p><strong>Título &amp; Resumo (Card):</strong> sugere um título objetivo e uma descrição curta que fica salva nos <strong>cards da visualização do Espaço</strong>.</p></li>' +
+          '<li><p><strong>Auto-tagging:</strong> identifica tags que você <em>já usa no app</em> (destacadas como <code>existente</code>) e sugere novas apenas quando necessário, com aceite em 1 clique.</p></li>' +
+          '<li><p><strong>Links Semânticos:</strong> encontra outras notas relacionadas ao assunto atual e insere <code>[[WikiLinks]]</code> com justificativa.</p></li>' +
+          '<li><p><strong>Ações, Prazos e Responsáveis:</strong> extrai tarefas e datas do texto permitindo enviar para o <strong>checklist da nota</strong> ou direto para a <strong>Nota Diária da data extraída</strong>.</p></li>' +
+        '</ul>',
+
+        '<h2>4. Estudar com IA (Aba "Estudar")</h2>',
+        '<p>Na aba <strong>Estudar</strong> do Assistente IA (<code>Alt+I</code>), você tem 4 ferramentas de aprendizagem ativa:</p>',
+        '<ul>' +
+          '<li><p><strong>Flashcards:</strong> gera cartões estruturados (<em>Frente / Verso</em>) com prévia interativa de virar cartão, botão <strong>Salvar na nota (SM-2)</strong> e download em <strong>CSV compatível com Anki</strong>.</p></li>' +
+          '<li><p><strong>Quiz Comentado:</strong> gera questões de múltipla escolha e Verdadeiro/Falso baseadas estritamente na nota, com correção imediata, explicação do gabarito e placar final.</p></li>' +
+          '<li><p><strong>Técnica Feynman:</strong> explica a nota (ou um trecho colado) com analogias simples do dia a dia e aponta <strong>lacunas</strong> que ainda faltam aprofundar.</p></li>' +
+          '<li><p><strong>Nota-Mestre (Síntese de Múltiplas Notas):</strong> selecione 2 ou mais notas para consolidá-las em uma única nota-mestre sem redundâncias usando o modelo <code>Pro</code>.</p></li>' +
+        '</ul>',
+
+        '<h2>5. Busca Semântica, Chat RAG e Revisão Periódica</h2>',
+        '<ul>' +
+          '<li><p><strong>Busca Semântica (<code>Ctrl+K</code>):</strong> clique no botão <strong>✨ Semântica</strong> na barra de pesquisa e em <strong>Indexar agora</strong>. Suas notas são vetorizadas localmente com <code>text-embedding-004</code> no <code>IndexedDB</code> (atualização incremental apenas para notas alteradas) e ranqueadas por significado.</p></li>' +
+          '<li><p><strong>Chat RAG com Citações:</strong> na aba <strong>Chat</strong> (<code>Alt+I</code>), faça perguntas sobre todo o seu acervo — a IA busca por embeddings + palavras-chave, responde em streaming com o modelo <code>Pro</code> e exibe chips clicáveis das notas consultadas.</p></li>' +
+          '<li><p><strong>Revisão Semanal (7d) e Mensal (30d):</strong> clique nos botões de revisão no topo do Chat para gerar um panorama dos temas recentes, pendências abertas e ideias esquecidas, podendo salvar o resultado como nota.</p></li>' +
+        '</ul>',
+
+        '<h2>6. Multimodalidade Nativa do Gemini (Áudio, Foto/OCR e PDF)</h2>',
+        '<ul>' +
+          '<li><p><strong>Áudio → Nota estruturada:</strong> na <strong>Captura Rápida</strong> (<code>Alt+Shift+N</code>), clique em <strong>Áudio → IA</strong> para gravar pelo microfone ou em <strong>Arquivo áudio</strong> (<code>.mp3</code>, <code>.m4a</code>, <code>.wav</code>). O Gemini retorna uma nota limpa organizada em tópicos com tarefas extraídas.</p></li>' +
+          '<li><p><strong>Foto / OCR Inteligente:</strong> clique em <strong>Foto / OCR</strong> na Captura Rápida e envie foto de caderno, quadro branco ou livro — o Gemini transcreve e <strong>reconstrói tabelas em Markdown real</strong>.</p></li>' +
+          '<li><p><strong>Fichamento de PDF:</strong> ao anexar qualquer PDF em uma nota, clique no botão <strong>✨ Fichar PDF</strong> no próprio card do anexo para inserir automaticamente um fichamento estruturado logo abaixo do arquivo.</p></li>' +
+        '</ul>',
+
+        '<h2>7. Trava de Privacidade (aiDisabled &amp; Cofre)</h2>',
+        callout(
+          'warning',
+          '<p>Qualquer nota dentro do <strong>Cofre</strong> ou marcada com <strong>Desativar IA nesta nota</strong> (no botão <code>T</code> → <em>Personalizar página</em>) é <strong>100% bloqueada</strong>: os botões de IA são desabilitados na interface, nenhum conteúdo sai do dispositivo e eventuais vetores de embeddings são removidos automaticamente.</p>',
+          'Privacidade Garantida'
+        ),
+
+        '<h2>7. Dicas extras no Celular &amp; PDF</h2>',
+        '<ul>' +
+          '<li><p><strong>Títulos interativos no celular:</strong> um <strong>toque rápido</strong> no título expande ou recolhe a seção sem abrir o teclado; <strong>segurar por meio segundo</strong> abre o editor para alterar o texto do título.</p></li>' +
+          '<li><p><strong>Exportar PDF A4:</strong> no navegador/desktop abre a impressão editorial multipágina; no <strong>Android APK</strong> gera diretamente um arquivo <code>.pdf</code> A4 multipágina pronto para salvar ou compartilhar.</p></li>' +
+        '</ul>',
+
+        '<h2>8. Checklist prático — experimente agora</h2>',
+        taskList([
+          { text: 'Selecione um parágrafo desta nota, clique em <strong>✨ IA → Reescrever: tom direto</strong> e teste o botão <strong>Comparar</strong>' },
+          { text: 'Digite <code>/ia</code> em uma nova linha para ver todos os comandos rápidos no editor' },
+          { text: 'Pressione <code>Alt+I</code> → aba <strong>PKM</strong> → clique em <strong>Analisar tudo</strong>' },
+          { text: 'Pressione <code>Alt+I</code> → aba <strong>Estudar</strong> → gere um <strong>Quiz Comentado</strong> ou <strong>Flashcards (Anki CSV)</strong>' },
+          { text: 'Pressione <code>Ctrl+K</code> → ative <strong>✨ Semântica</strong> → clique em <strong>Indexar agora</strong>' },
+        ]),
+        `<p>Voltar ao mapa completo: ${wiki('doc-tutorial-01', TITLES.t01)} · Ver Cofre e Criptografia: ${wiki('doc-tutorial-12', TITLES.t12)}.</p>`,
+      ].join(''),
+      {
+        cover: {
+          type: 'gradient',
+          value: 'linear-gradient(135deg, #1E1B4B 0%, #4F46E5 50%, #06B6D4 100%)',
           positionY: 50,
         },
       }

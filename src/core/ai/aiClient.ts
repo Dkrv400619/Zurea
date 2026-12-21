@@ -4,6 +4,8 @@ export interface AiConfig {
   provider: AiProviderId;
   apiKey: string;
   model: string;
+  /** Optional heavier/reasoning model used for deep synthesis, multi-note summaries & RAG chat */
+  proModel?: string;
   baseUrl?: string;
   temperature?: number;
 }
@@ -26,6 +28,7 @@ export const AI_PROVIDER_PRESETS: Record<
     label: string;
     requiresKey: boolean;
     defaultModel: string;
+    defaultProModel: string;
     suggestedModels: string[];
     defaultBaseUrl: string;
     keyHint: string;
@@ -36,6 +39,7 @@ export const AI_PROVIDER_PRESETS: Record<
     label: 'Google Gemini',
     requiresKey: true,
     defaultModel: 'gemini-2.5-flash',
+    defaultProModel: 'gemini-2.5-pro',
     suggestedModels: ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-pro'],
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     keyHint: 'AIza...',
@@ -45,6 +49,7 @@ export const AI_PROVIDER_PRESETS: Record<
     label: 'OpenAI',
     requiresKey: true,
     defaultModel: 'gpt-4o-mini',
+    defaultProModel: 'gpt-4o',
     suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
     defaultBaseUrl: 'https://api.openai.com/v1',
     keyHint: 'sk-...',
@@ -53,7 +58,8 @@ export const AI_PROVIDER_PRESETS: Record<
   groq: {
     label: 'Groq (Ultrarrápido)',
     requiresKey: true,
-    defaultModel: 'llama-3.3-70b-versatile',
+    defaultModel: 'llama-3.1-8b-instant',
+    defaultProModel: 'llama-3.3-70b-versatile',
     suggestedModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768'],
     defaultBaseUrl: 'https://api.groq.com/openai/v1',
     keyHint: 'gsk_...',
@@ -63,6 +69,7 @@ export const AI_PROVIDER_PRESETS: Record<
     label: 'Ollama (Local / Privado)',
     requiresKey: false,
     defaultModel: 'llama3.2',
+    defaultProModel: 'llama3.2',
     suggestedModels: ['llama3.2', 'qwen2.5:7b', 'gemma2:9b', 'mistral'],
     defaultBaseUrl: 'http://localhost:11434',
     keyHint: '(não precisa de chave)',
@@ -93,6 +100,10 @@ export function loadAiConfig(): AiConfig {
       provider,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : preset.defaultModel,
+      proModel:
+        typeof parsed.proModel === 'string' && parsed.proModel.trim()
+          ? parsed.proModel.trim()
+          : preset.defaultProModel,
       baseUrl:
         typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim()
           ? parsed.baseUrl.trim().replace(/\/+$/, '')
