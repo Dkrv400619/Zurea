@@ -25,6 +25,8 @@ import {
   Upload,
   GitBranch,
   ListTree,
+  Search,
+  Info,
 } from 'lucide-react';
 import { aiMarkdownToHtml } from '../core/ai/contextRag';
 import { exportNoteToPdf } from '../core/export/pdfExporter';
@@ -480,10 +482,29 @@ export const EntityDetailPage: React.FC<{
 
             {moreMenuOpen && (
               <div
-                className="absolute right-0 top-full mt-1.5 w-60 rounded-xl border shadow-xl py-1.5 z-50 text-[13px]"
-                style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+                className="absolute right-0 top-full mt-1.5 w-64 rounded-xl border shadow-xl py-1.5 z-50 text-[13px]"
+                style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--toolbar-border)', boxShadow: 'var(--shadow-float)' }}
                 onClick={(e) => e.stopPropagation()}
               >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreMenuOpen(false);
+                    window.dispatchEvent(
+                      new CustomEvent('zurea:open-find-replace', { detail: { replace: true } })
+                    );
+                  }}
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <Search size={14} className="text-[var(--text-muted)] shrink-0" />
+                    <span>Localizar e substituir</span>
+                  </span>
+                  <span className="text-[10.5px] text-[var(--text-muted)] font-mono">Ctrl+H</span>
+                </button>
+
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
                 <button
                   type="button"
                   onClick={() => {
@@ -616,6 +637,63 @@ export const EntityDetailPage: React.FC<{
                   <Printer size={14} className="text-[var(--text-muted)] shrink-0" />
                   <span>Imprimir / Salvar PDF</span>
                 </button>
+
+                <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                {/* Informações da nota */}
+                {(() => {
+                  const plain = (entity.content || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+                  const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+                  const chars = plain.length;
+                  const fmt = (iso?: string) => {
+                    if (!iso) return '—';
+                    const d = new Date(iso);
+                    return Number.isNaN(d.getTime())
+                      ? '—'
+                      : d.toLocaleString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                  };
+                  return (
+                    <div
+                      className="mx-1.5 px-2.5 py-2 rounded-xl space-y-1.5 text-[11.5px]"
+                      style={{ background: 'var(--surface-1)' }}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
+                        <Info size={11} />
+                        <span>Informações</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <div className="rounded-lg px-2 py-1" style={{ background: 'var(--bg-canvas)' }}>
+                          <div className="text-[10px] text-[var(--text-muted)]">Palavras</div>
+                          <div className="font-semibold text-[var(--text-primary)] tabular-nums">
+                            {words.toLocaleString('pt-BR')}
+                          </div>
+                        </div>
+                        <div className="rounded-lg px-2 py-1" style={{ background: 'var(--bg-canvas)' }}>
+                          <div className="text-[10px] text-[var(--text-muted)]">Caracteres</div>
+                          <div className="font-semibold text-[var(--text-primary)] tabular-nums">
+                            {chars.toLocaleString('pt-BR')}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="space-y-0.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>Criada em:</span>
+                          <span className="text-[var(--text-secondary)] tabular-nums">{fmt(entity.createdAt)}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span>Editada em:</span>
+                          <span className="text-[var(--text-secondary)] tabular-nums">{fmt(entity.updatedAt)}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 

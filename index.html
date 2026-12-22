@@ -33,7 +33,8 @@
           var ap = JSON.parse(raw);
           var root = document.documentElement;
           var theme = ap.theme || 'pure';
-          var isDark = theme === 'graphite' || theme === 'amoled';
+          var darkThemes = ['graphite', 'amoled', 'nord-night', 'forest-night', 'midnight-plum', 'espresso'];
+          var isDark = darkThemes.indexOf(theme) !== -1;
           root.dataset.theme = theme;
           if (ap.accentColor) root.dataset.accent = ap.accentColor;
           if (ap.uiDensity) root.dataset.density = ap.uiDensity;

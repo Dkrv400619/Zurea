@@ -377,7 +377,12 @@ export const useWorkspaceSyncStore = create<WorkspaceSyncStoreState>((set, get) 
 
   toggleTheme: () => {
     const curr = normalizeSurfaceTheme(get().theme);
-    const order = ['pure', 'warm-paper', 'graphite', 'amoled'] as const;
+    const order: readonly import('../../types/workspace').SurfaceTheme[] = [
+      'pure',
+      'warm-paper',
+      'graphite',
+      'amoled',
+    ];
     const idx = order.indexOf(curr);
     const next = order[(idx + 1) % order.length];
     get().setTheme(next);

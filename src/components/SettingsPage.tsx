@@ -41,6 +41,9 @@ import {
   Type,
   Check,
   ChevronDown,
+  Info,
+  ExternalLink,
+  GitBranch,
 } from 'lucide-react';
 import { ServerBackupItem, useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
@@ -461,6 +464,12 @@ export const SettingsPage: React.FC = () => {
           keywords: 'zen foco experimental recursos',
           icon: <FlaskConical size={15} />,
         },
+        {
+          id: 'about',
+          label: 'Sobre o App',
+          keywords: 'sobre versao git 2.5.0 licenca github changelog plataforma ambiente',
+          icon: <Info size={15} />,
+        },
       ],
     },
   ];
@@ -853,42 +862,48 @@ export const SettingsPage: React.FC = () => {
                       <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
                         Tema claro preferido
                       </div>
-                      <select
-                        value={ap.preferredLightTheme ?? 'pure'}
-                        onChange={(e) =>
-                          updateAppearance({
-                            preferredLightTheme: e.target.value as 'pure' | 'warm-paper',
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
-                        style={{ borderColor: 'var(--border-strong)' }}
-                      >
-                        <option value="pure">Puro</option>
-                        <option value="warm-paper">Papel Quente</option>
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
-                        Tema escuro preferido
+                        <select
+                          value={ap.preferredLightTheme ?? 'pure'}
+                          onChange={(e) =>
+                            updateAppearance({
+                              preferredLightTheme: e.target.value as import('../types/workspace').LightSurfaceTheme,
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          {SURFACE_THEMES.filter((t) => !t.isDark).map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                      <select
-                        value={ap.preferredDarkTheme ?? 'graphite'}
-                        onChange={(e) =>
-                          updateAppearance({
-                            preferredDarkTheme: e.target.value as 'graphite' | 'amoled',
-                          })
-                        }
-                        className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
-                        style={{ borderColor: 'var(--border-strong)' }}
-                      >
-                        <option value="graphite">Grafite</option>
-                        <option value="amoled">AMOLED (Preto puro)</option>
-                      </select>
+                      <div className="space-y-1">
+                        <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
+                          Tema escuro preferido
+                        </div>
+                        <select
+                          value={ap.preferredDarkTheme ?? 'graphite'}
+                          onChange={(e) =>
+                            updateAppearance({
+                              preferredDarkTheme: e.target.value as import('../types/workspace').DarkSurfaceTheme,
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg border text-[13px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                          style={{ borderColor: 'var(--border-strong)' }}
+                        >
+                          {SURFACE_THEMES.filter((t) => t.isDark).map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   {SURFACE_THEMES.map((tm) => {
                     const active = effectiveTheme === tm.id;
                     return (
@@ -1963,6 +1978,291 @@ export const SettingsPage: React.FC = () => {
                       <Plus size={12} /> Adicionar
                     </button>
                   </div>
+                </SettingsDropdownSection>
+
+                {/* Personalização dos Títulos H1–H4 (Cores & Bordas do Bloco) */}
+                <SettingsDropdownSection
+                  title="Estilo dos Títulos (H1 – H4)"
+                  subtitle="Personalize cor do texto, fundo e bordas separadas de bloco para cada nível de título em todas as notas"
+                  badge="H1–H4"
+                  defaultOpen
+                >
+                  {(() => {
+                    const currentStyles = ed.headingLevelStyles ?? {};
+                    const setLevelStyle = (
+                      lvl: 'h1' | 'h2' | 'h3' | 'h4',
+                      patch: Partial<import('../types/workspace').HeadingLevelStyle> | null
+                    ) => {
+                      const next = { ...currentStyles };
+                      if (patch === null) {
+                        delete next[lvl];
+                      } else {
+                        next[lvl] = { ...(next[lvl] ?? {}), ...patch };
+                      }
+                      updateEditor({ headingLevelStyles: next });
+                    };
+
+                    const applyHeadingPreset = (
+                      preset: 'default' | 'blocks' | 'boxes' | 'editorial' | 'minimal'
+                    ) => {
+                      if (preset === 'default') {
+                        updateEditor({ headingLevelStyles: {} });
+                      } else if (preset === 'blocks') {
+                        updateEditor({
+                          headingLevelStyles: {
+                            h1: { color: '#4f46e5', bgColor: 'rgba(79,70,229,0.10)', borderStyle: 'left', borderColor: '#4f46e5' },
+                            h2: { color: '#0891b2', bgColor: 'rgba(8,145,178,0.09)', borderStyle: 'left', borderColor: '#0891b2' },
+                            h3: { color: '#059669', bgColor: 'rgba(5,150,105,0.08)', borderStyle: 'left', borderColor: '#059669' },
+                            h4: { color: '#d97706', bgColor: 'rgba(217,119,6,0.08)', borderStyle: 'bottom', borderColor: '#d97706' },
+                          },
+                        });
+                      } else if (preset === 'boxes') {
+                        updateEditor({
+                          headingLevelStyles: {
+                            h1: { borderStyle: 'box', borderColor: '#6366f1', bgColor: 'rgba(99,102,241,0.08)' },
+                            h2: { borderStyle: 'box', borderColor: '#0ea5e9', bgColor: 'rgba(14,165,233,0.07)' },
+                            h3: { borderStyle: 'left', borderColor: '#10b981' },
+                            h4: { borderStyle: 'bottom', borderColor: '#94a3b8' },
+                          },
+                        });
+                      } else if (preset === 'editorial') {
+                        updateEditor({
+                          headingLevelStyles: {
+                            h1: { borderStyle: 'top-bottom', borderColor: '#64748b' },
+                            h2: { borderStyle: 'bottom', borderColor: '#4f46e5' },
+                            h3: { borderStyle: 'left', borderColor: '#4f46e5' },
+                            h4: { borderStyle: 'none' },
+                          },
+                        });
+                      } else if (preset === 'minimal') {
+                        updateEditor({
+                          headingLevelStyles: {
+                            h1: { borderStyle: 'none' },
+                            h2: { borderStyle: 'none' },
+                            h3: { borderStyle: 'none' },
+                            h4: { borderStyle: 'none' },
+                          },
+                        });
+                      }
+                    };
+
+                    const levels: Array<{
+                      key: 'h1' | 'h2' | 'h3' | 'h4';
+                      label: string;
+                      sample: string;
+                      sampleSize: string;
+                    }> = [
+                      { key: 'h1', label: 'H1', sample: 'Título Principal (H1)', sampleSize: '18px' },
+                      { key: 'h2', label: 'H2', sample: 'Seção Secundária (H2)', sampleSize: '15.5px' },
+                      { key: 'h3', label: 'H3', sample: 'Subtítulo de Tópico (H3)', sampleSize: '14px' },
+                      { key: 'h4', label: 'H4', sample: 'SUBCATEGORIA (H4)', sampleSize: '12px' },
+                    ];
+
+                    return (
+                      <div className="space-y-3">
+                        {/* Quick Presets */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11.5px] font-medium text-[var(--text-muted)] mr-1">
+                            Modelos rápidos:
+                          </span>
+                          {(
+                            [
+                              { id: 'default', label: 'Padrão' },
+                              { id: 'blocks', label: 'Blocos Coloridos' },
+                              { id: 'boxes', label: 'Caixas Separadas' },
+                              { id: 'editorial', label: 'Editorial' },
+                              { id: 'minimal', label: 'Minimalista' },
+                            ] as const
+                          ).map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => applyHeadingPreset(p.id)}
+                              className="px-2.5 py-1 rounded-lg border text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }}
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        {/* Per-level cards */}
+                        <div className="space-y-2.5">
+                          {levels.map(({ key, label, sample, sampleSize }) => {
+                            const cfg = currentStyles[key] ?? {};
+                            const bStyle = cfg.borderStyle ?? '';
+                            const previewBorderColor = cfg.borderColor || 'var(--accent)';
+                            const borderExtra: React.CSSProperties =
+                              bStyle === 'left'
+                                ? { borderLeft: `3.5px solid ${previewBorderColor}`, padding: '4px 10px', borderRadius: '0 8px 8px 0' }
+                                : bStyle === 'bottom'
+                                  ? { borderBottom: `2px solid ${previewBorderColor}`, paddingBottom: '4px' }
+                                  : bStyle === 'box'
+                                    ? { border: `1.5px solid ${previewBorderColor}`, padding: '5px 10px', borderRadius: '10px' }
+                                    : bStyle === 'top-bottom'
+                                      ? { borderTop: `1.5px solid ${previewBorderColor}`, borderBottom: `1.5px solid ${previewBorderColor}`, padding: '4px 8px' }
+                                      : {};
+                            const previewStyle: React.CSSProperties = {
+                              fontSize: sampleSize,
+                              fontWeight: key === 'h1' ? 800 : key === 'h2' ? 700 : 650,
+                              color: cfg.color || 'var(--text-primary)',
+                              background: cfg.bgColor || 'transparent',
+                              ...borderExtra,
+                              ...(cfg.bgColor ? { padding: '5px 10px', borderRadius: '8px' } : {}),
+                            };
+
+                            return (
+                              <div
+                                key={key}
+                                className="p-3 rounded-xl border space-y-2.5"
+                                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                                    <span
+                                      className="px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0"
+                                      style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                                    >
+                                      {label}
+                                    </span>
+                                    <div className="truncate flex-1" style={previewStyle}>
+                                      {sample}
+                                    </div>
+                                  </div>
+                                  {(cfg.color || cfg.bgColor || cfg.borderStyle || cfg.borderColor) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setLevelStyle(key, null)}
+                                      className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 cursor-pointer shrink-0"
+                                      title={`Restaurar ${label} padrão`}
+                                    >
+                                      <RotateCcw size={11} /> Reset
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11.5px]">
+                                  {/* Cor do texto */}
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[var(--text-muted)]">
+                                      <span>Cor texto</span>
+                                      {cfg.color && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setLevelStyle(key, { color: undefined })}
+                                          className="text-[10px] hover:underline cursor-pointer"
+                                        >
+                                          Limpar
+                                        </button>
+                                      )}
+                                    </div>
+                                    <label
+                                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer"
+                                      style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <input
+                                        type="color"
+                                        value={cfg.color?.startsWith('#') ? cfg.color : '#4f46e5'}
+                                        onChange={(e) => setLevelStyle(key, { color: e.target.value })}
+                                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                                      />
+                                      <span className="truncate text-[var(--text-secondary)]">
+                                        {cfg.color || 'Tema'}
+                                      </span>
+                                    </label>
+                                  </div>
+
+                                  {/* Cor de fundo */}
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[var(--text-muted)]">
+                                      <span>Fundo bloco</span>
+                                      {cfg.bgColor && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setLevelStyle(key, { bgColor: undefined })}
+                                          className="text-[10px] hover:underline cursor-pointer"
+                                        >
+                                          Limpar
+                                        </button>
+                                      )}
+                                    </div>
+                                    <label
+                                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer"
+                                      style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <input
+                                        type="color"
+                                        value={cfg.bgColor?.startsWith('#') ? cfg.bgColor : '#e0e7ff'}
+                                        onChange={(e) => setLevelStyle(key, { bgColor: e.target.value })}
+                                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                                      />
+                                      <span className="truncate text-[var(--text-secondary)]">
+                                        {cfg.bgColor ? 'Ativo' : 'Nenhum'}
+                                      </span>
+                                    </label>
+                                  </div>
+
+                                  {/* Estilo da borda */}
+                                  <div className="space-y-1">
+                                    <div className="text-[var(--text-muted)]">Borda do bloco</div>
+                                    <select
+                                      value={cfg.borderStyle ?? ''}
+                                      onChange={(e) =>
+                                        setLevelStyle(key, {
+                                          borderStyle: (e.target.value || undefined) as
+                                            | import('../types/workspace').HeadingBorderStyle
+                                            | undefined,
+                                        })
+                                      }
+                                      className="w-full px-2 py-1.5 rounded-lg border text-[11.5px] bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none"
+                                      style={{ borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <option value="">Padrão</option>
+                                      <option value="none">Sem borda</option>
+                                      <option value="left">Borda esquerda</option>
+                                      <option value="bottom">Linha inferior</option>
+                                      <option value="box">Caixa completa</option>
+                                      <option value="top-bottom">Topo e base</option>
+                                    </select>
+                                  </div>
+
+                                  {/* Cor da borda */}
+                                  <div className="space-y-1">
+                                    <div className="flex items-center justify-between text-[var(--text-muted)]">
+                                      <span>Cor borda</span>
+                                      {cfg.borderColor && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setLevelStyle(key, { borderColor: undefined })}
+                                          className="text-[10px] hover:underline cursor-pointer"
+                                        >
+                                          Limpar
+                                        </button>
+                                      )}
+                                    </div>
+                                    <label
+                                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg border cursor-pointer"
+                                      style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                                    >
+                                      <input
+                                        type="color"
+                                        value={cfg.borderColor?.startsWith('#') ? cfg.borderColor : '#4f46e5'}
+                                        onChange={(e) => setLevelStyle(key, { borderColor: e.target.value })}
+                                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer shrink-0"
+                                      />
+                                      <span className="truncate text-[var(--text-secondary)]">
+                                        {cfg.borderColor || 'Acento'}
+                                      </span>
+                                    </label>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </SettingsDropdownSection>
 
                 {/* Títulos Personalizados Dropdown */}
@@ -3203,6 +3503,212 @@ export const SettingsPage: React.FC = () => {
               </section>
             </>
           )}
+
+          {/* ==================== 8. SOBRE O APP ==================== */}
+          {activeTab === 'about' && (() => {
+            const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.5.0';
+            const gitCommit = typeof __GIT_COMMIT__ !== 'undefined' ? __GIT_COMMIT__ : '';
+            const repoUrl = (
+              (import.meta.env.VITE_GITHUB_REPO_URL as string | undefined) ||
+              'https://github.com/Dkrv400619/Zurea'
+            ).replace(/\/+$/, '');
+            const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+            const isCapacitor = typeof window !== 'undefined' && 'Capacitor' in window;
+            const runtimeLabel = isTauri
+              ? 'Desktop Nativo (Tauri v2)'
+              : isCapacitor
+                ? 'Mobile Nativo (Android Capacitor)'
+                : isInstalled
+                  ? 'PWA Instalado (Standalone)'
+                  : 'Navegador Web';
+
+            return (
+              <>
+                <div>
+                  <h1 className="text-[18px] sm:text-[20px] font-bold text-[var(--text-primary)]">
+                    Sobre o Zurea
+                  </h1>
+                  <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+                    Informações da versão, ambiente de execução, arquitetura e código aberto.
+                  </p>
+                </div>
+
+                {/* Hero Card */}
+                <section
+                  className="zurea-card p-5 rounded-2xl border space-y-4"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <ZureaLogo size={46} />
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-[17px] font-bold text-[var(--text-primary)]">
+                            Zurea
+                          </h2>
+                          <span
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11.5px] font-semibold"
+                            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            v{appVersion}
+                          </span>
+                          {gitCommit && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono text-[var(--text-muted)] border"
+                              style={{ borderColor: 'var(--border-subtle)' }}
+                              title="Commit Git atual"
+                            >
+                              <GitBranch size={11} />
+                              {gitCommit}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
+                          Workspace local-first com notas ricas, bases de dados, grafo, IA nativa e cofre criptografado.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = `Zurea v${appVersion}${gitCommit ? ` (${gitCommit})` : ''} · ${runtimeLabel}`;
+                        navigator.clipboard?.writeText(text).catch(() => {});
+                        showAlert({
+                          title: 'Versão copiada',
+                          message: `${text} copiado para a área de transferência.`,
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      <Copy size={13} />
+                      <span>Copiar versão</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2">
+                    <div
+                      className="p-3 rounded-xl border"
+                      style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="text-[11px] text-[var(--text-muted)]">Versão Git</div>
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] mt-0.5">
+                        v{appVersion}
+                      </div>
+                    </div>
+                    <div
+                      className="p-3 rounded-xl border"
+                      style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="text-[11px] text-[var(--text-muted)]">Plataforma</div>
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] mt-0.5">
+                        {runtimeLabel}
+                      </div>
+                    </div>
+                    <div
+                      className="p-3 rounded-xl border"
+                      style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div className="text-[11px] text-[var(--text-muted)]">Licença</div>
+                      <div className="text-[13.5px] font-semibold text-[var(--text-primary)] mt-0.5">
+                        Open Source (MIT)
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Destaques da Arquitetura */}
+                <section
+                  className="zurea-card p-5 rounded-2xl border space-y-3"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Destaques da Versão v{appVersion}
+                  </div>
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12.5px] text-[var(--text-secondary)]">
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>Armazenamento Local-First (IndexedDB + sincronização opcional self-hosted)</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>Suíte completa de IA (Gemini, OpenAI, Groq, Ollama), RAG semântico e flashcards</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>Cofre Privado com criptografia real AES-256-GCM e desbloqueio biométrico</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>Bases de dados com Tabela, Kanban, Calendário, Timeline, Rollups e Fórmulas</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>11 paletas de temas, 12 cores de acento e personalização editorial por página</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check size={14} className="shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                      <span>Exportação PDF multipágina, Markdown (.zip), Localizar e Substituir com Regex</span>
+                    </li>
+                  </ul>
+                </section>
+
+                {/* Links Oficiais */}
+                <section
+                  className="zurea-card p-5 rounded-2xl border divide-y divide-[var(--border-subtle)]"
+                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <SettingRow
+                    title="Repositório no GitHub"
+                    description={repoUrl}
+                    control={
+                      <a
+                        href={repoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <ExternalLink size={13} /> Abrir GitHub
+                      </a>
+                    }
+                  />
+                  <SettingRow
+                    title="Notas de Versão (Releases)"
+                    description={`Acompanhe atualizações e downloads para Windows, Linux e Android`}
+                    control={
+                      <a
+                        href={`${repoUrl}/releases`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <ExternalLink size={13} /> Ver Releases
+                      </a>
+                    }
+                  />
+                  <SettingRow
+                    title="Reportar Problema ou Sugestão"
+                    description="Abra uma issue para bugs ou melhorias"
+                    control={
+                      <a
+                        href={`${repoUrl}/issues`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        style={{ borderColor: 'var(--border-strong)' }}
+                      >
+                        <ExternalLink size={13} /> Abrir Issue
+                      </a>
+                    }
+                  />
+                </section>
+              </>
+            );
+          })()}
+
           {/* Open Source Footer */}
           <footer
             className="pt-6 mt-6 border-t flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-muted)]"
@@ -3239,7 +3745,9 @@ export const SettingsPage: React.FC = () => {
               </a>
               .
             </span>
-            <span>Local-First · Open Source (MIT)</span>
+            <span>
+              v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.5.0'} · Local-First · Open Source (MIT)
+            </span>
           </footer>
         </div>
       </div>

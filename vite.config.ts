@@ -2,6 +2,40 @@ import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+
+function resolveAppVersion(): { version: string; commit: string } {
+  let pkgVersion = '2.5.0';
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    if (pkg?.version) pkgVersion = String(pkg.version);
+  } catch {
+    // ignore
+  }
+  let gitTag = '';
+  let gitCommit = '';
+  try {
+    gitTag = execSync('git describe --tags --abbrev=0', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim()
+      .replace(/^v/i, '');
+  } catch {
+    // ignore if git is unavailable
+  }
+  try {
+    gitCommit = execSync('git rev-parse --short HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .toString()
+      .trim();
+  } catch {
+    // ignore
+  }
+  return { version: gitTag || pkgVersion, commit: gitCommit };
+}
 
 /**
  * Provides a no-op stub for `virtual:pwa-register/react` when building
@@ -40,8 +74,13 @@ function nativePwaStubPlugin(): Plugin {
 export default defineConfig(({ mode }) => {
   const isProd = mode === 'production';
   const isNativeBuild = process.env.VITE_NATIVE_BUILD === 'true';
+  const { version: appVersion, commit: gitCommit } = resolveAppVersion();
 
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __GIT_COMMIT__: JSON.stringify(gitCommit),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -122,6 +161,7 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks: {
+            'vendor-react': ['react', 'react-dom', 'zustand'],
             'vendor-tiptap': [
               '@tiptap/react',
               '@tiptap/starter-kit',
@@ -140,7 +180,8 @@ export default defineConfig(({ mode }) => {
               '@tiptap/extension-underline',
             ],
             'vendor-icons': ['lucide-react'],
-            'vendor-utils': ['idb', 'jszip', 'dompurify'],
+            'vendor-zip': ['jszip'],
+            'vendor-utils': ['idb', 'dompurify', 'minisearch'],
           },
         },
       },

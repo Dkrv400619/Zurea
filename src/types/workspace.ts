@@ -1,4 +1,14 @@
-export type SurfaceTheme = 'pure' | 'warm-paper' | 'graphite' | 'amoled';
+export type LightSurfaceTheme = 'pure' | 'warm-paper' | 'sage-mist' | 'arctic-blue' | 'rose-sand';
+
+export type DarkSurfaceTheme =
+  | 'graphite'
+  | 'amoled'
+  | 'nord-night'
+  | 'forest-night'
+  | 'midnight-plum'
+  | 'espresso';
+
+export type SurfaceTheme = LightSurfaceTheme | DarkSurfaceTheme;
 
 import type { MobileNavConfig } from '../core/navigation/mobileNavConfig';
 import type { FlashcardSchedule, FlashcardStudyStats } from '../core/study/flashcardsEngine';
@@ -9,10 +19,15 @@ export type ThemeMode = 'light' | 'dark' | 'dark-deep' | SurfaceTheme;
 
 export type AccentPresetId =
   | 'indigo'
+  | 'ocean'
+  | 'cyan'
+  | 'teal'
   | 'emerald'
   | 'amber'
+  | 'gold'
   | 'terracotta'
-  | 'cyan'
+  | 'crimson'
+  | 'rose'
   | 'violet'
   | 'slate';
 
@@ -34,11 +49,27 @@ export type EditorMobileMarginMode = 'compact' | 'standard' | 'comfortable';
 
 export type EditorHeadingScaleMode = 'balanced' | 'editorial';
 
+export type HeadingBorderStyle = 'none' | 'left' | 'bottom' | 'box' | 'top-bottom';
+
+export interface HeadingLevelStyle {
+  color?: string;
+  bgColor?: string;
+  borderStyle?: HeadingBorderStyle;
+  borderColor?: string;
+}
+
+export interface HeadingLevelStylesMap {
+  h1?: HeadingLevelStyle;
+  h2?: HeadingLevelStyle;
+  h3?: HeadingLevelStyle;
+  h4?: HeadingLevelStyle;
+}
+
 export interface AppearanceSettings {
   theme: SurfaceTheme;
   followSystemTheme?: boolean;
-  preferredLightTheme?: 'pure' | 'warm-paper';
-  preferredDarkTheme?: 'graphite' | 'amoled';
+  preferredLightTheme?: LightSurfaceTheme;
+  preferredDarkTheme?: DarkSurfaceTheme;
   accentColor: AccentPresetId | string;
   surfaceStyle?: SurfaceStyleMode;
   uiFontFamily?: UiFontFamily;
@@ -59,6 +90,7 @@ export interface EditorSettings {
   openMobileInReadMode: boolean;
   showWordCountFooter: boolean;
   focusModeDimParagraphs: boolean;
+  headingLevelStyles?: HeadingLevelStylesMap;
 }
 
 export interface DocumentCover {
@@ -428,7 +460,8 @@ export type SettingsTabId =
   | 'general'
   | 'users'
   | 'security'
-  | 'public-sharing';
+  | 'public-sharing'
+  | 'about';
 
 export type AppRoute =
   | { page: 'home' }

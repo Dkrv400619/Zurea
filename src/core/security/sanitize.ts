@@ -2,8 +2,50 @@ import DOMPurify from 'dompurify';
 
 const ALLOWED_IFRAME_PROTOCOLS = new Set(['https:', 'http:']);
 
+const ALLOWED_INLINE_STYLE_PROPS = new Set([
+  'color',
+  'background-color',
+  'background',
+  'font-size',
+  'text-align',
+  'font-weight',
+]);
+
+const UNSAFE_CSS_VALUE_RE = /url\s*\(|expression\s*\(|javascript:|@import|behavior\s*:/i;
+
+function sanitizeInlineStyleValue(rawStyle: string): string {
+  const safeParts: string[] = [];
+  for (const decl of rawStyle.split(';')) {
+    const idx = decl.indexOf(':');
+    if (idx <= 0) continue;
+    const prop = decl.slice(0, idx).trim().toLowerCase();
+    const val = decl.slice(idx + 1).trim();
+    if (!ALLOWED_INLINE_STYLE_PROPS.has(prop)) continue;
+    if (!val || UNSAFE_CSS_VALUE_RE.test(val)) continue;
+    safeParts.push(`${prop}: ${val}`);
+  }
+  return safeParts.join('; ');
+}
+
+let styleHookRegistered = false;
+function ensureStyleSanitizeHook(): void {
+  if (styleHookRegistered) return;
+  styleHookRegistered = true;
+  DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+    if (data.attrName === 'style' && typeof data.attrValue === 'string') {
+      const cleaned = sanitizeInlineStyleValue(data.attrValue);
+      if (cleaned) {
+        data.attrValue = cleaned;
+      } else {
+        data.keepAttr = false;
+      }
+    }
+  });
+}
+
 export function sanitizeHtml(dirtyHtml: string): string {
   if (!dirtyHtml) return '';
+  ensureStyleSanitizeHook();
   return DOMPurify.sanitize(dirtyHtml, {
     USE_PROFILES: { html: true },
     ADD_ATTR: [

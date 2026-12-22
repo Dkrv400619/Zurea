@@ -40,6 +40,8 @@ import {
   ClipboardCopy,
   MoreHorizontal,
   Check,
+  Search,
+  Info,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import {
@@ -124,9 +126,13 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const importMarkdownDocument = useKnowledgeStore((s) => s.importMarkdownDocument);
   const updateDocument = useKnowledgeStore((s) => s.updateDocument);
   const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
+  const purgeDocument = useKnowledgeStore((s) => s.purgeDocument);
   const updateSpace = useKnowledgeStore((s) => s.updateSpace);
   const toggleFavorite = useKnowledgeStore((s) => s.toggleFavorite);
+  const databases = useDatabaseStore((s) => s.databases);
   const entities = useDatabaseStore((s) => s.entities);
+  const createEntity = useDatabaseStore((s) => s.createEntity);
+  const updateEntity = useDatabaseStore((s) => s.updateEntity);
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
@@ -259,16 +265,33 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
     }));
   }, [doc?.content]);
 
-  // Word count & reading time for Zen Focus Mode footer
-  const { wordCount, readingMinutes } = useMemo(() => {
-    if (!doc) return { wordCount: 0, readingMinutes: 1 };
+  // Word count, character count & reading time
+  const { wordCount, charCount, charCountNoSpaces, readingMinutes } = useMemo(() => {
+    if (!doc) return { wordCount: 0, charCount: 0, charCountNoSpaces: 0, readingMinutes: 1 };
     const plain = stripHtml(doc.content).trim();
     const words = plain ? plain.split(/\s+/).filter(Boolean).length : 0;
+    const chars = plain.length;
+    const charsNoSpaces = plain.replace(/\s+/g, '').length;
     return {
       wordCount: words,
+      charCount: chars,
+      charCountNoSpaces: charsNoSpaces,
       readingMinutes: Math.max(1, Math.ceil(words / 200)),
     };
   }, [doc?.content]);
+
+  const formatFullDateTime = (iso?: string) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
 
   if (!initialized) return null;
 
@@ -1027,13 +1050,32 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 />
                 <div
                   data-zurea-popover="open"
-                  className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-56 p-1.5 rounded-2xl border space-y-0.5 text-[12.5px]"
+                  className="zurea-popover-enter fixed sm:absolute right-3 sm:right-0 top-12 sm:top-9 z-40 w-64 p-1.5 rounded-2xl border space-y-0.5 text-[12.5px]"
                   style={{
                     background: 'var(--toolbar-bg)',
                     borderColor: 'var(--toolbar-border)',
                     boxShadow: 'var(--shadow-float)',
                   }}
                 >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      window.dispatchEvent(
+                        new CustomEvent('zurea:open-find-replace', { detail: { replace: true } })
+                      );
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Search size={14} className="text-[var(--text-secondary)]" />
+                      <span>Localizar e substituir</span>
+                    </span>
+                    <span className="text-[10.5px] text-[var(--text-muted)] font-mono">Ctrl+H</span>
+                  </button>
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
                   <button
                     type="button"
                     onClick={() => {
@@ -1119,6 +1161,51 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                       <span>Abrir em tela dividida</span>
                     </button>
                   )}
+
+                  <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
+
+                  {/* Informações da nota */}
+                  <div
+                    className="px-2.5 py-2 rounded-xl space-y-1.5 text-[11.5px]"
+                    style={{ background: 'var(--surface-1)' }}
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] uppercase tracking-wider text-[10px]">
+                      <Info size={11} />
+                      <span>Informações da nota</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div className="rounded-lg px-2 py-1" style={{ background: 'var(--bg-canvas)' }}>
+                        <div className="text-[10px] text-[var(--text-muted)]">Palavras</div>
+                        <div className="font-semibold text-[var(--text-primary)] tabular-nums">
+                          {wordCount.toLocaleString('pt-BR')}
+                        </div>
+                      </div>
+                      <div className="rounded-lg px-2 py-1" style={{ background: 'var(--bg-canvas)' }}>
+                        <div className="text-[10px] text-[var(--text-muted)]">Caracteres</div>
+                        <div className="font-semibold text-[var(--text-primary)] tabular-nums" title={`${charCountNoSpaces.toLocaleString('pt-BR')} sem espaços`}>
+                          {charCount.toLocaleString('pt-BR')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="space-y-0.5 text-[11px] text-[var(--text-muted)] pt-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Criada em:</span>
+                        <span className="text-[var(--text-secondary)] tabular-nums">
+                          {formatFullDateTime(doc.createdAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Editada em:</span>
+                        <span className="text-[var(--text-secondary)] tabular-nums">
+                          {formatFullDateTime(doc.updatedAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span>Leitura est.:</span>
+                        <span className="text-[var(--text-secondary)]">~{readingMinutes} min</span>
+                      </div>
+                    </div>
+                  </div>
 
                   <div className="my-1 border-t" style={{ borderColor: 'var(--border-subtle)' }} />
 
@@ -1520,6 +1607,61 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                         onChange={(properties) => updateDocument(doc.id, { properties })}
                         inheritableSources={inheritableSources}
                         spaceName={space?.name}
+                        availableDatabases={
+                          doc.isTutorial
+                            ? []
+                            : databases
+                                .filter((db) => {
+                                  const sp = spaces.find((s) => s.id === db.spaceId);
+                                  return !sp || !isItemLockedAndSealed(sp, spaces, isVaultUnlocked);
+                                })
+                                .map((db) => {
+                                  const sp = spaces.find((s) => s.id === db.spaceId);
+                                  return {
+                                    id: db.id,
+                                    name: db.name,
+                                    icon: db.icon && db.icon !== 'database' ? db.icon : undefined,
+                                    color: db.color,
+                                    spaceName: sp?.name,
+                                    fieldsCount: db.fields.length,
+                                  };
+                                })
+                        }
+                        onMoveToDatabase={(databaseId) => {
+                          const targetDb = databases.find((d) => d.id === databaseId);
+                          if (!targetDb) return;
+                          // Map any matching filled DocProperties into the database's fields
+                          const initialValues: Record<string, import('../types/workspace').FieldValue> = {};
+                          for (const p of doc.properties ?? []) {
+                            if (p.value === null || p.value === undefined || p.value === '') continue;
+                            const matchField = targetDb.fields.find(
+                              (f) => f.name.trim().toLowerCase() === p.name.trim().toLowerCase()
+                            );
+                            if (matchField) {
+                              initialValues[matchField.id] = p.value;
+                            }
+                          }
+                          const stripped = stripHtml(doc.content).trim();
+                          const hasCustomContent = stripped.length > 0;
+                          const created = createEntity(
+                            targetDb.id,
+                            doc.title || 'Sem título',
+                            initialValues,
+                            {
+                              content: hasCustomContent ? doc.content : undefined,
+                              icon: doc.icon,
+                            }
+                          );
+                          updateEntity(created.id, {
+                            displayPrefs: doc.displayPrefs,
+                            aiDisabled: doc.aiDisabled,
+                            coverUrl:
+                              doc.coverUrl ||
+                              (doc.cover?.type === 'image' ? doc.cover.value : undefined),
+                          });
+                          purgeDocument(doc.id);
+                          setRoute({ page: 'entity', id: created.id });
+                        }}
                         onSaveAsSpaceDefault={
                           space
                             ? () => {
@@ -1801,6 +1943,22 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               className="rounded-2xl overflow-hidden divide-y"
               style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
             >
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  window.dispatchEvent(
+                    new CustomEvent('zurea:open-find-replace', { detail: { replace: true } })
+                  );
+                }}
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
+                  <Search size={17} className="text-[var(--text-secondary)]" />
+                  <span>Localizar e substituir</span>
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -2136,6 +2294,58 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                 <Upload size={17} className="text-[var(--text-secondary)]" />
                 <span>Importar Markdown (.md)</span>
               </button>
+            </div>
+          </div>
+
+          {/* Informações da nota (Mobile) */}
+          <div className="space-y-1">
+            <div className="px-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Informações da nota
+            </div>
+            <div
+              className="rounded-2xl p-3.5 space-y-2.5"
+              style={{ background: 'var(--surface-1)' }}
+            >
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl p-2" style={{ background: 'var(--bg-canvas)' }}>
+                  <div className="text-[11px] text-[var(--text-muted)]">Palavras</div>
+                  <div className="text-[14px] font-bold text-[var(--text-primary)] tabular-nums">
+                    {wordCount.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+                <div className="rounded-xl p-2" style={{ background: 'var(--bg-canvas)' }}>
+                  <div className="text-[11px] text-[var(--text-muted)]">Caracteres</div>
+                  <div className="text-[14px] font-bold text-[var(--text-primary)] tabular-nums">
+                    {charCount.toLocaleString('pt-BR')}
+                  </div>
+                </div>
+                <div className="rounded-xl p-2" style={{ background: 'var(--bg-canvas)' }}>
+                  <div className="text-[11px] text-[var(--text-muted)]">Leitura</div>
+                  <div className="text-[14px] font-bold text-[var(--text-primary)]">
+                    ~{readingMinutes}m
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-1 text-[12px] text-[var(--text-muted)]">
+                <div className="flex items-center justify-between">
+                  <span>Criada em</span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {formatFullDateTime(doc.createdAt)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Última edição</span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {formatFullDateTime(doc.updatedAt)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span>Caracteres (sem espaços)</span>
+                  <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                    {charCountNoSpaces.toLocaleString('pt-BR')}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 

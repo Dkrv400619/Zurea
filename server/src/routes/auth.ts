@@ -26,6 +26,30 @@ const authLimiter = rateLimit({
   message: { error: 'Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.' },
 });
 
+// Dedicated rate limiter for refresh & password change endpoints
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Muitas requisições de sessão. Aguarde um instante.' },
+});
+
+export function pruneExpiredAuthTokens(): void {
+  try {
+    const nowIso = new Date().toISOString();
+    const weekAgoIso = new Date(Date.now() - 7 * 86400_000).toISOString();
+    db.prepare(
+      'DELETE FROM refresh_tokens WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)'
+    ).run(nowIso, weekAgoIso);
+    db.prepare(
+      'DELETE FROM password_resets WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)'
+    ).run(nowIso, weekAgoIso);
+  } catch {
+    // ignore cleanup errors on shutdown/startup
+  }
+}
+
 const passwordSchema = z
   .string()
   .min(10, 'A senha deve ter no mínimo 10 caracteres.')
@@ -243,7 +267,7 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
   });
 });
 
-authRouter.post('/refresh', (req: Request, res: Response) => {
+authRouter.post('/refresh', refreshLimiter, (req: Request, res: Response) => {
   const cookieToken = req.cookies?.[REFRESH_COOKIE_NAME] as string | undefined;
   const bodyToken =
     typeof req.body?.refreshToken === 'string' && req.body.refreshToken.trim()
@@ -458,7 +482,7 @@ authRouter.post('/reset-password', authLimiter, async (req: Request, res: Respon
   res.json({ ok: true, message: 'Senha redefinida com sucesso! Faça login com a nova senha.' });
 });
 
-authRouter.post('/change-password', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+authRouter.post('/change-password', refreshLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const parsed = changePasswordSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json(formatZodError(parsed.error));

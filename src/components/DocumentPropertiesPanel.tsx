@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Clock, CornerDownRight, ExternalLink, Plus, Upload, X } from 'lucide-react';
+import { Check, Clock, CornerDownRight, Database as DbIcon, ExternalLink, Plus, Search, Upload, X } from 'lucide-react';
 import { DocProperty, DocPropertyType, FieldValue } from '../types/workspace';
 import { uid } from '../utils/id';
 import { NOTION_OPTION_COLORS, PropertyTypeIcon } from './NotionMediaPickers';
@@ -37,6 +37,15 @@ export interface InheritablePropertySource {
   properties: DocProperty[];
 }
 
+export interface TargetDatabaseOption {
+  id: string;
+  name: string;
+  icon?: string;
+  color?: string;
+  spaceName?: string;
+  fieldsCount: number;
+}
+
 interface DocumentPropertiesPanelProps {
   properties: DocProperty[];
   updatedAt?: string;
@@ -45,6 +54,8 @@ interface DocumentPropertiesPanelProps {
   isTemplateMode?: boolean;
   onSaveAsSpaceDefault?: () => void;
   spaceName?: string;
+  availableDatabases?: TargetDatabaseOption[];
+  onMoveToDatabase?: (databaseId: string) => void;
 }
 
 export const DocumentPropertiesPanel: React.FC<DocumentPropertiesPanelProps> = ({
@@ -55,6 +66,8 @@ export const DocumentPropertiesPanel: React.FC<DocumentPropertiesPanelProps> = (
   isTemplateMode = false,
   onSaveAsSpaceDefault,
   spaceName,
+  availableDatabases = [],
+  onMoveToDatabase,
 }) => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
@@ -64,6 +77,8 @@ export const DocumentPropertiesPanel: React.FC<DocumentPropertiesPanelProps> = (
   const [editingPropId, setEditingPropId] = useState<string | null>(null);
   const [editingPropName, setEditingPropName] = useState('');
   const [inheritMenuOpen, setInheritMenuOpen] = useState(false);
+  const [dbPickerOpen, setDbPickerOpen] = useState(false);
+  const [dbSearch, setDbSearch] = useState('');
   const [savedDefaultFeedback, setSavedDefaultFeedback] = useState(false);
 
   const pickerRef = useRef<HTMLDivElement | null>(null);
@@ -564,6 +579,113 @@ export const DocumentPropertiesPanel: React.FC<DocumentPropertiesPanelProps> = (
             <Plus size={14} />
             <span>Adicionar propriedade</span>
           </button>
+
+          {!isTemplateMode && onMoveToDatabase && availableDatabases.length > 0 && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setDbPickerOpen((v) => !v);
+                  setInheritMenuOpen(false);
+                  setDbSearch('');
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[12.5px] font-medium transition-colors cursor-pointer"
+                style={{
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                }}
+                title="Escolher um Banco de Dados para herdar todas as propriedades e mover a nota para o espaço dele"
+              >
+                <DbIcon size={13} />
+                <span>Escolher Banco de Dados</span>
+              </button>
+
+              {dbPickerOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-20"
+                    onMouseDown={() => setDbPickerOpen(false)}
+                  />
+                  <div
+                    className="absolute left-0 top-9 z-30 w-72 p-2 rounded-xl border text-[12.5px] space-y-1.5"
+                    style={{
+                      background: 'var(--toolbar-bg)',
+                      borderColor: 'var(--toolbar-border)',
+                      boxShadow: 'var(--shadow-float)',
+                    }}
+                  >
+                    <div className="px-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Mover para Banco & Herdar Propriedades
+                    </div>
+                    {availableDatabases.length > 4 && (
+                      <div
+                        className="flex items-center gap-1.5 px-2 py-1 rounded-lg border"
+                        style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <Search size={12} className="text-[var(--text-muted)] shrink-0" />
+                        <input
+                          type="text"
+                          value={dbSearch}
+                          onChange={(e) => setDbSearch(e.target.value)}
+                          placeholder="Buscar banco ou espaço..."
+                          autoFocus
+                          className="w-full bg-transparent outline-none text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                        />
+                      </div>
+                    )}
+                    <div className="max-h-60 overflow-y-auto space-y-0.5">
+                      {availableDatabases
+                        .filter((db) => {
+                          const q = dbSearch.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            db.name.toLowerCase().includes(q) ||
+                            (db.spaceName ?? '').toLowerCase().includes(q)
+                          );
+                        })
+                        .map((db) => (
+                          <button
+                            key={db.id}
+                            type="button"
+                            onClick={() => {
+                              setDbPickerOpen(false);
+                              onMoveToDatabase(db.id);
+                            }}
+                            className="w-full px-2.5 py-2 rounded-lg text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer flex items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className="w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-[13px]"
+                                style={{
+                                  background: db.color ? `${db.color}20` : 'var(--bg-subtle)',
+                                  color: db.color || 'var(--text-primary)',
+                                }}
+                              >
+                                {db.icon || <DbIcon size={13} />}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-medium text-[var(--text-primary)] truncate">
+                                  {db.name}
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                  {db.spaceName ? `Espaço: ${db.spaceName}` : 'Workspace'}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className="text-[10.5px] px-1.5 py-0.5 rounded-full shrink-0"
+                              style={{ background: 'var(--bg-subtle)', color: 'var(--text-muted)' }}
+                            >
+                              {db.fieldsCount} {db.fieldsCount === 1 ? 'campo' : 'campos'}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {totalMissingCount > 0 && (
             <div className="relative">

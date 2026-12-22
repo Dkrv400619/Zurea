@@ -4,10 +4,11 @@ import path from 'node:path';
 import helmet from 'helmet';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import './db.js';
-import { authRouter } from './routes/auth.js';
+import { authRouter, pruneExpiredAuthTokens } from './routes/auth.js';
 import { adminRouter } from './routes/adminRoutes.js';
 import { workspaceRouter } from './routes/workspace.js';
 import { attachmentsRouter } from './routes/attachments.js';
@@ -36,7 +37,19 @@ if (config.isProd && config.enforceHttps) {
   });
 }
 
-const SERVER_VERSION = process.env.npm_package_version || '1.0.0';
+function readServerVersion(): string {
+  if (process.env.npm_package_version) return process.env.npm_package_version;
+  try {
+    const pkgPath = path.resolve(process.cwd(), 'package.json');
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+    if (pkg.version) return pkg.version;
+  } catch {
+    // ignore
+  }
+  return '2.5.0';
+}
+
+const SERVER_VERSION = readServerVersion();
 
 const PACKAGED_APP_ORIGINS = new Set([
   'tauri://localhost',
@@ -128,6 +141,17 @@ app.use(
 
 app.use(cookieParser());
 
+// HTTP Gzip compression for JSON API & static assets (skips already-compressed binary attachments)
+app.use(
+  compression({
+    threshold: 1024,
+    filter: (req, res) => {
+      if (req.path.startsWith('/api/attachments/')) return false;
+      return compression.filter(req, res);
+    },
+  })
+);
+
 // General API rate limit
 app.use(
   '/api',
@@ -162,19 +186,38 @@ app.use('/api/integrations/telegram', telegramRouter);
 app.use('/api', documentVersionsRouter);
 app.use('/api', workspaceRouter);
 
-// Automatic 15-day retention cleanup on boot and every 6 hours
+// Automatic 15-day retention & expired auth token cleanup on boot and every 6 hours
 pruneExpiredServerDailyVersions();
+pruneExpiredAuthTokens();
 startTelegramPollingIfEnabled();
 const HISTORY_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 setInterval(() => {
   pruneExpiredServerDailyVersions();
+  pruneExpiredAuthTokens();
 }, HISTORY_PRUNE_INTERVAL_MS).unref?.();
 
 // Serve built frontend in production (unified PC + Mobile deployment)
 const distDir = path.resolve(process.cwd(), '..', 'dist');
 if (config.isProd && fs.existsSync(distDir)) {
-  app.use(express.static(distDir));
+  // Immutable long-term cache for content-hashed Vite bundles under /assets/
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    })
+  );
+  app.use(
+    express.static(distDir, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('index.html') || filePath.endsWith('sw.js')) {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
+    })
+  );
   app.get('*', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distDir, 'index.html'));
   });
 }

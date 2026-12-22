@@ -105,7 +105,7 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
     ).run(userId, json, now);
     db.prepare('UPDATE users SET last_sync_at = ? WHERE id = ?').run(Date.now(), userId);
     createServerBackup(userId, 'Backup inicial automático', 1, json);
-    res.json({ version: 1, merged: false, updatedAt: now, state: clientState });
+    res.json({ version: 1, merged: false, updatedAt: now });
     return;
   }
 
@@ -151,7 +151,7 @@ workspaceRouter.put('/workspace/sync', (req: AuthenticatedRequest, res: Response
     version: nextVersion,
     merged,
     updatedAt: now,
-    state: finalState,
+    ...(merged ? { state: finalState } : {}),
   });
 });
 

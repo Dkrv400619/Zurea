@@ -39,7 +39,7 @@ export function isValidBackupFilename(raw: string): boolean {
 const createUserSchema = z.object({
   name: z.string().trim().min(2, 'Nome muito curto.').max(80),
   email: z.string().trim().toLowerCase().email('E-mail inválido.').max(254),
-  password: z.string().min(6, 'A senha deve ter no mínimo 6 caracteres.').max(128),
+  password: z.string().min(10, 'A senha deve ter no mínimo 10 caracteres.').max(128),
   role: z.enum(['admin', 'user']).default('user'),
 });
 
@@ -49,7 +49,7 @@ const patchUserSchema = z.object({
 });
 
 const resetPasswordSchema = z.object({
-  newPassword: z.string().min(6, 'A nova senha deve ter no mínimo 6 caracteres.').max(128),
+  newPassword: z.string().min(10, 'A nova senha deve ter no mínimo 10 caracteres.').max(128),
 });
 
 const patchSettingsSchema = z.object({
@@ -223,7 +223,7 @@ function getDiskStats(): { freeBytes: number | null; totalBytes: number | null }
 
 // 1. GET /api/admin/overview
 adminRouter.get('/overview', (_req: AuthenticatedRequest, res: Response) => {
-  const appVersion = process.env.npm_package_version || '1.0.0';
+  const appVersion = process.env.npm_package_version || '2.5.0';
   const mem = process.memoryUsage();
   const dynamicSettings = getDynamicServerSettings();
 

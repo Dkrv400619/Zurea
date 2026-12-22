@@ -105,6 +105,7 @@ import {
   CommentMark,
   EmbedNode,
   FontSizeExtension,
+  TextAlignExtension,
   normalizeEmbedUrl,
 } from './editor/customNodes';
 import { CalloutNode } from './editor/calloutNode';
@@ -119,6 +120,7 @@ import {
 import { BlockActionMenu } from './editor/BlockActionMenu';
 import { InlineCommentsPopover } from './editor/InlineCommentsPopover';
 import { MobileEditorToolbar } from './editor/MobileEditorToolbar';
+import { FindReplaceBar } from './editor/FindReplaceBar';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
 import { resolveEditorSettings } from '../utils/appearance';
@@ -294,6 +296,45 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const toggleResolveCommentThread = useKnowledgeStore((s) => s.toggleResolveCommentThread);
   const deleteCommentThread = useKnowledgeStore((s) => s.deleteCommentThread);
 
+  const [findReplaceOpen, setFindReplaceOpen] = useState(false);
+  const [findShowReplace, setFindShowReplace] = useState(false);
+  const [slashActiveCat, setSlashActiveCat] = useState<string | null>(null);
+  const [slashSubFocused, setSlashSubFocused] = useState(false);
+  const [slashSubIndex, setSlashSubIndex] = useState(0);
+  const [mobileExpandedSlashCat, setMobileExpandedSlashCat] = useState<string | null>(null);
+
+  // Listen for Find & Replace trigger from Note "Mais opções" menu or Ctrl+F / Ctrl+H
+  useEffect(() => {
+    const handleOpenFind = (e: Event) => {
+      const detail = (e as CustomEvent<{ replace?: boolean }>).detail;
+      setFindReplaceOpen(true);
+      if (detail?.replace !== undefined) {
+        setFindShowReplace(Boolean(detail.replace));
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'h' || (key === 'f' && !e.shiftKey)) {
+        // Intercept Ctrl+H always, and Ctrl+F when editor is focused
+        const activeEl = document.activeElement;
+        const insideEditor = Boolean(activeEl?.closest?.('.ProseMirror'));
+        if (key === 'h' || insideEditor) {
+          e.preventDefault();
+          setFindReplaceOpen(true);
+          if (key === 'h') setFindShowReplace(true);
+        }
+      }
+    };
+    window.addEventListener('zurea:open-find-replace', handleOpenFind);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('zurea:open-find-replace', handleOpenFind);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+
   const addCommentThread = useCallback(
     (key: string, quote: string, firstText: string) =>
       addCommentThreadRaw(key, quote, firstText, useWorkspaceSyncStore.getState().workspaceName || 'Você'),
@@ -401,6 +442,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       Underline,
       TextStyle,
       FontSizeExtension,
+      TextAlignExtension,
       Color,
       Highlight.configure({ multicolor: true }),
       Link.configure({ openOnClick: false }),
@@ -978,61 +1020,404 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       ? []
       : EDITOR_AI_ACTIONS.map((a) => ({
           id: `ai-${a.id}`,
-          group: 'IA (/ia)',
+          group: '✨ Inteligência Artificial (IA)',
           label: `IA: ${a.label}`,
-          keywords: a.keywords,
+          keywords: `ia ai ${a.keywords}`,
           icon: <Sparkles size={15} style={{ color: 'var(--accent)' }} />,
           command: () => {
             void triggerEditorAiAction(a.id);
           },
         }));
 
+    const customHeadingItems: SlashItem[] = customHeadings.map((ch) => ({
+      id: `custom-h-${ch.id}`,
+      group: 'Títulos (H1–H4)',
+      label: `${ch.name} (H${ch.level})`,
+      keywords: `titulo personalizado heading custom h${ch.level}`,
+      icon: (
+        <span
+          className="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold"
+          style={{ color: ch.color, background: ch.bgColor || 'var(--bg-subtle)' }}
+        >
+          H{ch.level}
+        </span>
+      ),
+      command: () => applyCustomHeading(ch),
+    }));
+
     const items: SlashItem[] = [
+      // 1. Inteligência Artificial
       ...aiSlashItems,
-      // Basic Blocks
+
+      // 2. Títulos (H1–H4 + Personalizados)
       {
         id: 'h1',
-        group: 'Blocks',
-        label: 'Heading 1',
-        keywords: 'titulo h1',
+        group: 'Títulos (H1–H4)',
+        label: 'Título 1 (H1)',
+        keywords: 'titulo heading h1',
         icon: <Heading1 size={15} />,
         command: () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
       },
       {
         id: 'h2',
-        group: 'Blocks',
-        label: 'Heading 2',
-        keywords: 'titulo h2',
+        group: 'Títulos (H1–H4)',
+        label: 'Título 2 (H2)',
+        keywords: 'titulo heading h2',
         icon: <Heading2 size={15} />,
         command: () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
       },
       {
         id: 'h3',
-        group: 'Blocks',
-        label: 'Heading 3',
-        keywords: 'titulo h3',
+        group: 'Títulos (H1–H4)',
+        label: 'Título 3 (H3)',
+        keywords: 'titulo heading h3',
         icon: <Heading3 size={15} />,
         command: () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
       },
       {
         id: 'h4',
-        group: 'Blocks',
-        label: 'Heading 4',
-        keywords: 'titulo h4',
+        group: 'Títulos (H1–H4)',
+        label: 'Título 4 (H4)',
+        keywords: 'titulo heading h4',
         icon: <Heading4 size={15} />,
         command: () => editor.chain().focus().toggleHeading({ level: 4 }).run(),
       },
+      ...customHeadingItems,
+
+      // 3. Texto & Listas
+      {
+        id: 'bullet',
+        group: 'Texto & Listas',
+        label: 'Lista com Marcadores',
+        keywords: 'lista marcadores bulleted texto',
+        icon: <List size={15} />,
+        command: () => editor.chain().focus().toggleBulletList().run(),
+      },
+      {
+        id: 'ordered',
+        group: 'Texto & Listas',
+        label: 'Lista Numerada',
+        keywords: 'lista numerada ordered texto',
+        icon: <ListOrdered size={15} />,
+        command: () => editor.chain().focus().toggleOrderedList().run(),
+      },
+      {
+        id: 'checklist',
+        group: 'Texto & Listas',
+        label: 'Lista de Tarefas (Checklist)',
+        keywords: 'todo tarefa checkbox checklist texto',
+        icon: <CheckSquare size={15} />,
+        command: () => editor.chain().focus().toggleTaskList().run(),
+      },
       {
         id: 'quote',
-        group: 'Blocks',
-        label: 'Quote',
-        keywords: 'citacao blockquote',
+        group: 'Texto & Listas',
+        label: 'Citação (Quote)',
+        keywords: 'citacao blockquote quote texto',
         icon: <Quote size={15} />,
         command: () => editor.chain().focus().toggleBlockquote().run(),
       },
       {
+        id: 'divider',
+        group: 'Texto & Listas',
+        label: 'Linha Divisória',
+        keywords: 'linha divisoria hr divider texto',
+        icon: <Minus size={15} />,
+        command: () => editor.chain().focus().setHorizontalRule().run(),
+      },
+      {
+        id: 'text-table',
+        group: 'Texto & Listas',
+        label: 'Tabela de Texto',
+        keywords: 'tabela grid table texto',
+        icon: <Table2 size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+            .run(),
+      },
+      {
+        id: 'code-block',
+        group: 'Texto & Listas',
+        label: 'Bloco de Código',
+        keywords: 'codigo snippet code texto',
+        icon: <FileCode2 size={15} />,
+        command: () => editor.chain().focus().toggleCodeBlock().run(),
+      },
+      {
+        id: 'code-mermaid',
+        group: 'Texto & Listas',
+        label: 'Diagrama Mermaid',
+        keywords: 'diagrama flowchart mermaid codigo',
+        icon: <Workflow size={15} />,
+        command: () => {
+          if (onOpenMermaid) {
+            onOpenMermaid();
+          } else {
+            editor
+              .chain()
+              .focus()
+              .insertContent('<pre><code>flowchart LR\n  A[Inicio] --&gt; B[Fim]</code></pre>')
+              .run();
+          }
+        },
+      },
+      {
+        id: 'inline-eq',
+        group: 'Texto & Listas',
+        label: 'Equação Inline',
+        keywords: 'formula math latex equacao texto',
+        icon: <Sigma size={15} />,
+        command: async () => {
+          const eq = await showPrompt({
+            title: 'Equação Inline',
+            placeholder: 'Ex: E = mc²',
+            defaultValue: 'E = mc²',
+            confirmLabel: 'Inserir',
+          });
+          if (eq) editor.chain().focus().insertContent(`<code>${eq}</code> `).run();
+        },
+      },
+      {
+        id: 'block-eq',
+        group: 'Texto & Listas',
+        label: 'Equação em Bloco',
+        keywords: 'formula math latex equacao bloco texto',
+        icon: <Sigma size={15} />,
+        command: async () => {
+          const eq = await showPrompt({
+            title: 'Equação em Bloco',
+            placeholder: 'Ex: ∑ xᵢ / n',
+            defaultValue: 'E = mc²',
+            confirmLabel: 'Inserir',
+          });
+          if (eq) {
+            editor
+              .chain()
+              .focus()
+              .insertContent({
+                type: 'blockEquation',
+                content: [{ type: 'text', text: eq }],
+              })
+              .run();
+          }
+        },
+      },
+      {
+        id: 'emoji',
+        group: 'Texto & Listas',
+        label: 'Emoji',
+        keywords: 'icone smile emoji texto',
+        icon: <Smile size={15} />,
+        command: async () => {
+          const picked = await showPrompt({
+            title: 'Inserir Emoji',
+            placeholder: '🚀',
+            defaultValue: '🚀',
+            confirmLabel: 'Inserir',
+          });
+          if (picked) editor.chain().focus().insertContent(`${picked} `).run();
+        },
+      },
+
+      // 4. Destaques, Callouts & Toggle
+      {
+        id: 'toggle-block',
+        group: 'Destaques & Callouts',
+        label: 'Toggle / Seção Recolhível',
+        keywords: 'expandir recolher recolhivel detalhes acordeao toggle collapse',
+        icon: <ChevronRight size={15} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'toggleBlock',
+                attrs: { open: true },
+                content: [
+                  { type: 'toggleSummary', content: [{ type: 'text', text: 'Título da seção recolhível' }] },
+                  { type: 'toggleContent', content: [{ type: 'paragraph' }] },
+                ],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Informação',
+        keywords: 'aviso destaque box callout info nota',
+        icon: <MessageSquareQuote size={15} style={{ color: 'var(--callout-info-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'info', icon: 'info' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-tip',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Dica / Insight',
+        keywords: 'dica tip insight callout verde',
+        icon: <Lightbulb size={15} style={{ color: 'var(--callout-tip-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'tip', icon: 'tip' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-warning',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Atenção',
+        keywords: 'atencao warning alerta cuidado callout amarelo',
+        icon: <AlertTriangle size={15} style={{ color: 'var(--callout-warning-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'warning', icon: 'warning' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-danger',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Crítico / Alerta',
+        keywords: 'critico danger perigo erro alerta vermelho callout',
+        icon: <ShieldAlert size={15} style={{ color: 'var(--callout-danger-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'danger', icon: 'danger' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-note',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Resumo / Nota',
+        keywords: 'resumo note citacao cinza callout',
+        icon: <BookOpen size={15} style={{ color: 'var(--callout-note-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'note', icon: 'note' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+      {
+        id: 'callout-law',
+        group: 'Destaques & Callouts',
+        label: 'Callout — Norma / Artigo',
+        keywords: 'norma lei artigo law jurisprudencia roxo indigo callout',
+        icon: <Scale size={15} style={{ color: 'var(--callout-law-border)' }} />,
+        command: () =>
+          editor
+            .chain()
+            .focus()
+            .insertContent([
+              {
+                type: 'callout',
+                attrs: { variant: 'law', icon: 'law' },
+                content: [{ type: 'paragraph' }],
+              },
+              { type: 'paragraph' },
+            ])
+            .run(),
+      },
+
+      // 5. Layout & Colunas
+      {
+        id: 'cols-2',
+        group: 'Layout & Colunas',
+        label: '2 Colunas',
+        keywords: 'colunas columns layout 2',
+        icon: <Columns2 size={15} />,
+        command: () => insertColumns(2),
+      },
+      {
+        id: 'cols-3',
+        group: 'Layout & Colunas',
+        label: '3 Colunas',
+        keywords: 'colunas columns layout 3',
+        icon: <Columns3 size={15} />,
+        command: () => insertColumns(3),
+      },
+      {
+        id: 'cols-4',
+        group: 'Layout & Colunas',
+        label: '4 Colunas',
+        keywords: 'colunas columns layout 4',
+        icon: <LayoutGrid size={15} />,
+        command: () => insertColumns(4),
+      },
+
+      // 6. Páginas, Links & Bases
+      {
+        id: 'page-card-new',
+        group: 'Páginas & Bases',
+        label: 'Cartão de Subpágina (Criar nova)',
+        keywords: 'subpagina cartao card pagina moc craft',
+        icon: <CreditCard size={15} />,
+        command: () => {
+          insertNewSubpageCard();
+        },
+      },
+      {
+        id: 'page-card-existing',
+        group: 'Páginas & Bases',
+        label: 'Cartão de Página Existente',
+        keywords: 'vincular cartao card link subpagina entidade',
+        icon: <FilePlus2 size={15} />,
+        command: () => {
+          setPageCardQuery('');
+          setPageCardPickerOpen(true);
+        },
+      },
+      {
         id: 'database-chart',
-        group: 'Blocks',
+        group: 'Páginas & Bases',
         label: 'Gráfico de Base de Dados',
         keywords: 'grafico chart barras linha rosca donut progresso kpi base database',
         icon: <Sigma size={15} style={{ color: 'var(--accent)' }} />,
@@ -1059,328 +1444,20 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         },
       },
       {
-        id: 'callout',
-        group: 'Blocks',
-        label: 'Callout — Informação',
-        keywords: 'aviso destaque box callout info nota',
-        icon: <MessageSquareQuote size={15} style={{ color: 'var(--callout-info-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'info', icon: 'info' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'callout-tip',
-        group: 'Blocks',
-        label: 'Callout — Dica / Insight',
-        keywords: 'dica tip insight callout verde',
-        icon: <Lightbulb size={15} style={{ color: 'var(--callout-tip-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'tip', icon: 'tip' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'callout-warning',
-        group: 'Blocks',
-        label: 'Callout — Atenção',
-        keywords: 'atencao warning alerta cuidado callout amarelo',
-        icon: <AlertTriangle size={15} style={{ color: 'var(--callout-warning-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'warning', icon: 'warning' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'callout-danger',
-        group: 'Blocks',
-        label: 'Callout — Crítico / Alerta',
-        keywords: 'critico danger perigo erro alerta vermelho callout',
-        icon: <ShieldAlert size={15} style={{ color: 'var(--callout-danger-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'danger', icon: 'danger' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'callout-note',
-        group: 'Blocks',
-        label: 'Callout — Resumo / Nota',
-        keywords: 'resumo note citacao cinza callout',
-        icon: <BookOpen size={15} style={{ color: 'var(--callout-note-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'note', icon: 'note' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'callout-law',
-        group: 'Blocks',
-        label: 'Callout — Norma / Artigo',
-        keywords: 'norma lei artigo law jurisprudencia roxo indigo callout',
-        icon: <Scale size={15} style={{ color: 'var(--callout-law-border)' }} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'callout',
-                attrs: { variant: 'law', icon: 'law' },
-                content: [{ type: 'paragraph' }],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'toggle-block',
-        group: 'Blocks',
-        label: 'Toggle / Seção Recolhível',
-        keywords: 'expandir recolher recolhivel detalhes acordeao toggle collapse',
-        icon: <ChevronRight size={15} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertContent([
-              {
-                type: 'toggleBlock',
-                attrs: { open: true },
-                content: [
-                  { type: 'toggleSummary', content: [{ type: 'text', text: 'Título da seção recolhível' }] },
-                  { type: 'toggleContent', content: [{ type: 'paragraph' }] },
-                ],
-              },
-              { type: 'paragraph' },
-            ])
-            .run(),
-      },
-      {
-        id: 'page-card-new',
-        group: 'Blocks',
-        label: 'Cartão de Subpágina (Criar nova)',
-        keywords: 'subpagina cartao card pagina moc craft',
-        icon: <CreditCard size={15} />,
+        id: 'mention-entity',
+        group: 'Páginas & Bases',
+        label: 'Vincular Nota ou Entidade ([[)',
+        keywords: 'entidade link backlink [[ wikilink',
+        icon: <DbIcon size={15} />,
         command: () => {
-          insertNewSubpageCard();
+          editor.chain().focus().insertContent('[[').run();
         },
       },
-      {
-        id: 'page-card-existing',
-        group: 'Blocks',
-        label: 'Cartão de Página Existente',
-        keywords: 'vincular cartao card link subpagina entidade',
-        icon: <FilePlus2 size={15} />,
-        command: () => {
-          setPageCardQuery('');
-          setPageCardPickerOpen(true);
-        },
-      },
-      {
-        id: 'cols-2',
-        group: 'Blocks',
-        label: '2 Columns',
-        keywords: 'colunas layout 2',
-        icon: <Columns2 size={15} />,
-        command: () => insertColumns(2),
-      },
-      {
-        id: 'cols-3',
-        group: 'Blocks',
-        label: '3 Columns',
-        keywords: 'colunas layout 3',
-        icon: <Columns3 size={15} />,
-        command: () => insertColumns(3),
-      },
-      {
-        id: 'cols-4',
-        group: 'Blocks',
-        label: '4 Columns',
-        keywords: 'colunas layout 4',
-        icon: <LayoutGrid size={15} />,
-        command: () => insertColumns(4),
-      },
-      {
-        id: 'emoji',
-        group: 'Blocks',
-        label: 'Emoji',
-        keywords: 'icone smile',
-        icon: <Smile size={15} />,
-        command: async () => {
-          const picked = await showPrompt({
-            title: 'Inserir Emoji',
-            placeholder: '🚀',
-            defaultValue: '🚀',
-            confirmLabel: 'Inserir',
-          });
-          if (picked) editor.chain().focus().insertContent(`${picked} `).run();
-        },
-      },
-      {
-        id: 'code-block',
-        group: 'Blocks',
-        label: 'Code Block',
-        keywords: 'codigo snippet',
-        icon: <FileCode2 size={15} />,
-        command: () => editor.chain().focus().toggleCodeBlock().run(),
-      },
-      {
-        id: 'code-mermaid',
-        group: 'Blocks',
-        label: 'Code - Mermaid',
-        keywords: 'diagrama flowchart mermaid',
-        icon: <Workflow size={15} />,
-        command: () => {
-          if (onOpenMermaid) {
-            onOpenMermaid();
-          } else {
-            editor
-              .chain()
-              .focus()
-              .insertContent('<pre><code>flowchart LR\n  A[Inicio] --&gt; B[Fim]</code></pre>')
-              .run();
-          }
-        },
-      },
-      {
-        id: 'inline-eq',
-        group: 'Blocks',
-        label: 'Inline Equation',
-        keywords: 'formula math latex equacao',
-        icon: <Sigma size={15} />,
-        command: async () => {
-          const eq = await showPrompt({
-            title: 'Equação Inline',
-            placeholder: 'Ex: E = mc²',
-            defaultValue: 'E = mc²',
-            confirmLabel: 'Inserir',
-          });
-          if (eq) editor.chain().focus().insertContent(`<code>${eq}</code> `).run();
-        },
-      },
-      {
-        id: 'block-eq',
-        group: 'Blocks',
-        label: 'Block Equation',
-        keywords: 'formula math latex equacao bloco',
-        icon: <Sigma size={15} />,
-        command: async () => {
-          const eq = await showPrompt({
-            title: 'Equação em Bloco',
-            placeholder: 'Ex: ∑ xᵢ / n',
-            defaultValue: 'E = mc²',
-            confirmLabel: 'Inserir',
-          });
-          if (eq) {
-            editor
-              .chain()
-              .focus()
-              .insertContent({
-                type: 'blockEquation',
-                content: [{ type: 'text', text: eq }],
-              })
-              .run();
-          }
-        },
-      },
-      {
-        id: 'bullet',
-        group: 'Blocks',
-        label: 'Bulleted List',
-        keywords: 'lista marcadores',
-        icon: <List size={15} />,
-        command: () => editor.chain().focus().toggleBulletList().run(),
-      },
-      {
-        id: 'ordered',
-        group: 'Blocks',
-        label: 'Ordered List',
-        keywords: 'lista numerada',
-        icon: <ListOrdered size={15} />,
-        command: () => editor.chain().focus().toggleOrderedList().run(),
-      },
-      {
-        id: 'checklist',
-        group: 'Blocks',
-        label: 'Checklist',
-        keywords: 'todo tarefa checkbox',
-        icon: <CheckSquare size={15} />,
-        command: () => editor.chain().focus().toggleTaskList().run(),
-      },
-      {
-        id: 'divider',
-        group: 'Blocks',
-        label: 'Divider',
-        keywords: 'linha divisoria hr',
-        icon: <Minus size={15} />,
-        command: () => editor.chain().focus().setHorizontalRule().run(),
-      },
-      {
-        id: 'text-table',
-        group: 'Blocks',
-        label: 'Text Table',
-        keywords: 'tabela grid',
-        icon: <Table2 size={15} />,
-        command: () =>
-          editor
-            .chain()
-            .focus()
-            .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-            .run(),
-      },
-
-      // Insert, Mentions & Media
       {
         id: 'mention-person',
-        group: 'Insert & Media',
-        label: 'Mention a Person',
-        keywords: 'pessoa usuario @',
+        group: 'Páginas & Bases',
+        label: 'Mencionar Pessoa (@)',
+        keywords: 'pessoa usuario @ mention',
         icon: <AtSign size={15} />,
         command: async () => {
           const person = await showPrompt({
@@ -1395,20 +1472,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         },
       },
       {
-        id: 'mention-entity',
-        group: 'Insert & Media',
-        label: 'Mention an Entity',
-        keywords: 'entidade link backlink [[',
-        icon: <DbIcon size={15} />,
-        command: () => {
-          editor.chain().focus().insertContent('[[').run();
-        },
-      },
-      {
         id: 'document',
-        group: 'Insert & Media',
-        label: 'Document',
-        keywords: 'subdocumento pagina nested',
+        group: 'Páginas & Bases',
+        label: 'Criar Sub-documento',
+        keywords: 'subdocumento pagina nested document',
         icon: <FileText size={15} />,
         command: async () => {
           if (onCreateSubDocument) {
@@ -1427,85 +1494,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         },
       },
       {
-        id: 'image',
-        group: 'Insert & Media',
-        label: 'Image',
-        keywords: 'foto imagem img',
-        icon: <ImageIcon size={15} />,
-        command: async () => {
-          const url = await showPrompt({
-            title: 'Inserir Imagem',
-            message: 'Cole a URL da imagem (PNG, JPG, WebP, GIF):',
-            placeholder: 'https://...',
-            defaultValue: 'https://',
-            confirmLabel: 'Inserir',
-          });
-          if (url && url !== 'https://') {
-            editor.chain().focus().setImage({ src: url }).run();
-          }
-        },
-      },
-      {
-        id: 'video',
-        group: 'Insert & Media',
-        label: 'Video',
-        keywords: 'mp4 youtube vimeo',
-        icon: <Video size={15} />,
-        command: () => promptAndEmbed('video', 'Video', 'https://www.youtube.com/watch?v='),
-      },
-      {
-        id: 'image-upload',
-        group: 'Insert & Media',
-        label: 'Imagem (Enviar do PC / Celular)',
-        keywords: 'imagem foto upload print png jpg evidencia',
-        icon: <ImageIcon size={15} />,
-        command: () => {
-          imageUploadInputRef.current?.click();
-        },
-      },
-      {
-        id: 'pdf-upload',
-        group: 'Insert & Media',
-        label: 'PDF / Arquivo (com SHA-256)',
-        keywords: 'pdf arquivo anexo evidencia inquerito documento upload',
-        icon: <Paperclip size={15} />,
-        command: () => {
-          fileUploadInputRef.current?.click();
-        },
-      },
-      {
-        id: 'file',
-        group: 'Insert & Media',
-        label: 'File (Referência rápida)',
-        keywords: 'anexo arquivo pdf',
-        icon: <Paperclip size={15} />,
-        command: async () => {
-          const name = await showPrompt({
-            title: 'Anexar Referência de Arquivo',
-            placeholder: 'documento.pdf',
-            defaultValue: 'documento.pdf',
-            confirmLabel: 'Inserir',
-          });
-          if (name?.trim()) {
-            editor.chain().focus().insertContent(`<code>📎 ${name.trim()}</code> `).run();
-          }
-        },
-      },
-
-      // Embeds & Apps
-      {
-        id: 'embed',
-        group: 'Embed',
-        label: 'Embed',
-        keywords: 'iframe url site',
-        icon: <Globe size={15} />,
-        command: () => promptAndEmbed('generic', 'Embed', 'https://'),
-      },
-      {
         id: 'embed-view',
-        group: 'Embed',
-        label: 'Embed View',
-        keywords: 'view database tabela board',
+        group: 'Páginas & Bases',
+        label: 'Embutir View de Base',
+        keywords: 'view database tabela board embed',
         icon: <Table2 size={15} />,
         command: async () => {
           const views = useDatabaseStore.getState().views;
@@ -1542,104 +1534,162 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           }
         },
       },
+
+      // 7. Mídia & Arquivos
+      {
+        id: 'image-upload',
+        group: 'Mídia & Arquivos',
+        label: 'Imagem (Enviar do PC / Celular)',
+        keywords: 'imagem foto upload print png jpg evidencia midia',
+        icon: <ImageIcon size={15} />,
+        command: () => {
+          imageUploadInputRef.current?.click();
+        },
+      },
+      {
+        id: 'pdf-upload',
+        group: 'Mídia & Arquivos',
+        label: 'PDF / Arquivo (com SHA-256)',
+        keywords: 'pdf arquivo anexo evidencia inquerito documento upload midia',
+        icon: <Paperclip size={15} />,
+        command: () => {
+          fileUploadInputRef.current?.click();
+        },
+      },
+      {
+        id: 'image',
+        group: 'Mídia & Arquivos',
+        label: 'Imagem por URL',
+        keywords: 'foto imagem img url midia',
+        icon: <ImageIcon size={15} />,
+        command: async () => {
+          const url = await showPrompt({
+            title: 'Inserir Imagem',
+            message: 'Cole a URL da imagem (PNG, JPG, WebP, GIF):',
+            placeholder: 'https://...',
+            defaultValue: 'https://',
+            confirmLabel: 'Inserir',
+          });
+          if (url && url !== 'https://') {
+            editor.chain().focus().setImage({ src: url }).run();
+          }
+        },
+      },
+      {
+        id: 'video',
+        group: 'Mídia & Arquivos',
+        label: 'Vídeo',
+        keywords: 'mp4 youtube vimeo video midia',
+        icon: <Video size={15} />,
+        command: () => promptAndEmbed('video', 'Video', 'https://www.youtube.com/watch?v='),
+      },
+      {
+        id: 'file',
+        group: 'Mídia & Arquivos',
+        label: 'Referência rápida de Arquivo',
+        keywords: 'anexo arquivo pdf file midia',
+        icon: <Paperclip size={15} />,
+        command: async () => {
+          const name = await showPrompt({
+            title: 'Anexar Referência de Arquivo',
+            placeholder: 'documento.pdf',
+            defaultValue: 'documento.pdf',
+            confirmLabel: 'Inserir',
+          });
+          if (name?.trim()) {
+            editor.chain().focus().insertContent(`<code>📎 ${name.trim()}</code> `).run();
+          }
+        },
+      },
+
+      // 8. Embeds & Apps
+      {
+        id: 'embed',
+        group: 'Embeds & Apps',
+        label: 'Embed (URL)',
+        keywords: 'iframe url site embed',
+        icon: <Globe size={15} />,
+        command: () => promptAndEmbed('generic', 'Embed', 'https://'),
+      },
       {
         id: 'youtube',
-        group: 'Embed',
-        label: 'Youtube',
-        keywords: 'video yt',
+        group: 'Embeds & Apps',
+        label: 'YouTube',
+        keywords: 'video yt youtube embed',
         icon: <PlaySquare size={15} className="text-red-500" />,
         command: () => promptAndEmbed('youtube', 'YouTube', 'https://www.youtube.com/watch?v='),
       },
       {
         id: 'loom',
-        group: 'Embed',
+        group: 'Embeds & Apps',
         label: 'Loom',
-        keywords: 'video gravacao',
+        keywords: 'video gravacao loom embed',
         icon: <Video size={15} className="text-indigo-500" />,
         command: () => promptAndEmbed('loom', 'Loom', 'https://www.loom.com/share/'),
       },
       {
         id: 'figma',
-        group: 'Embed',
+        group: 'Embeds & Apps',
         label: 'Figma',
-        keywords: 'design prototipo ui',
+        keywords: 'design prototipo ui figma embed',
         icon: <Figma size={15} className="text-purple-500" />,
         command: () => promptAndEmbed('figma', 'Figma', 'https://www.figma.com/file/'),
       },
       {
         id: 'miro',
-        group: 'Embed',
+        group: 'Embeds & Apps',
         label: 'Miro',
-        keywords: 'whiteboard quadro',
+        keywords: 'whiteboard quadro miro embed',
         icon: <Share2 size={15} className="text-amber-500" />,
         command: () => promptAndEmbed('miro', 'Miro', 'https://miro.com/app/live-embed/'),
       },
       {
         id: 'gmap',
-        group: 'Embed',
-        label: 'Google Map',
-        keywords: 'mapa localizacao',
+        group: 'Embeds & Apps',
+        label: 'Google Maps',
+        keywords: 'mapa localizacao maps embed',
         icon: <MapPin size={15} className="text-emerald-500" />,
         command: () => promptAndEmbed('gmap', 'Google Map', 'São Paulo, Brazil'),
       },
       {
         id: 'tweet',
-        group: 'Embed',
-        label: 'Tweet',
-        keywords: 'x twitter post',
+        group: 'Embeds & Apps',
+        label: 'Tweet / X',
+        keywords: 'x twitter post embed',
         icon: <Globe size={15} className="text-sky-500" />,
         command: () => promptAndEmbed('tweet', 'Tweet', 'https://x.com/'),
       },
       {
         id: 'mixpanel',
-        group: 'Embed',
+        group: 'Embeds & Apps',
         label: 'Mixpanel',
-        keywords: 'analytics metricas',
+        keywords: 'analytics metricas mixpanel embed',
         icon: <BarChart2 size={15} className="text-violet-500" />,
         command: () => promptAndEmbed('mixpanel', 'Mixpanel', 'https://mixpanel.com/'),
       },
       {
         id: 'gdrive',
-        group: 'Embed',
+        group: 'Embeds & Apps',
         label: 'Google Drive',
-        keywords: 'docs sheets slides drive',
+        keywords: 'docs sheets slides drive embed',
         icon: <HardDrive size={15} className="text-blue-500" />,
         command: () => promptAndEmbed('gdrive', 'Google Drive', 'https://drive.google.com/file/d/'),
       },
       {
         id: 'app',
-        group: 'Embed',
-        label: 'App',
+        group: 'Embeds & Apps',
+        label: 'Web App',
         keywords: 'webapp custom embed',
         icon: <AppWindow size={15} />,
         command: () => promptAndEmbed('app', 'App', 'https://'),
       },
     ];
 
-    // Custom User Headings in Slash Menu
-    for (const ch of customHeadings) {
-      items.push({
-        id: `custom-h-${ch.id}`,
-        group: 'Títulos Personalizados',
-        label: `${ch.name} (H${ch.level})`,
-        keywords: 'titulo personalizado heading custom',
-        icon: (
-          <span
-            className="w-5 h-5 rounded flex items-center justify-center text-[10px] font-bold"
-            style={{ color: ch.color, background: ch.bgColor || 'var(--bg-subtle)' }}
-          >
-            H{ch.level}
-          </span>
-        ),
-        command: () => applyCustomHeading(ch),
-      });
-    }
-
-    // 10 Text Colors
+    // 9. Cor do Texto
     for (const tc of TEXT_COLORS) {
       items.push({
         id: `color-${tc.name}`,
-        group: 'Color',
+        group: 'Cor do Texto',
         label: tc.name,
         keywords: 'cor texto color',
         icon: (
@@ -1657,13 +1707,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       });
     }
 
-    // 10 Background Colors
+    // 10. Cor de Fundo / Destaque
     for (const bg of BG_COLORS) {
       items.push({
         id: `bg-${bg.name}`,
-        group: 'Background Color',
+        group: 'Cor de Fundo',
         label: bg.name,
-        keywords: 'cor fundo highlight background',
+        keywords: 'cor fundo highlight background marca texto',
         icon: (
           <span
             className="w-5 h-5 rounded border border-[var(--border-subtle)] flex items-center justify-center text-[11px] font-bold"
@@ -1704,6 +1754,118 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     );
   }, [allSlashItems, slashState.query]);
 
+  interface SlashCategory {
+    id: string;
+    label: string;
+    icon: React.ReactNode;
+    items: SlashItem[];
+  }
+
+  const slashCategories = useMemo<SlashCategory[]>(() => {
+    const defs: Array<{ id: string; label: string; groups: string[]; icon: React.ReactNode }> = [
+      {
+        id: 'ask-ia',
+        label: 'Ask IA',
+        groups: ['✨ Inteligência Artificial (IA)'],
+        icon: <Sparkles size={15} style={{ color: 'var(--accent)' }} />,
+      },
+      {
+        id: 'headings',
+        label: 'Títulos (H1–H4)',
+        groups: ['Títulos (H1–H4)'],
+        icon: <Heading1 size={15} />,
+      },
+      {
+        id: 'text',
+        label: 'Texto & Listas',
+        groups: ['Texto & Listas'],
+        icon: <List size={15} />,
+      },
+      {
+        id: 'callouts',
+        label: 'Destaques & Callouts',
+        groups: ['Destaques & Callouts'],
+        icon: <Lightbulb size={15} />,
+      },
+      {
+        id: 'layout',
+        label: 'Layout & Colunas',
+        groups: ['Layout & Colunas'],
+        icon: <Columns2 size={15} />,
+      },
+      {
+        id: 'pages',
+        label: 'Páginas & Bases',
+        groups: ['Páginas & Bases'],
+        icon: <FilePlus2 size={15} />,
+      },
+      {
+        id: 'media',
+        label: 'Mídia & Arquivos',
+        groups: ['Mídia & Arquivos'],
+        icon: <ImageIcon size={15} />,
+      },
+      {
+        id: 'embeds',
+        label: 'Embeds & Apps',
+        groups: ['Embeds & Apps'],
+        icon: <Globe size={15} />,
+      },
+      {
+        id: 'colors',
+        label: 'Cores',
+        groups: ['Cor do Texto', 'Cor de Fundo'],
+        icon: <Highlighter size={15} />,
+      },
+    ];
+
+    return defs
+      .map((d) => ({
+        id: d.id,
+        label: d.label,
+        icon: d.icon,
+        items: allSlashItems.filter((it) => d.groups.includes(it.group)),
+      }))
+      .filter((c) => c.items.length > 0);
+  }, [allSlashItems]);
+
+  const isSlashSearchMode = slashState.query.trim().length > 0;
+  const activeSlashCategoryObj = useMemo(
+    () => slashCategories.find((c) => c.id === slashActiveCat) ?? null,
+    [slashCategories, slashActiveCat]
+  );
+
+  // Reset submenu state whenever slash menu opens/closes or switches to search mode
+  useEffect(() => {
+    if (!slashState.open) {
+      setSlashActiveCat(null);
+      setSlashSubFocused(false);
+      setSlashSubIndex(0);
+      setMobileExpandedSlashCat(null);
+    } else if (!isSlashSearchMode && slashCategories.length > 0) {
+      setSlashIndex(0);
+      setSlashActiveCat(null);
+      setSlashSubFocused(false);
+      setSlashSubIndex(0);
+    }
+  }, [slashState.open, isSlashSearchMode, slashCategories.length]);
+
+  // Close Slash / Wiki menus when clicking outside
+  useEffect(() => {
+    if (!slashState.open && !wikiState.open) return;
+    const onPointerDown = (e: MouseEvent | PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (slashState.open && !isMobile && !target?.closest?.('[data-slash-menu="true"]')) {
+        setSlashState((p) => (p.open ? { ...p, open: false } : p));
+      }
+      if (wikiState.open && !target?.closest?.('[data-wiki-menu="true"]')) {
+        setWikiState((p) => (p.open ? { ...p, open: false } : p));
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [slashState.open, wikiState.open, isMobile]);
+
   // Keep active slash item scrolled into view
   useEffect(() => {
     if (!slashState.open || !slashListRef.current) return;
@@ -1737,6 +1899,70 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       }
 
       if (slashState.open) {
+        if (!isSlashSearchMode && !isMobile) {
+          // Categorized hover/submenu mode
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            if (slashSubFocused) {
+              setSlashSubFocused(false);
+            } else {
+              setSlashState((p) => ({ ...p, open: false }));
+            }
+          } else if (e.key === 'ArrowLeft') {
+            if (slashSubFocused) {
+              e.preventDefault();
+              setSlashSubFocused(false);
+            }
+          } else if (e.key === 'ArrowRight') {
+            const cat = slashCategories[slashIndex];
+            if (cat) {
+              e.preventDefault();
+              setSlashActiveCat(cat.id);
+              setSlashSubFocused(true);
+              setSlashSubIndex(0);
+            }
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (slashSubFocused && activeSlashCategoryObj) {
+              setSlashSubIndex((i) => (i + 1) % activeSlashCategoryObj.items.length);
+            } else {
+              setSlashIndex((i) => {
+                const next = slashCategories.length ? (i + 1) % slashCategories.length : 0;
+                const nextCat = slashCategories[next];
+                if (nextCat && slashActiveCat) setSlashActiveCat(nextCat.id);
+                return next;
+              });
+            }
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (slashSubFocused && activeSlashCategoryObj) {
+              setSlashSubIndex(
+                (i) => (i - 1 + activeSlashCategoryObj.items.length) % activeSlashCategoryObj.items.length
+              );
+            } else {
+              setSlashIndex((i) => {
+                const prev = slashCategories.length
+                  ? (i - 1 + slashCategories.length) % slashCategories.length
+                  : 0;
+                const prevCat = slashCategories[prev];
+                if (prevCat && slashActiveCat) setSlashActiveCat(prevCat.id);
+                return prev;
+              });
+            }
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            if (slashSubFocused && activeSlashCategoryObj?.items[slashSubIndex]) {
+              runSlash(activeSlashCategoryObj.items[slashSubIndex].command);
+            } else if (slashCategories[slashIndex]) {
+              setSlashActiveCat(slashCategories[slashIndex].id);
+              setSlashSubFocused(true);
+              setSlashSubIndex(0);
+            }
+          }
+          return;
+        }
+
+        // Search/filtered flat mode
         if (e.key === 'Escape') {
           e.preventDefault();
           setSlashState((p) => ({ ...p, open: false }));
@@ -1762,6 +1988,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [
     slashState.open,
+    isSlashSearchMode,
+    isMobile,
+    slashCategories,
+    slashActiveCat,
+    activeSlashCategoryObj,
+    slashSubFocused,
+    slashSubIndex,
     filteredSlashItems,
     slashIndex,
     runSlash,
@@ -3319,6 +3552,13 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           }
         }}
       >
+        <FindReplaceBar
+          editor={editor}
+          open={findReplaceOpen}
+          showReplace={findShowReplace}
+          onToggleReplace={() => setFindShowReplace((v) => !v)}
+          onClose={() => setFindReplaceOpen(false)}
+        />
         <EditorContent editor={editor} />
       </div>
 
@@ -3347,6 +3587,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             selectBlockInnerRange(blockMenu.pos, blockMenu.size);
             if (color) editor.chain().focus().setHighlight({ color }).run();
             else editor.chain().focus().unsetHighlight().run();
+          }}
+          onSetTextAlign={(align) => {
+            selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+            editor.chain().focus().setTextAlign(align).run();
           }}
           onToggleHeadingCollapse={
             blockMenu.nodeType === 'heading' ? handleBlockToggleCollapse : undefined
@@ -3402,6 +3646,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {/* [[ Wiki-Link Autocomplete Popover */}
       {wikiState.open && wikiCandidates.length > 0 && (
         <div
+          data-wiki-menu="true"
           className="absolute z-30 w-72 py-1.5 rounded-xl border overflow-hidden"
           style={{
             top: wikiState.top,
@@ -3446,78 +3691,195 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </div>
       )}
 
-      {/* Full Fibery-Style / Slash Command Menu (Desktop floating popover; Mobile Bottom Sheet) */}
-      {slashState.open && !isMobile && filteredSlashItems.length > 0 && (
-        <div
-          className="absolute z-30 w-72 py-1.5 rounded-xl border overflow-hidden"
-          style={{
-            top: slashState.top,
-            left: slashState.left,
-            background: 'var(--toolbar-bg)',
-            borderColor: 'var(--toolbar-border)',
-            boxShadow: 'var(--shadow-float)',
-          }}
-        >
-          <div ref={slashListRef} className="max-h-80 overflow-y-auto px-1.5">
-            {filteredSlashItems.map((item, idx) => {
-              const showGroupHeader = item.group !== lastGroup;
-              lastGroup = item.group;
-              return (
-                <React.Fragment key={item.id}>
-                  {showGroupHeader && (
-                    <div className="px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                      {item.group}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    data-slash-idx={idx}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => runSlash(item.command)}
-                    onMouseEnter={() => setSlashIndex(idx)}
-                    className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
-                      idx === slashIndex
-                        ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
-                        : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-                    }`}
-                  >
-                    <span className="w-6 h-6 flex items-center justify-center rounded text-[var(--text-secondary)] shrink-0">
-                      {item.icon}
-                    </span>
-                    <span className="text-[13px] truncate">{item.label}</span>
-                  </button>
-                </React.Fragment>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {/* Full / Slash Command Menu (Desktop hover-submenu when browsing; flat list when typing filter) */}
+      {slashState.open && !isMobile && filteredSlashItems.length > 0 && (() => {
+        const containerWidth = containerRef.current?.clientWidth ?? 800;
+        const flipSubmenuLeft = slashState.left + 256 + 272 > containerWidth;
+        return (
+          <div
+            data-slash-menu="true"
+            className="absolute z-30"
+            style={{
+              top: slashState.top,
+              left: slashState.left,
+            }}
+          >
+            {!isSlashSearchMode ? (
+              <div className="relative flex items-start">
+                {/* Root Category List */}
+                <div
+                  className="w-60 py-1.5 rounded-xl border"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
+                >
+                  <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center justify-between">
+                    <span>Inserir bloco</span>
+                    <span className="font-normal normal-case opacity-75">Passe o mouse</span>
+                  </div>
+                  <div ref={slashListRef} className="max-h-80 overflow-y-auto px-1.5 space-y-0.5">
+                    {slashCategories.map((cat, idx) => {
+                      const isActive = slashActiveCat === cat.id || (!slashActiveCat && idx === slashIndex);
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          data-slash-idx={idx}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onMouseEnter={() => {
+                            setSlashIndex(idx);
+                            setSlashActiveCat(cat.id);
+                            setSlashSubFocused(false);
+                            setSlashSubIndex(0);
+                          }}
+                          onClick={() => {
+                            setSlashIndex(idx);
+                            setSlashActiveCat(cat.id);
+                            setSlashSubFocused(true);
+                            setSlashSubIndex(0);
+                          }}
+                          className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-6 h-6 flex items-center justify-center rounded text-[var(--text-secondary)] shrink-0">
+                              {cat.icon}
+                            </span>
+                            <span className="text-[13px] truncate">{cat.label}</span>
+                          </span>
+                          <span className="flex items-center gap-1 shrink-0 text-[var(--text-muted)]">
+                            <span className="text-[10.5px] tabular-nums opacity-70">{cat.items.length}</span>
+                            <ChevronRight size={14} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-      {/* Mobile Slash Menu Bottom Sheet (categorized: Texto, Blocos, Mídia, Bases) */}
+                {/* Hover Flyout Submenu */}
+                {activeSlashCategoryObj && (
+                  <div
+                    className={`absolute top-0 w-64 py-1.5 rounded-xl border ${
+                      flipSubmenuLeft ? 'right-full mr-1.5' : 'left-full ml-1.5'
+                    }`}
+                    style={{
+                      background: 'var(--toolbar-bg)',
+                      borderColor: 'var(--toolbar-border)',
+                      boxShadow: 'var(--shadow-float)',
+                    }}
+                  >
+                    <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      {activeSlashCategoryObj.label}
+                    </div>
+                    <div className="max-h-80 overflow-y-auto px-1.5 space-y-0.5">
+                      {(() => {
+                        let lastSubGroup = '';
+                        const showSubGroupHeaders = activeSlashCategoryObj.id === 'colors';
+                        return activeSlashCategoryObj.items.map((item, subIdx) => {
+                          const showHeader = showSubGroupHeaders && item.group !== lastSubGroup;
+                          lastSubGroup = item.group;
+                          const highlighted = slashSubFocused && subIdx === slashSubIndex;
+                          return (
+                            <React.Fragment key={item.id}>
+                              {showHeader && (
+                                <div className="px-2 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                                  {item.group}
+                                </div>
+                              )}
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onMouseEnter={() => {
+                                  setSlashSubFocused(true);
+                                  setSlashSubIndex(subIdx);
+                                }}
+                                onClick={() => runSlash(item.command)}
+                                className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                                  highlighted
+                                    ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                                    : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                                }`}
+                              >
+                                <span className="w-6 h-6 flex items-center justify-center rounded text-[var(--text-secondary)] shrink-0">
+                                  {item.icon}
+                                </span>
+                                <span className="text-[13px] truncate">{item.label}</span>
+                              </button>
+                            </React.Fragment>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Filtered Search Results */
+              <div
+                className="w-72 py-1.5 rounded-xl border overflow-hidden"
+                style={{
+                  background: 'var(--toolbar-bg)',
+                  borderColor: 'var(--toolbar-border)',
+                  boxShadow: 'var(--shadow-float)',
+                }}
+              >
+                <div ref={slashListRef} className="max-h-80 overflow-y-auto px-1.5">
+                  {filteredSlashItems.map((item, idx) => {
+                    const showGroupHeader = item.group !== lastGroup;
+                    lastGroup = item.group;
+                    return (
+                      <React.Fragment key={item.id}>
+                        {showGroupHeader && (
+                          <div className="px-2 pt-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                            {item.group}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          data-slash-idx={idx}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => runSlash(item.command)}
+                          onMouseEnter={() => setSlashIndex(idx)}
+                          className={`w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                            idx === slashIndex
+                              ? 'bg-[var(--bg-active)] text-[var(--text-active)] font-medium'
+                              : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                          }`}
+                        >
+                          <span className="w-6 h-6 flex items-center justify-center rounded text-[var(--text-secondary)] shrink-0">
+                            {item.icon}
+                          </span>
+                          <span className="text-[13px] truncate">{item.label}</span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Mobile Slash Menu Bottom Sheet (accordion categories when browsing; direct results when searching) */}
       <MobileBottomSheet
         open={slashState.open && isMobile}
         onClose={() => {
           setSlashState((p) => ({ ...p, open: false }));
           setMobileSlashQuery('');
+          setMobileExpandedSlashCat(null);
         }}
         title="Inserir bloco"
         maxHeight="76dvh"
       >
         {(() => {
           const q = (mobileSlashQuery || slashState.query).trim().toLowerCase();
-          const mapToMobileCat = (group: string): 'Texto' | 'Blocos' | 'Mídia' | 'Bases' => {
-            const g = group.toLowerCase();
-            if (g.includes('mídia') || g.includes('media') || g.includes('embed') || g.includes('anexo')) {
-              return 'Mídia';
-            }
-            if (g.includes('base') || g.includes('database') || g.includes('link') || g.includes('página') || g.includes('gráfico')) {
-              return 'Bases';
-            }
-            if (g.includes('título') || g.includes('texto') || g.includes('básico') || g.includes('basic')) {
-              return 'Texto';
-            }
-            return 'Blocos';
-          };
           const items = allSlashItems.filter(
             (it) =>
               !q ||
@@ -3525,12 +3887,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               (it.keywords ?? '').toLowerCase().includes(q) ||
               it.group.toLowerCase().includes(q)
           );
-          const categories: Array<'Texto' | 'Blocos' | 'Mídia' | 'Bases'> = [
-            'Texto',
-            'Blocos',
-            'Mídia',
-            'Bases',
-          ];
+          const categories = Array.from(new Set(items.map((it) => it.group)));
           return (
             <div className="space-y-3">
               <div
@@ -3542,18 +3899,80 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                   type="search"
                   value={mobileSlashQuery}
                   onChange={(e) => setMobileSlashQuery(e.target.value)}
-                  placeholder="Filtrar blocos (título, lista, callout, tabela...)"
+                  placeholder="Filtrar blocos (IA, H1, lista, callout, cor...)"
                   className="flex-1 bg-transparent outline-none text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
               </div>
 
-              {items.length === 0 ? (
+              {!q ? (
+                <div className="space-y-1.5">
+                  {slashCategories.map((cat) => {
+                    const expanded = mobileExpandedSlashCat === cat.id;
+                    return (
+                      <div
+                        key={cat.id}
+                        className="rounded-2xl border overflow-hidden"
+                        style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMobileExpandedSlashCat((prev) => (prev === cat.id ? null : cat.id))
+                          }
+                          className="w-full min-h-[46px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span className="w-7 h-7 flex items-center justify-center rounded-lg bg-[var(--bg-canvas)] text-[var(--accent)] shrink-0">
+                              {cat.icon}
+                            </span>
+                            <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                              {cat.label}
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-1.5 text-[var(--text-muted)] shrink-0">
+                            <span className="text-[11.5px] tabular-nums">{cat.items.length}</span>
+                            {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                          </span>
+                        </button>
+
+                        {expanded && (
+                          <div
+                            className="p-2 pt-1.5 grid grid-cols-2 gap-1.5 border-t"
+                            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-canvas)' }}
+                          >
+                            {cat.items.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setMobileSlashQuery('');
+                                  setMobileExpandedSlashCat(null);
+                                  runSlash(item.command);
+                                }}
+                                className="min-h-[44px] flex items-center gap-2 px-2.5 py-2 rounded-xl text-left active:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                                style={{ background: 'var(--surface-1)' }}
+                              >
+                                <span className="w-6 h-6 flex items-center justify-center rounded-lg text-[var(--accent)] shrink-0">
+                                  {item.icon}
+                                </span>
+                                <span className="text-[12.5px] font-medium text-[var(--text-primary)] truncate">
+                                  {item.label}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : items.length === 0 ? (
                 <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">
                   Nenhum bloco encontrado para &ldquo;{q}&rdquo;.
                 </p>
               ) : (
                 categories.map((cat) => {
-                  const catItems = items.filter((it) => mapToMobileCat(it.group) === cat);
+                  const catItems = items.filter((it) => it.group === cat);
                   if (catItems.length === 0) return null;
                   return (
                     <div key={cat} className="space-y-1.5">
@@ -3567,6 +3986,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                             type="button"
                             onClick={() => {
                               setMobileSlashQuery('');
+                              setMobileExpandedSlashCat(null);
                               runSlash(item.command);
                             }}
                             className="min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-left active:bg-[var(--bg-hover)] transition-colors cursor-pointer"

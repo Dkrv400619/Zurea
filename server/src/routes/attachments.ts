@@ -46,6 +46,52 @@ function isAllowedMimeType(mime: string): boolean {
   return ALLOWED_MIME_EXACT.has(mime);
 }
 
+/**
+ * Verifies binary magic bytes for common image/PDF formats to prevent MIME spoofing
+ * (e.g., disguising HTML/script payloads as image/png or application/pdf).
+ */
+function matchesMagicBytes(buf: Buffer, mime: string): boolean {
+  if (mime === 'image/png') {
+    return (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  if (mime === 'image/jpeg' || mime === 'image/jpg') {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (mime === 'image/gif') {
+    return (
+      buf.length >= 6 &&
+      buf.subarray(0, 4).toString('ascii') === 'GIF8' &&
+      (buf[4] === 0x37 || buf[4] === 0x39) &&
+      buf[5] === 0x61
+    );
+  }
+  if (mime === 'image/webp') {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (mime === 'application/pdf') {
+    return buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  if (mime === 'application/json') {
+    const head = buf.subarray(0, 64).toString('utf8').trimStart();
+    return head.startsWith('{') || head.startsWith('[') || head.startsWith('"');
+  }
+  return true;
+}
+
 function sanitizeFileName(raw: string | undefined): string {
   const base = path.basename(String(raw || 'anexo')).replace(/[\r\n"\\/:*?<>|]/g, '_').trim();
   return (base || 'anexo').slice(0, 180);
@@ -168,6 +214,13 @@ attachmentsRouter.post(
       return;
     }
 
+    if (!matchesMagicBytes(body, mimeType)) {
+      res.status(415).json({
+        error: `Conteúdo binário incompatível com o tipo declarado (${mimeType}).`,
+      });
+      return;
+    }
+
     const computedSha = crypto.createHash('sha256').update(body).digest('hex');
     const claimedSha = String(req.headers['x-attachment-sha256'] || '')
       .trim()
@@ -273,6 +326,7 @@ attachmentsRouter.get('/:id', (req: AuthenticatedRequest, res: Response) => {
   );
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
   res.setHeader('ETag', `"${row.sha256}"`);
 
   const stream = fs.createReadStream(resolvedPath);

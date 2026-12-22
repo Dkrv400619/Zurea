@@ -15,8 +15,65 @@ declare module '@tiptap/core' {
       setFontSize: (size: string) => ReturnType;
       unsetFontSize: () => ReturnType;
     };
+    textAlign: {
+      setTextAlign: (alignment: 'left' | 'center' | 'right' | 'justify') => ReturnType;
+      unsetTextAlign: () => ReturnType;
+    };
   }
 }
+
+export const TextAlignExtension = Extension.create({
+  name: 'textAlign',
+
+  addOptions() {
+    return {
+      types: ['heading', 'paragraph'],
+    };
+  },
+
+  addGlobalAttributes() {
+    return [
+      {
+        types: this.options.types,
+        attributes: {
+          textAlign: {
+            default: null,
+            parseHTML: (element) => {
+              const val = element.style.textAlign;
+              if (val === 'left' || val === 'center' || val === 'right' || val === 'justify') {
+                return val;
+              }
+              return null;
+            },
+            renderHTML: (attributes) => {
+              if (!attributes.textAlign) return {};
+              return { style: `text-align: ${attributes.textAlign}` };
+            },
+          },
+        },
+      },
+    ];
+  },
+
+  addCommands() {
+    return {
+      setTextAlign:
+        (alignment) =>
+        ({ commands }) => {
+          return this.options.types
+            .map((type: string) => commands.updateAttributes(type, { textAlign: alignment }))
+            .some(Boolean);
+        },
+      unsetTextAlign:
+        () =>
+        ({ commands }) => {
+          return this.options.types
+            .map((type: string) => commands.resetAttributes(type, 'textAlign'))
+            .some(Boolean);
+        },
+    };
+  },
+});
 
 export const FontSizeExtension = Extension.create({
   name: 'fontSize',

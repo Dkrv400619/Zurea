@@ -61,7 +61,22 @@ const LOCAL_RESET_CODES_KEY = 'zurea-local-reset-codes-v1';
 const RECENT_ACCOUNTS_KEY = 'zurea-recent-accounts-v1';
 const ONBOARDING_DONE_KEY = 'zurea_onboarding_done_v1';
 
+function isSameOriginWebRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  const isTauri = '__TAURI_INTERNALS__' in window;
+  const isCapacitor = 'Capacitor' in window || window.location.protocol === 'capacitor:' || window.location.protocol === 'ionic:';
+  if (isTauri || isCapacitor) return false;
+  const savedServer = getSavedServerUrl();
+  if (!savedServer) return true;
+  try {
+    return new URL(savedServer).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
+
 function readStoredRefreshToken(): string | null {
+  if (isSameOriginWebRuntime()) return null;
   try {
     return localStorage.getItem(LOCAL_REFRESH_TOKEN_KEY);
   } catch {
@@ -71,11 +86,29 @@ function readStoredRefreshToken(): string | null {
 
 function writeStoredRefreshToken(token: string | null): void {
   try {
-    if (!token) localStorage.removeItem(LOCAL_REFRESH_TOKEN_KEY);
-    else localStorage.setItem(LOCAL_REFRESH_TOKEN_KEY, token);
+    // On same-origin Web/PWA, rely strictly on the HttpOnly cookie (never expose refresh token in localStorage)
+    if (!token || isSameOriginWebRuntime()) {
+      localStorage.removeItem(LOCAL_REFRESH_TOKEN_KEY);
+    } else {
+      localStorage.setItem(LOCAL_REFRESH_TOKEN_KEY, token);
+    }
   } catch {
     // ignore
   }
+}
+
+const LOCAL_PBKDF2_PREFIX = 'pbkdf2-v1:';
+const LOCAL_PBKDF2_ITERATIONS = 310_000;
+
+function generateSecureSaltHex(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -92,6 +125,52 @@ async function sha256Hex(text: string): Promise<string> {
     h = Math.imul(h, 16777619);
   }
   return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+async function hashLocalPassword(salt: string, password: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    try {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey(
+        'raw',
+        enc.encode(password),
+        'PBKDF2',
+        false,
+        ['deriveBits']
+      );
+      const bits = await crypto.subtle.deriveBits(
+        {
+          name: 'PBKDF2',
+          hash: 'SHA-256',
+          salt: enc.encode(salt),
+          iterations: LOCAL_PBKDF2_ITERATIONS,
+        },
+        baseKey,
+        256
+      );
+      const hex = Array.from(new Uint8Array(bits))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      return `${LOCAL_PBKDF2_PREFIX}${hex}`;
+    } catch {
+      // Fallback on insecure HTTP contexts where subtle is unavailable
+    }
+  }
+  return sha256Hex(`${salt}:${password}`);
+}
+
+async function verifyLocalPassword(
+  salt: string,
+  password: string,
+  storedHash: string
+): Promise<boolean> {
+  if (storedHash.startsWith(LOCAL_PBKDF2_PREFIX)) {
+    const computed = await hashLocalPassword(salt, password);
+    return computed === storedHash;
+  }
+  // Transparent backward compatibility for legacy single-round sha256 records
+  const legacy = await sha256Hex(`${salt}:${password}`);
+  return legacy === storedHash;
 }
 
 function readLocalAccounts(): LocalAccountRecord[] {
@@ -114,8 +193,8 @@ function writeLocalAccounts(list: LocalAccountRecord[]): void {
 async function upsertLocalAccountVerifier(user: AuthUser, password: string): Promise<void> {
   const normEmail = user.email.trim().toLowerCase();
   const accounts = readLocalAccounts();
-  const salt = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const passwordHash = await sha256Hex(`${salt}:${password}`);
+  const salt = generateSecureSaltHex();
+  const passwordHash = await hashLocalPassword(salt, password);
   const idx = accounts.findIndex((a) => a.email === normEmail);
   const record: LocalAccountRecord = {
     id: user.id,
@@ -539,12 +618,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             'Não foi possível fazer login: o servidor está desligado ou não respondeu e esta conta ainda não possui login offline salvo neste dispositivo. Ligue o servidor ou clique em "Iniciar Zurea sem uma conta".'
           );
         }
-        const hash = await sha256Hex(`${found.salt}:${password}`);
-        if (hash !== found.passwordHash) {
+        const okLocal = await verifyLocalPassword(found.salt, password, found.passwordHash);
+        if (!okLocal) {
           throw new AuthFailure(
             'Invalid local password',
             'Não foi possível fazer login: o servidor está desligado e a senha não confere com a última senha salva neste dispositivo.'
           );
+        }
+        // Auto-upgrade legacy sha256 hash to PBKDF2-310k on successful offline login
+        if (!found.passwordHash.startsWith(LOCAL_PBKDF2_PREFIX)) {
+          await upsertLocalAccountVerifier({ id: found.id, name: found.name, email: found.email }, password);
         }
         const localUser: AuthUser = { id: found.id, name: found.name, email: found.email };
         await activateLocalEncryption(localUser.email, password);
@@ -696,8 +779,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (idx < 0) {
           throw new AuthFailure('Local account not found', 'Conta não encontrada.');
         }
-        const salt = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const passwordHash = await sha256Hex(`${salt}:${newPassword}`);
+        const salt = generateSecureSaltHex();
+        const passwordHash = await hashLocalPassword(salt, newPassword);
         accounts[idx] = { ...accounts[idx], salt, passwordHash };
         writeLocalAccounts(accounts);
         delete map[normEmail];
@@ -729,12 +812,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const accounts = readLocalAccounts();
         const idx = accounts.findIndex((a) => a.email === user.email.toLowerCase());
         if (idx < 0) throw err;
-        const curHash = await sha256Hex(`${accounts[idx].salt}:${currentPassword}`);
-        if (curHash !== accounts[idx].passwordHash) {
+        const okCur = await verifyLocalPassword(accounts[idx].salt, currentPassword, accounts[idx].passwordHash);
+        if (!okCur) {
           throw new AuthFailure('Invalid current password', 'Senha atual incorreta.');
         }
-        const salt = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-        const passwordHash = await sha256Hex(`${salt}:${newPassword}`);
+        const salt = generateSecureSaltHex();
+        const passwordHash = await hashLocalPassword(salt, newPassword);
         accounts[idx] = { ...accounts[idx], salt, passwordHash };
         writeLocalAccounts(accounts);
         await activateLocalEncryption(user.email, newPassword);

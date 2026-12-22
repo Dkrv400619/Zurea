@@ -2,12 +2,14 @@ import {
   AccentPresetId,
   AppearanceFontFamily,
   AppearanceSettings,
+  DarkSurfaceTheme,
   DocumentCover,
   EditorHeadingScaleMode,
   EditorLineHeightMode,
   EditorMobileMarginMode,
   EditorParagraphSpacingMode,
   EditorSettings,
+  LightSurfaceTheme,
   PageWidthMode,
   SurfaceStyleMode,
   SurfaceTheme,
@@ -84,6 +86,39 @@ export const SURFACE_THEMES: SurfaceThemeMeta[] = [
     themeColor: '#FAF7F2',
   },
   {
+    id: 'sage-mist',
+    name: 'Névoa Sálvia',
+    description: 'Verde botânico suave para foco',
+    isDark: false,
+    bg: '#F3F7F4',
+    surface: '#E9F1EC',
+    border: '#D7E4DC',
+    text: '#1D2A23',
+    themeColor: '#F3F7F4',
+  },
+  {
+    id: 'arctic-blue',
+    name: 'Ártico',
+    description: 'Claro frio com toque azulado',
+    isDark: false,
+    bg: '#F4F7FB',
+    surface: '#EAF0F7',
+    border: '#D9E2EE',
+    text: '#1A2332',
+    themeColor: '#F4F7FB',
+  },
+  {
+    id: 'rose-sand',
+    name: 'Areia Rosé',
+    description: 'Claro acolhedor com matiz rosé',
+    isDark: false,
+    bg: '#FBF6F5',
+    surface: '#F4EAE8',
+    border: '#E8D8D5',
+    text: '#2B1F22',
+    themeColor: '#FBF6F5',
+  },
+  {
     id: 'graphite',
     name: 'Grafite',
     description: 'Escuro moderno estilo Linear',
@@ -105,6 +140,67 @@ export const SURFACE_THEMES: SurfaceThemeMeta[] = [
     text: '#F2F2F5',
     themeColor: '#000000',
   },
+  {
+    id: 'nord-night',
+    name: 'Noite Nórdica',
+    description: 'Azul-ardósia nórdico suave',
+    isDark: true,
+    bg: '#1C222D',
+    surface: '#232B38',
+    border: '#303B4D',
+    text: '#E8EEF7',
+    themeColor: '#1C222D',
+  },
+  {
+    id: 'forest-night',
+    name: 'Floresta Noturna',
+    description: 'Verde profundo relaxante',
+    isDark: true,
+    bg: '#111A16',
+    surface: '#17231E',
+    border: '#24352E',
+    text: '#E5F0EA',
+    themeColor: '#111A16',
+  },
+  {
+    id: 'midnight-plum',
+    name: 'Ameixa Noturna',
+    description: 'Roxo-noite elegante e suave',
+    isDark: true,
+    bg: '#171421',
+    surface: '#1F1B2C',
+    border: '#302A42',
+    text: '#EFEBF8',
+    themeColor: '#171421',
+  },
+  {
+    id: 'espresso',
+    name: 'Café Espresso',
+    description: 'Marrom escuro quente',
+    isDark: true,
+    bg: '#191512',
+    surface: '#221D18',
+    border: '#342C25',
+    text: '#F1EAE2',
+    themeColor: '#191512',
+  },
+];
+
+export const LIGHT_SURFACE_THEMES: LightSurfaceTheme[] = [
+  'pure',
+  'warm-paper',
+  'sage-mist',
+  'arctic-blue',
+  'rose-sand',
+];
+
+export const DARK_SURFACE_THEMES: DarkSurfaceTheme[] = [
+  'graphite',
+  'amoled',
+  'nord-night',
+  'forest-night',
+  'midnight-plum',
+  'espresso',
 ];
 
 export interface AccentPresetMeta {
@@ -117,10 +213,15 @@ export interface AccentPresetMeta {
 
 export const ACCENT_PRESETS: AccentPresetMeta[] = [
   { id: 'indigo', name: 'Índigo', lightHex: '#4F46E5', darkHex: '#818CF8', foreground: '#FFFFFF' },
+  { id: 'ocean', name: 'Oceano', lightHex: '#2563EB', darkHex: '#60A5FA', foreground: '#FFFFFF' },
+  { id: 'cyan', name: 'Ciano', lightHex: '#0891B2', darkHex: '#22D3EE', foreground: '#FFFFFF' },
+  { id: 'teal', name: 'Turquesa', lightHex: '#0D9488', darkHex: '#2DD4BF', foreground: '#FFFFFF' },
   { id: 'emerald', name: 'Esmeralda', lightHex: '#059669', darkHex: '#34D399', foreground: '#FFFFFF' },
   { id: 'amber', name: 'Âmbar', lightHex: '#D97706', darkHex: '#FBBF24', foreground: '#1A1C1E' },
+  { id: 'gold', name: 'Ouro', lightHex: '#CA8A04', darkHex: '#FACC15', foreground: '#1A1C1E' },
   { id: 'terracotta', name: 'Terracota', lightHex: '#C25934', darkHex: '#EA845E', foreground: '#FFFFFF' },
-  { id: 'cyan', name: 'Ciano', lightHex: '#0891B2', darkHex: '#22D3EE', foreground: '#FFFFFF' },
+  { id: 'crimson', name: 'Carmim', lightHex: '#DC2626', darkHex: '#F87171', foreground: '#FFFFFF' },
+  { id: 'rose', name: 'Rosa', lightHex: '#E11D48', darkHex: '#FB7185', foreground: '#FFFFFF' },
   { id: 'violet', name: 'Violeta', lightHex: '#7C3AED', darkHex: '#A78BFA', foreground: '#FFFFFF' },
   { id: 'slate', name: 'Ardósia', lightHex: '#475569', darkHex: '#94A3B8', foreground: '#FFFFFF' },
 ];
@@ -216,8 +317,15 @@ export function normalizeSurfaceTheme(theme?: ThemeMode | string | null): Surfac
   switch (theme) {
     case 'pure':
     case 'warm-paper':
+    case 'sage-mist':
+    case 'arctic-blue':
+    case 'rose-sand':
     case 'graphite':
     case 'amoled':
+    case 'nord-night':
+    case 'forest-night':
+    case 'midnight-plum':
+    case 'espresso':
       return theme;
     case 'dark':
       return 'graphite';
@@ -231,7 +339,7 @@ export function normalizeSurfaceTheme(theme?: ThemeMode | string | null): Surfac
 
 export function isDarkSurfaceTheme(theme?: ThemeMode | string | null): boolean {
   const norm = normalizeSurfaceTheme(theme);
-  return norm === 'graphite' || norm === 'amoled';
+  return (DARK_SURFACE_THEMES as string[]).includes(norm);
 }
 
 export function getSurfaceThemeMeta(theme?: ThemeMode | string | null): SurfaceThemeMeta {
@@ -349,6 +457,7 @@ export function resolveEditorSettings(settings?: WorkspaceSettings | null): Edit
       typeof ed?.focusModeDimParagraphs === 'boolean'
         ? ed.focusModeDimParagraphs
         : DEFAULT_EDITOR_SETTINGS.focusModeDimParagraphs,
+    headingLevelStyles: ed?.headingLevelStyles,
   };
 }
 
@@ -366,9 +475,15 @@ export function resolveEffectiveSurfaceTheme(
         ? window.matchMedia('(prefers-color-scheme: dark)').matches
         : false;
   if (prefersDark) {
-    return appearance.preferredDarkTheme === 'amoled' ? 'amoled' : 'graphite';
+    return appearance.preferredDarkTheme &&
+      (DARK_SURFACE_THEMES as string[]).includes(appearance.preferredDarkTheme)
+      ? appearance.preferredDarkTheme
+      : 'graphite';
   }
-  return appearance.preferredLightTheme === 'warm-paper' ? 'warm-paper' : 'pure';
+  return appearance.preferredLightTheme &&
+    (LIGHT_SURFACE_THEMES as string[]).includes(appearance.preferredLightTheme)
+    ? appearance.preferredLightTheme
+    : 'pure';
 }
 
 export function resolveAppearance(
@@ -387,10 +502,14 @@ export function resolveAppearance(
   const resolvedDensity = normalizeUiDensity(ap?.uiDensity ?? settings?.uiDensity);
   const resolvedSurfaceStyle = normalizeSurfaceStyle(ap?.surfaceStyle);
   const resolvedUiFont = normalizeUiFontFamily(ap?.uiFontFamily);
-  const preferredLightTheme: 'pure' | 'warm-paper' =
-    ap?.preferredLightTheme === 'warm-paper' ? 'warm-paper' : 'pure';
-  const preferredDarkTheme: 'graphite' | 'amoled' =
-    ap?.preferredDarkTheme === 'amoled' ? 'amoled' : 'graphite';
+  const preferredLightTheme: LightSurfaceTheme =
+    ap?.preferredLightTheme && (LIGHT_SURFACE_THEMES as string[]).includes(ap.preferredLightTheme)
+      ? ap.preferredLightTheme
+      : 'pure';
+  const preferredDarkTheme: DarkSurfaceTheme =
+    ap?.preferredDarkTheme && (DARK_SURFACE_THEMES as string[]).includes(ap.preferredDarkTheme)
+      ? ap.preferredDarkTheme
+      : 'graphite';
 
   return {
     theme: resolvedTheme,
@@ -584,6 +703,40 @@ export function applyAppearanceToDom(
   root.style.setProperty('--editor-paragraph-spacing', paragraphSpacing);
   root.style.setProperty('--editor-mobile-margin', mobileMargin);
   root.style.setProperty('--editor-max-width', desktopWidth);
+
+  // Per-level Heading customization (H1 - H4): text color, block background, block border
+  const hStyles = editorCfg.headingLevelStyles;
+  (['h1', 'h2', 'h3', 'h4'] as const).forEach((lvl) => {
+    const cfg = hStyles?.[lvl];
+    const borderKey = `${lvl}Border` as 'h1Border' | 'h2Border' | 'h3Border' | 'h4Border';
+    const hasBgKey = `${lvl}HasBg` as 'h1HasBg' | 'h2HasBg' | 'h3HasBg' | 'h4HasBg';
+
+    if (cfg?.color) {
+      root.style.setProperty(`--${lvl}-color`, cfg.color);
+    } else {
+      root.style.removeProperty(`--${lvl}-color`);
+    }
+
+    if (cfg?.bgColor) {
+      root.style.setProperty(`--${lvl}-bg`, cfg.bgColor);
+      root.dataset[hasBgKey] = 'true';
+    } else {
+      root.style.removeProperty(`--${lvl}-bg`);
+      delete root.dataset[hasBgKey];
+    }
+
+    if (cfg?.borderColor) {
+      root.style.setProperty(`--${lvl}-border-color`, cfg.borderColor);
+    } else {
+      root.style.removeProperty(`--${lvl}-border-color`);
+    }
+
+    if (cfg?.borderStyle) {
+      root.dataset[borderKey] = cfg.borderStyle;
+    } else {
+      delete root.dataset[borderKey];
+    }
+  });
 
   // Dynamic PWA theme-color
   const metaTheme = document.querySelector('meta[name="theme-color"]');

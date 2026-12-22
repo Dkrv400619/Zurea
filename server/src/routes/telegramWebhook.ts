@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import https from 'node:https';
+import { config } from '../config.js';
 import { db, logAdminAction } from '../db.js';
 import { AuthenticatedRequest, requireAdmin, requireAuth } from '../middleware/auth.js';
 
@@ -31,19 +32,60 @@ const SETTING_KEYS = {
   targetUserEmail: 'telegram_target_user_email',
 } as const;
 
+const ENCRYPTED_PREFIX = 'enc:v1:';
+const SENSITIVE_KEYS = new Set<string>([SETTING_KEYS.botToken, SETTING_KEYS.webhookSecret]);
+
+function deriveSettingsSecretKey(): Buffer {
+  return crypto
+    .createHash('sha256')
+    .update(`zurea-settings-v1:${config.jwtAccessSecret}`)
+    .digest();
+}
+
+function encryptSettingValue(plain: string): string {
+  if (!plain) return '';
+  const key = deriveSettingsSecretKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${ENCRYPTED_PREFIX}${iv.toString('base64')}.${tag.toString('base64')}.${enc.toString('base64')}`;
+}
+
+function decryptSettingValue(stored: string): string {
+  if (!stored) return '';
+  if (!stored.startsWith(ENCRYPTED_PREFIX)) return stored; // transparent legacy plaintext read
+  try {
+    const parts = stored.slice(ENCRYPTED_PREFIX.length).split('.');
+    if (parts.length !== 3) return '';
+    const [ivB64, tagB64, dataB64] = parts;
+    const key = deriveSettingsSecretKey();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataB64, 'base64')),
+      decipher.final(),
+    ]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 function readSetting(key: string): string {
   const row = db
     .prepare('SELECT value FROM server_settings WHERE key = ?')
     .get(key) as { value: string } | undefined;
-  return row?.value ?? '';
+  const raw = row?.value ?? '';
+  return SENSITIVE_KEYS.has(key) ? decryptSettingValue(raw) : raw;
 }
 
 function writeSetting(key: string, value: string): void {
+  const storedValue = SENSITIVE_KEYS.has(key) && value ? encryptSettingValue(value) : value;
   db.prepare(
     `INSERT INTO server_settings (key, value, updated_at)
      VALUES (?, ?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-  ).run(key, value, Date.now());
+  ).run(key, storedValue, Date.now());
 }
 
 function maskToken(token: string): string {

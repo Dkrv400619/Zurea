@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowDown,
   ArrowUp,
   Check,
@@ -54,6 +57,7 @@ export interface BlockActionMenuProps {
   onCreateEntity: () => void;
   onSetTextColor: (color: string | null) => void;
   onSetHighlightColor: (color: string | null) => void;
+  onSetTextAlign?: (align: 'left' | 'center' | 'right') => void;
   onToggleHeadingCollapse?: () => void;
   onToggleTaskDone?: () => void;
   onMoveBlock: (dir: 'up' | 'down') => void;
@@ -76,6 +80,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
   onCreateEntity,
   onSetTextColor,
   onSetHighlightColor,
+  onSetTextAlign,
   onToggleHeadingCollapse,
   onToggleTaskDone,
   onMoveBlock,
@@ -167,7 +172,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 
       <div className="px-1.5 space-y-0.5 text-[13px]">
         {/* Turn into */}
-        {matches('Transformar em', 'turn into heading titulo lista') && (
+        {matches('Transformar em', 'turn into heading titulo lista alinhamento alinhar esquerda centro direita') && (
           <div
             className="relative"
             onMouseEnter={() => setSubMenu('turn')}
@@ -187,13 +192,49 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 
             {subMenu === 'turn' && (
               <div
-                className="absolute left-full top-0 ml-1 w-52 rounded-xl border p-1.5 z-50 space-y-0.5"
+                className={`absolute top-0 w-56 rounded-xl border p-1.5 z-50 space-y-0.5 ${
+                  clampedLeft + 240 + 230 > window.innerWidth ? 'right-full mr-1' : 'left-full ml-1'
+                }`}
                 style={{
                   background: 'var(--toolbar-bg)',
                   borderColor: 'var(--toolbar-border)',
                   boxShadow: 'var(--shadow-float)',
                 }}
               >
+                {onSetTextAlign && (
+                  <div
+                    className="pb-1.5 mb-1 border-b"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                      Alinhamento
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 px-1">
+                      {(
+                        [
+                          { id: 'left' as const, label: 'Esquerda', icon: <AlignLeft size={14} /> },
+                          { id: 'center' as const, label: 'Centro', icon: <AlignCenter size={14} /> },
+                          { id: 'right' as const, label: 'Direita', icon: <AlignRight size={14} /> },
+                        ]
+                      ).map((al) => (
+                        <button
+                          key={al.id}
+                          type="button"
+                          onClick={() => {
+                            onSetTextAlign(al.id);
+                            onClose();
+                          }}
+                          title={`Alinhar à ${al.label.toLowerCase()}`}
+                          className="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg text-[11px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                        >
+                          <span className="text-[var(--text-secondary)]">{al.icon}</span>
+                          <span>{al.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {turnOptions.map((opt) => (
                   <button
                     key={opt.id}
