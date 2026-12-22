@@ -335,9 +335,9 @@ export const NavigationChrome: React.FC = () => {
             onClick={() => window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'))}
             title="Abrir barra lateral (Espaços)"
             aria-label="Abrir barra lateral"
-            className="md:hidden p-1.5 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+            className="md:hidden min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] cursor-pointer transition-colors"
           >
-            <PanelLeft size={16} />
+            <PanelLeft size={18} />
           </button>
           <button
             type="button"

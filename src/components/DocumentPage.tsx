@@ -136,7 +136,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const initialized = useWorkspaceSyncStore((s) => s.initialized);
   const theme = useWorkspaceSyncStore((s) => s.theme);
   const settings = useWorkspaceSyncStore((s) => s.settings);
-  const showMenuInMobileHeader = !sanitizeMobileNavConfig(settings?.mobileNav).items.includes('spaces');
+  const showMenuInMobileHeader = true;
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const dailyNotesSpaceId = useWorkspaceSyncStore((s) => s.settings?.dailyNotesSpaceId);
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);

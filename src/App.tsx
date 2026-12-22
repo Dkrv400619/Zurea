@@ -206,12 +206,27 @@ const WorkspaceShell: React.FC = () => {
   }, []);
 
   // Native-feeling mobile gestures:
-  // 1. Left-edge swipe right -> open Sidebar Drawer
+  // 1. Swipe right anywhere (outside horizontal scrollers) or from left edge -> open Sidebar Drawer
   // 2. Right-edge swipe left -> open AI Assistant Drawer
   // 3. Top pull-down -> Quick Search (58px+) or Quick Capture (115px+)
   // 4. Top-zone swipe right/left -> Go Back / Go Forward (or Sidebar / Quick Capture)
   useEffect(() => {
     if (focusMode || mobileMenuOpen || aiDrawerOpen) return;
+
+    const isInsideHorizontalScroller = (el: HTMLElement | null): boolean => {
+      let node: HTMLElement | null = el;
+      while (node && node !== document.body) {
+        if (node.scrollWidth > node.clientWidth + 8) {
+          const overflowX = window.getComputedStyle(node).overflowX;
+          if (overflowX === 'auto' || overflowX === 'scroll') {
+            return true;
+          }
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       if (window.innerWidth >= 768 || e.touches.length !== 1) return;
       const target = e.target as HTMLElement | null;
@@ -228,6 +243,9 @@ const WorkspaceShell: React.FC = () => {
         mode = 'right-edge';
       } else if (t.clientY <= 115) {
         mode = 'top-pull';
+      } else if (!isInsideHorizontalScroller(target)) {
+        // Allow swiping right from anywhere in the body (avoids fighting Android's edge Back gesture)
+        mode = 'left-edge';
       }
       edgeSwipeRef.current = { startX: t.clientX, startY: t.clientY, mode };
     };
@@ -241,13 +259,16 @@ const WorkspaceShell: React.FC = () => {
       const absY = Math.abs(dy);
 
       if (cur.mode === 'left-edge') {
-        if (absY > 36 && absY > dx) {
+        if (absY > 34 && absY > dx) {
           cur.mode = null;
           setGestureHint(null);
           return;
         }
-        if (dx > 28) setGestureHint('☰ Abrir Espaços');
-        if (dx > 56 && dx > absY * 1.3) {
+        // Require a clear intentional rightward swipe (68px when starting mid-screen, 52px near edge)
+        const threshold = cur.startX <= 48 ? 52 : 72;
+        const ratio = cur.startX <= 48 ? 1.3 : 1.65;
+        if (dx > 34 && dx > absY * 1.4) setGestureHint('☰ Abrir Espaços');
+        if (dx > threshold && dx > absY * ratio) {
           cur.mode = null;
           setGestureHint(null);
           setMobileMenuOpen(true);
