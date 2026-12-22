@@ -117,6 +117,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const [showViewCoverPicker, setShowViewCoverPicker] = useState(false);
   const [peekEntityId, setPeekEntityId] = useState<string | null>(null);
   const [newRowName, setNewRowName] = useState('');
+  const [tableScrollTop, setTableScrollTop] = useState(0);
   const [addingInCol, setAddingInCol] = useState<string | null>(null);
   const [colNewTitle, setColNewTitle] = useState('');
   const [dragEntityId, setDragEntityId] = useState<string | null>(null);
@@ -1085,17 +1086,42 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
             </div>
           </div>
 
-          {/* 1. TABLE VIEW */}
-          {view.type === 'table' && (
+          {/* 1. TABLE VIEW (with automatic windowed virtualization for 80+ rows) */}
+          {view.type === 'table' && (() => {
+            const VIRTUALIZE_THRESHOLD = 80;
+            const ROW_HEIGHT = 44;
+            const OVERSCAN = 12;
+            const isVirtualized = entities.length > VIRTUALIZE_THRESHOLD;
+            const startIdx = isVirtualized
+              ? Math.max(0, Math.floor(tableScrollTop / ROW_HEIGHT) - OVERSCAN)
+              : 0;
+            const endIdx = isVirtualized
+              ? Math.min(entities.length, startIdx + Math.ceil(720 / ROW_HEIGHT) + OVERSCAN * 2)
+              : entities.length;
+            const visibleEntities = isVirtualized ? entities.slice(startIdx, endIdx) : entities;
+            const topSpacerPx = isVirtualized ? startIdx * ROW_HEIGHT : 0;
+            const bottomSpacerPx = isVirtualized
+              ? Math.max(0, (entities.length - endIdx) * ROW_HEIGHT)
+              : 0;
+            const totalCols = visibleFields.length + 2;
+
+            return (
             <div
-              className="rounded-xl border overflow-x-auto"
+              onScroll={
+                isVirtualized
+                  ? (e) => setTableScrollTop(e.currentTarget.scrollTop)
+                  : undefined
+              }
+              className={`rounded-xl border overflow-x-auto ${
+                isVirtualized ? 'max-h-[72vh] overflow-y-auto' : ''
+              }`}
               style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
             >
               <table
                 className="w-full text-left border-collapse"
                 style={{ fontSize: tableFontSize }}
               >
-                <thead>
+                <thead className={isVirtualized ? 'sticky top-0 z-10' : undefined}>
                   <tr
                     className="border-b text-[12px] text-[var(--text-secondary)]"
                     style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
@@ -1113,7 +1139,12 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                   </tr>
                 </thead>
               <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
-                {entities.map((ent) => {
+                {topSpacerPx > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={totalCols} style={{ height: topSpacerPx, padding: 0, border: 0 }} />
+                  </tr>
+                )}
+                {visibleEntities.map((ent) => {
                   const rowBg = typeof ent.values.__rowBg === 'string' ? ent.values.__rowBg : undefined;
                   const rowColor = typeof ent.values.__rowColor === 'string' ? ent.values.__rowColor : undefined;
                   return (
@@ -1288,6 +1319,11 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                   </tr>
                   );
                 })}
+                {bottomSpacerPx > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={totalCols} style={{ height: bottomSpacerPx, padding: 0, border: 0 }} />
+                  </tr>
+                )}
               </tbody>
             </table>
 
@@ -1315,7 +1351,8 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               )}
             </form>
           </div>
-        )}
+            );
+          })()}
 
         {/* 2. KANBAN BOARD VIEW */}
         {view.type === 'board' && (

@@ -7,7 +7,7 @@ export interface WikiMenuCandidate {
   title: string;
   targetType: WikiLinkTargetType;
   badge: string;
-  icon: React.ReactNode;
+  icon: string;
   isCreate?: boolean;
 }
 
