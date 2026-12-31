@@ -44,6 +44,7 @@ import {
 import { searchWorkspace, syncWorkspaceSearchIndex } from '../utils/searchIndex';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
 
 interface SearchResult {
   id: string;
@@ -57,6 +58,7 @@ interface SearchResult {
 export const SearchModal: React.FC = () => {
   const searchOpen = useNavigationStore((s) => s.searchOpen);
   const setSearchOpen = useNavigationStore((s) => s.setSearchOpen);
+  useOverlayBackHandler(searchOpen, () => setSearchOpen(false));
   if (!searchOpen) return null;
   return <SearchModalInner setSearchOpen={setSearchOpen} />;
 };

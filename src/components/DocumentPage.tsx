@@ -96,6 +96,7 @@ import {
 } from '../utils/appearance';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
+import { useRouteScrollRestoration } from '../core/navigation/routeViewState';
 
 const EMOJI_CHOICES = ['🚀', '📄', '📝', '📖', '💡', '🎯', '📌', '⚡', '🧠', '📋', '🔥', '✅'];
 
@@ -154,6 +155,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const lastScrollTopRef = useRef(0);
   const headerToggleLockUntilRef = useRef(0);
+  useRouteScrollRestoration(scrollContainerRef, `#/document/${documentId}`);
   const [mermaidOpen, setMermaidOpen] = useState<boolean | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
@@ -496,13 +498,12 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
   const canGoBack = (activeNavTab?.historyIndex ?? 0) > 0;
 
   const handleMobileBack = () => {
-    if (canGoBack) {
-      goBack();
-    } else if (space) {
-      setRoute({ page: 'space', id: space.id, parentDocId: doc.parentId ?? null });
-    } else {
-      window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'));
-    }
+    const parentFallback = doc.parentId
+      ? ({ page: 'document', id: doc.parentId } as const)
+      : space
+        ? ({ page: 'space', id: space.id, parentDocId: null } as const)
+        : ({ page: 'home' } as const);
+    goBack(undefined, parentFallback);
   };
 
   const handleCanvasScroll = (e: React.UIEvent<HTMLDivElement>) => {
@@ -575,7 +576,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       }`}
       style={{ background: getPageTintStyle(doc.displayPrefs?.pageTint) || 'var(--bg-canvas)' }}
     >
-      {/* Mobile Minimalist Auto-Hide Header (48x48px touch targets, clean centered title, secondary actions in Bottom Sheet) */}
+      {/* Mobile Minimalist Auto-Hide Header (Clean 3-zone bar: 48x48 Back, Title, 48x48 More) */}
       {!focusMode && !isSecondary && (
         <header
           className={`zurea-no-print md:hidden shrink-0 border-b flex items-center justify-between gap-2 px-2 transition-all duration-200 overflow-hidden ${
@@ -585,37 +586,28 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
           }`}
           style={{
             paddingTop: mobileHeaderHidden ? 0 : 'var(--safe-top, env(safe-area-inset-top, 0px))',
-            background: 'color-mix(in srgb, var(--bg-canvas) 94%, transparent)',
+            paddingLeft: 'max(0.5rem, var(--safe-left, env(safe-area-inset-left, 0px)))',
+            paddingRight: 'max(0.5rem, var(--safe-right, env(safe-area-inset-right, 0px)))',
+            background: 'color-mix(in srgb, var(--bg-canvas) 96%, transparent)',
             borderColor: mobileHeaderHidden ? 'transparent' : 'var(--border-subtle)',
           }}
         >
-          <div className="flex items-center gap-1 shrink-0">
-            {showMenuInMobileHeader && (
-              <button
-                type="button"
-                onClick={() => window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'))}
-                aria-label="Abrir menu de espaços"
-                className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-              >
-                <Menu size={20} />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleMobileBack}
-              aria-label="Voltar"
-              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-            >
-              <ArrowLeft size={20} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleMobileBack}
+            aria-label="Voltar"
+            title="Voltar"
+            className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+          >
+            <ArrowLeft size={20} />
+          </button>
 
           <div className="flex-1 min-w-0 text-center px-1">
             <div
               className={`truncate transition-opacity duration-200 ${
                 scrolledPastTitle
                   ? 'opacity-100 text-[0.9375rem] font-semibold text-[var(--text-primary)]'
-                  : 'opacity-80 text-[0.8125rem] font-medium text-[var(--text-secondary)]'
+                  : 'opacity-80 text-[0.875rem] font-medium text-[var(--text-secondary)]'
               }`}
             >
               {scrolledPastTitle
@@ -624,31 +616,25 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   ? space.name
                   : doc.isPrivate
                     ? 'Privado'
-                    : ''}
+                    : 'Nota'}
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              disabled={aiBlocked}
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'note' } })
-                )
-              }
-              aria-label={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
-              title={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
-              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
-              style={{ color: aiBlocked ? 'var(--text-muted)' : 'var(--accent)' }}
+              onClick={() => toggleFavorite({ kind: 'document', id: doc.id })}
+              aria-label={fav ? 'Remover dos favoritos' : 'Favoritar nota'}
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             >
-              <Sparkles size={19} />
+              <Star size={19} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
             </button>
             <button
               type="button"
               onClick={() => setMobileActionsSheetOpen(true)}
               aria-label="Mais ações da nota"
-              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              title="Mais ações da nota"
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             >
               <MoreHorizontal size={20} />
             </button>
@@ -1922,26 +1908,12 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   toggleFavorite({ kind: 'document', id: doc.id });
                   setMobileActionsSheetOpen(false);
                 }}
-                className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
                   <Star size={17} className={fav ? 'text-amber-500 fill-amber-500' : 'text-[var(--text-secondary)]'} />
                   <span>{fav ? 'Remover dos favoritos' : 'Favoritar nota'}</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileActionsSheetOpen(false);
-                  setHistoryOpen(true);
-                }}
-                className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
-                  <History size={17} className="text-[var(--text-secondary)]" />
-                  <span>Histórico e versões</span>
                 </span>
               </button>
 

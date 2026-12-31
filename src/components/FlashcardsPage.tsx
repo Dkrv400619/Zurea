@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useVaultStore } from '../store/stores/useVaultStore';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
+import { useRouteViewState } from '../core/navigation/routeViewState';
 import {
   buildReviewHeatmap,
   buildUpcomingForecast,
@@ -88,14 +90,14 @@ export const FlashcardsPage: React.FC = () => {
     useWorkspace();
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
 
-  // Filters & view state
-  const [selectedSpaceId, setSelectedSpaceId] = useState<string>('all');
+  // Filters & view state (preserved when navigating to a note and returning via Back)
+  const [selectedSpaceId, setSelectedSpaceId] = useRouteViewState<string>('#/flashcards', 'space', 'all');
   const [includeAllToggles, setIncludeAllToggles] = useState<boolean>(true);
   const [includeTutorials, setIncludeTutorials] = useState<boolean>(false);
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [showStatsPanel, setShowStatsPanel] = useState<boolean>(true);
-  const [browserSearch, setBrowserSearch] = useState<string>('');
-  const [browserFilter, setBrowserFilter] = useState<BrowserFilter>('all');
+  const [browserSearch, setBrowserSearch] = useRouteViewState<string>('#/flashcards', 'search', '');
+  const [browserFilter, setBrowserFilter] = useRouteViewState<BrowserFilter>('#/flashcards', 'filter', 'all');
 
   // Study mode preferences (Anki-style)
   const [shuffleOrder, setShuffleOrder] = useState<boolean>(false);
@@ -131,6 +133,11 @@ export const FlashcardsPage: React.FC = () => {
   const [importDocId, setImportDocId] = useState<string>('__new__');
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const importFileRef = useRef<HTMLInputElement | null>(null);
+
+  // Back button closes Quick Add, Import, or Guide overlays cleanly
+  useOverlayBackHandler(quickAddOpen, () => setQuickAddOpen(false));
+  useOverlayBackHandler(importOpen, () => setImportOpen(false));
+  useOverlayBackHandler(showGuide, () => setShowGuide(false));
 
   const todayKey = getLocalDateKey();
   const schedules = state?.settings?.flashcardSchedules ?? {};
@@ -1073,7 +1080,7 @@ export const FlashcardsPage: React.FC = () => {
               style={!showStatsPanel ? { borderColor: 'var(--border-strong)' } : undefined}
               title="Mostrar/ocultar Mapa de Calor e Previsão"
             >
-              <BarChart3 size={15} /> Estatísticas
+              <BarChart3 size={14} /> Estatísticas
             </button>
             <button
               type="button"
@@ -1081,37 +1088,37 @@ export const FlashcardsPage: React.FC = () => {
                 setImportFeedback(null);
                 setImportOpen(true);
               }}
-              className="min-h-[48px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] sm:text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
               style={{ borderColor: 'var(--border-strong)' }}
               title="Importar cartões do Anki (.tsv / .csv / texto)"
             >
-              <Upload size={15} /> Importar
+              <Upload size={14} /> Importar
             </button>
             <button
               type="button"
               disabled={activeNonSuspended.length === 0}
               onClick={handleExportAnki}
-              className="min-h-[48px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] sm:text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] disabled:opacity-40 cursor-pointer"
               style={{ borderColor: 'var(--border-strong)' }}
               title="Exportar baralho em formato .tsv compatível com Anki"
             >
-              <Download size={15} /> Anki .tsv
+              <Download size={14} /> Anki .tsv
             </button>
             <button
               type="button"
               onClick={() => setShowGuide((v) => !v)}
-              className="min-h-[48px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] sm:text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl border text-[12px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
               style={{ borderColor: 'var(--border-strong)' }}
             >
-              <HelpCircle size={15} /> Ajuda
+              <HelpCircle size={14} /> Ajuda
             </button>
             <button
               type="button"
               onClick={() => setQuickAddOpen(true)}
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-[0.9375rem] sm:text-[12.5px] font-semibold text-white cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[12.5px] font-semibold text-white cursor-pointer"
               style={{ background: 'var(--accent)' }}
             >
-              <Plus size={16} /> Novo Flashcard
+              <Plus size={14} /> Novo Flashcard
             </button>
           </div>
         </div>

@@ -27,10 +27,11 @@ export const OnboardingWorkspaceChoiceModal: React.FC<OnboardingWorkspaceChoiceM
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[9994] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
+      aria-label="Escolha inicial do workspace"
+      className="fixed inset-0 z-[9994] flex items-center justify-center safe-area-x safe-area-top safe-area-bottom py-6 bg-black/60 backdrop-blur-xs overflow-y-auto"
     >
       <div
-        className="w-full max-w-lg rounded-2xl border p-6 space-y-5 my-auto"
+        className="w-full max-w-lg rounded-[var(--ds-radius-sheet)] border p-6 space-y-6 my-auto"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border-strong)',
@@ -40,12 +41,12 @@ export const OnboardingWorkspaceChoiceModal: React.FC<OnboardingWorkspaceChoiceM
         <div className="flex flex-col items-center text-center gap-2">
           <ZureaLogo size={42} />
           <div>
-            <h2 className="text-[18px] font-bold text-[var(--text-primary)]">
+            <h2 className="ds-h2 text-[var(--text-primary)]">
               {userName && userName !== 'Workspace Local'
                 ? `Bem-vindo ao Zurea, ${userName}!`
                 : 'Bem-vindo ao Zurea!'}
             </h2>
-            <p className="text-[13px] text-[var(--text-secondary)] mt-0.5">
+            <p className="text-[0.875rem] text-[var(--text-secondary)] mt-1">
               Escolha como deseja iniciar seu workspace. Você pode alterar ou restaurar isso a qualquer momento nas Configurações.
             </p>
           </div>

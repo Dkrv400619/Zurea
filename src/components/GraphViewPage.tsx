@@ -23,6 +23,7 @@ import {
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
 import { computeGraphInsights } from '../core/graph/graphInsights';
 import { AppRoute, Entity, Space } from '../types/workspace';
 import { extractStructuredWikiLinks } from '../utils/backlinks';
@@ -149,6 +150,9 @@ export const GraphViewPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary
   const [insightsTab, setInsightsTab] = useState<'orphans' | 'forgotten' | 'suggestions'>('orphans');
   const [forgottenDays, setForgottenDays] = useState<15 | 30 | 60>(30);
   const [connectedToast, setConnectedToast] = useState<string | null>(null);
+
+  useOverlayBackHandler(customizeOpen, () => setCustomizeOpen(false));
+  useOverlayBackHandler(insightsOpen, () => setInsightsOpen(false));
 
   const insights = useMemo(() => {
     if (!state) return { orphanDocs: [], forgottenDocs: [], suggestedLinks: [] };

@@ -178,15 +178,11 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     }
   };
 
-  const hasDatabasesTab = navConfig.items.includes('databases');
-
   const isSpacesActive =
     mobileMenuOpen ||
     route.page === 'space' ||
     route.page === 'document' ||
-    route.page === 'whiteboard' ||
-    (!hasDatabasesTab &&
-      (route.page === 'view' || route.page === 'database' || route.page === 'entity'));
+    route.page === 'whiteboard';
 
   const isDatabasesActive =
     databasesSheetOpen ||
@@ -220,13 +216,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <>
       <nav
-        className={`zurea-no-print md:hidden shrink-0 border-t grid items-center gap-2 px-2 ${
-          navConfig.showLabels
-            ? 'pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
-            : 'pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))]'
-        }`}
+        className="zurea-no-print md:hidden shrink-0 border-t grid items-center gap-2 px-2 pt-1.5"
         style={{
           gridTemplateColumns: `repeat(${navConfig.items.length}, minmax(0, 1fr))`,
+          paddingBottom: 'max(0.5rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))',
+          paddingLeft: 'max(0.5rem, var(--safe-left, env(safe-area-inset-left, 0px)))',
+          paddingRight: 'max(0.5rem, var(--safe-right, env(safe-area-inset-right, 0px)))',
           background: 'var(--bg-sidebar)',
           borderColor: 'var(--border-subtle)',
         }}
@@ -249,9 +244,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   onTouchStart={handleCreateTouchStart}
                   onTouchEnd={handleCreateTouchEnd}
                   onTouchCancel={handleCreateTouchEnd}
-                  aria-label="Nova nota (toque longo para opções)"
+                  aria-label="Criar nova nota (toque longo para mais opções)"
                   title="Nova nota · Toque longo para Captura Rápida"
-                  className="w-12 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                  className="min-w-[48px] min-h-[48px] w-12 h-12 rounded-[var(--ds-radius-control)] flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
                   style={{
                     background: 'var(--accent)',
                     color: 'var(--accent-foreground, #ffffff)',
@@ -282,8 +277,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               aria-label={meta.label}
               aria-current={active ? 'page' : undefined}
               title={meta.label}
-              className={`relative min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-lg transition-colors cursor-pointer ${
-                active ? 'font-semibold' : 'text-[var(--text-muted)] active:bg-[var(--bg-hover)]'
+              className={`relative min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-1 rounded-[var(--ds-radius-control)] transition-colors cursor-pointer ${
+                active ? 'font-semibold' : 'text-[var(--text-secondary)] active:bg-[var(--bg-hover)]'
               }`}
               style={
                 active
@@ -297,7 +292,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               <div className="relative flex items-center justify-center">
                 {renderMobileNavIcon(id, {
                   size: 20,
-                  strokeWidth: active ? 2.25 : 1.9,
+                  strokeWidth: active ? 2.2 : 1.85,
                   vaultUnlocked: isVaultUnlocked,
                 })}
                 {showVaultDotOnSettings && (
@@ -320,7 +315,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 )}
               </div>
               {navConfig.showLabels && (
-                <span className="text-[12px] leading-none truncate max-w-full px-0.5">
+                <span className="text-[0.75rem] leading-none truncate max-w-full px-0.5">
                   {meta.label}
                 </span>
               )}

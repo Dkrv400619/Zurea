@@ -57,7 +57,7 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
     case 'home':
       return { title: 'Início', icon: '🏠', kindLabel: 'Início' };
     case 'inbox':
-      return { title: 'Inbox', icon: '📥', kindLabel: 'Inbox' };
+      return { title: 'Caixa de Entrada', icon: '📥', kindLabel: 'Caixa de Entrada' };
     case 'graph':
       return { title: 'Grafo de Conhecimento', icon: '🕸️', kindLabel: 'Grafo' };
     case 'flashcards':
@@ -67,13 +67,13 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
     case 'investigation':
       return { title: 'Investigação', icon: '🕵️', kindLabel: 'Investigação' };
     case 'tutorial':
-      return { title: 'Tutorial', icon: '📖', kindLabel: 'Tutorial' };
+      return { title: 'Guia do Zurea', icon: '📖', kindLabel: 'Guia' };
     case 'settings':
       return { title: 'Configurações', icon: '⚙️', kindLabel: 'Configurações' };
     case 'trash':
       return { title: 'Lixeira', icon: '🗑️', kindLabel: 'Lixeira' };
     case 'templates':
-      return { title: 'Templates', icon: '🧩', kindLabel: 'Templates' };
+      return { title: 'Modelos', icon: '🧩', kindLabel: 'Modelos' };
     case 'space': {
       const sp = data.spaces.find((s) => s.id === route.id);
       const unlocked = Boolean(data.isVaultUnlocked);
@@ -145,17 +145,88 @@ export function resolveRouteMeta(route: AppRoute, data: NavDataSnapshot): RouteM
       return {
         title: view?.name || 'Visualização',
         icon: view?.icon || '📋',
-        kindLabel: 'View',
+        kindLabel: 'Visualização',
       };
     }
     case 'whiteboard': {
       const wb = data.whiteboards.find((w) => w.id === route.id);
       return {
-        title: wb?.name || 'Whiteboard',
+        title: wb?.name || 'Quadro Branco',
         icon: wb?.icon || '🎨',
-        kindLabel: 'Whiteboard',
+        kindLabel: 'Quadro Branco',
       };
     }
+  }
+}
+
+/**
+ * Resolves the logical parent route for any internal screen so that
+ * pressing Back on a direct-linked screen (with no prior history)
+ * always leads predictably up the hierarchy instead of being disabled.
+ * Returns `null` for `home` (allowing native back to exit the app).
+ */
+export function resolveParentRoute(route: AppRoute, data: NavDataSnapshot): AppRoute | null {
+  switch (route.page) {
+    case 'home':
+      return null;
+    case 'document': {
+      const doc = data.documents.find((d) => d.id === route.id && !d.deletedAt);
+      if (doc?.parentId) {
+        const parentExists = data.documents.some((d) => d.id === doc.parentId && !d.deletedAt);
+        if (parentExists) return { page: 'document', id: doc.parentId };
+      }
+      if (doc?.spaceId && data.spaces.some((s) => s.id === doc.spaceId)) {
+        return { page: 'space', id: doc.spaceId, parentDocId: null };
+      }
+      return { page: 'home' };
+    }
+    case 'entity': {
+      const ent = data.entities.find((e) => e.id === route.id && !e.deletedAt);
+      if (ent) {
+        const firstView = data.views.find((v) => v.databaseId === ent.databaseId);
+        if (firstView) return { page: 'view', id: firstView.id };
+        const db = data.databases.find((d) => d.id === ent.databaseId);
+        if (db) return { page: 'database', id: db.id, tab: 'fields' };
+      }
+      return { page: 'home' };
+    }
+    case 'view': {
+      const view = data.views.find((v) => v.id === route.id);
+      if (view?.spaceId && data.spaces.some((s) => s.id === view.spaceId)) {
+        return { page: 'space', id: view.spaceId, parentDocId: null };
+      }
+      return { page: 'home' };
+    }
+    case 'database': {
+      const db = data.databases.find((d) => d.id === route.id);
+      if (db?.spaceId && data.spaces.some((s) => s.id === db.spaceId)) {
+        return { page: 'space', id: db.spaceId, parentDocId: null };
+      }
+      return { page: 'home' };
+    }
+    case 'whiteboard': {
+      const wb = data.whiteboards.find((w) => w.id === route.id);
+      if (wb?.spaceId && data.spaces.some((s) => s.id === wb.spaceId)) {
+        return { page: 'space', id: wb.spaceId, parentDocId: null };
+      }
+      return { page: 'home' };
+    }
+    case 'space': {
+      if (route.parentDocId) {
+        const parentDoc = data.documents.find((d) => d.id === route.parentDocId && !d.deletedAt);
+        if (parentDoc?.parentId) {
+          return { page: 'space', id: route.id, parentDocId: parentDoc.parentId };
+        }
+        return { page: 'space', id: route.id, parentDocId: null };
+      }
+      const sp = data.spaces.find((s) => s.id === route.id);
+      if (sp?.parentSpaceId && data.spaces.some((s) => s.id === sp.parentSpaceId)) {
+        return { page: 'space', id: sp.parentSpaceId, parentDocId: null };
+      }
+      return { page: 'home' };
+    }
+    default:
+      return { page: 'home' };
   }
 }
 

@@ -30,6 +30,7 @@ import {
   testServerConnection,
 } from '../../core/config/apiConfig';
 import { ZureaLogo } from '../ZureaLogo';
+import { useOverlayBackHandler } from '../../core/navigation/overlayHistory';
 import { toAppFailure } from '../../core/errors/AppFailure';
 import {
   sanitizeTextInput,
@@ -94,6 +95,12 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
   const prevModalOpenRef = useRef(authModalOpen);
   const prevModalModeRef = useRef(authModalMode);
   const prevModalViewRef = useRef(authModalView);
+
+  // Back button closes auth modal when opened as an optional overlay
+  useOverlayBackHandler(!required && authModalOpen, () => {
+    setSubmitting(false);
+    closeAuthModal();
+  });
 
   useEffect(() => {
     const openedNow = authModalOpen && !prevModalOpenRef.current;
@@ -284,8 +291,8 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
     <div
       className={
         required
-          ? 'fixed inset-0 h-[100dvh] w-screen z-[9990] flex items-start sm:items-center justify-center p-4 bg-[var(--bg-canvas)] overflow-y-auto'
-          : 'fixed inset-0 h-[100dvh] w-screen z-[9990] flex items-start sm:items-center justify-center p-4 bg-black/55 backdrop-blur-xs overflow-y-auto'
+          ? 'fixed inset-0 min-h-[100dvh] h-[100dvh] w-full z-[9990] flex items-start sm:items-center justify-center safe-area-x safe-area-top safe-area-bottom py-6 bg-[var(--bg-canvas)] overflow-y-auto'
+          : 'fixed inset-0 min-h-[100dvh] h-[100dvh] w-full z-[9990] flex items-start sm:items-center justify-center safe-area-x safe-area-top safe-area-bottom py-6 bg-black/55 backdrop-blur-xs overflow-y-auto'
       }
       onMouseDown={(e) => {
         if (!required && e.target === e.currentTarget) {
@@ -305,7 +312,10 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
       )}
 
       <div
-        className="w-full max-w-md rounded-2xl border p-6 space-y-5 relative z-10 my-auto"
+        role="dialog"
+        aria-modal="true"
+        aria-label={view === 'welcome' ? 'Bem-vindo ao Zurea' : view === 'server' ? 'Conectar servidor' : 'Autenticação'}
+        className="w-full max-w-md rounded-[var(--ds-radius-sheet)] border p-6 space-y-6 relative z-10 my-auto"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border-subtle)',
@@ -316,10 +326,10 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
           <button
             type="button"
             onClick={closeAuthModal}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="absolute top-3 right-3 min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             aria-label="Fechar"
           >
-            <X size={16} />
+            <X size={20} />
           </button>
         )}
 
@@ -327,7 +337,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
         <div className="flex flex-col items-center text-center gap-2">
           <ZureaLogo size={44} />
           <div>
-            <h2 className="text-[18px] font-bold text-[var(--text-primary)]">
+            <h1 className="ds-h2 text-[var(--text-primary)]">
               {view === 'welcome'
                 ? 'Bem-vindo ao Zurea'
                 : view === 'server'
@@ -339,12 +349,12 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                       : mode === 'forgot'
                         ? 'Recuperar senha'
                         : 'Alterar senha'}
-            </h2>
-            <p className="text-[12.5px] text-[var(--text-secondary)]">
+            </h1>
+            <p className="text-[0.875rem] text-[var(--text-secondary)] mt-1">
               {view === 'welcome'
                 ? 'Escolha como deseja começar. Você poderá alterar depois nas Configurações.'
                 : view === 'server'
-                  ? 'Informe o endereço do seu servidor self-hosted (Docker, Linux ou LAN).'
+                  ? 'Informe o endereço do seu servidor próprio (Docker, Linux ou rede local).'
                   : mode === 'change-password'
                     ? `Conta conectada: ${user?.email}`
                     : 'Local-first com opção de sincronização no seu próprio servidor.'}
@@ -413,9 +423,9 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               </div>
             </button>
 
-            <div className="pt-1 flex items-center justify-between text-[11.5px] text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1">
-                <ShieldCheck size={13} /> Local-first · Privacidade total
+            <div className="pt-1 flex items-center justify-between gap-2 text-[0.875rem] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1.5">
+                <ShieldCheck size={15} /> Local-first · Privacidade total
               </span>
               <button
                 type="button"
@@ -424,26 +434,29 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                   setMode('login');
                   setErrorMsg(null);
                 }}
-                className="hover:underline cursor-pointer"
+                className="min-h-[48px] px-2 inline-flex items-center font-medium hover:underline cursor-pointer"
                 style={{ color: 'var(--accent)' }}
               >
-                Ir direto para login →
+                Ir para login
               </button>
             </div>
           </div>
         ) : view === 'server' ? (
           <form onSubmit={handleSaveServer} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+              <label htmlFor="zurea-server-url" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
                 Endereço do servidor (URL)
               </label>
               <div
-                className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                 style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
               >
-                <Globe size={15} className="text-[var(--text-muted)] shrink-0" />
+                <Globe size={18} className="text-[var(--text-muted)] shrink-0" />
                 <input
+                  id="zurea-server-url"
                   type="url"
+                  inputMode="url"
+                  autoComplete="url"
                   value={serverInput}
                   onChange={(e) => {
                     setServerInput(e.target.value);
@@ -451,7 +464,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                     setErrorMsg(null);
                   }}
                   placeholder="https://zurea.seudominio.com"
-                  className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                  className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] text-[var(--text-primary)]"
                 />
                 {serverInput && (
                   <button
@@ -460,14 +473,14 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                       setServerInput('');
                       setTestResult(null);
                     }}
-                    className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                     aria-label="Limpar URL"
                   >
-                    <X size={14} />
+                    <X size={16} />
                   </button>
                 )}
               </div>
-              <p className="text-[11px] text-[var(--text-muted)]">
+              <p className="text-[0.75rem] text-[var(--text-muted)]">
                 Ex.: <code>https://zurea.seudominio.com</code> ou <code>http://192.168.1.10:8080</code>. Deixe em branco para usar a mesma origem.
               </p>
             </div>
@@ -552,33 +565,33 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-col sm:flex-row items-stretch gap-2 pt-1">
               <button
                 type="button"
                 disabled={testingServer}
                 onClick={() => handleTestServer()}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-[13px] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 px-4 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-semibold hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
                 style={{ borderColor: 'var(--border-strong)' }}
               >
                 {testingServer ? (
-                  <Loader2 size={14} className="animate-spin" />
+                  <Loader2 size={16} className="animate-spin" />
                 ) : (
-                  <RefreshCw size={14} />
+                  <RefreshCw size={16} />
                 )}
                 Testar conexão
               </button>
               <button
                 type="submit"
-                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-[13px] font-semibold text-white cursor-pointer"
-                style={{ background: 'var(--accent)' }}
+                className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 px-4 rounded-[var(--ds-radius-control)] text-[0.875rem] font-semibold cursor-pointer"
+                style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
               >
-                <Check size={14} />
+                <Check size={16} />
                 Salvar e continuar
               </button>
             </div>
 
             <div
-              className="flex items-center justify-between pt-2 border-t text-[12px]"
+              className="flex items-center justify-between pt-2 border-t text-[0.875rem]"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
               <button
@@ -587,9 +600,9 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                   setView(shouldStartWelcome ? 'welcome' : 'auth');
                   setErrorMsg(null);
                 }}
-                className="inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="min-h-[48px] px-2 -ml-2 inline-flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                <ArrowLeft size={13} /> Voltar
+                <ArrowLeft size={16} /> Voltar
               </button>
               <button
                 type="button"
@@ -598,7 +611,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                   setTestResult(null);
                   void handleTestServer('');
                 }}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                className="min-h-[48px] px-2 -mr-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 Usar mesma origem
               </button>
@@ -637,7 +650,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
             {/* Mode switch tabs */}
             {mode !== 'change-password' && (
               <div
-                className="grid grid-cols-2 p-1 rounded-xl border text-[12.5px] font-semibold"
+                className="grid grid-cols-2 gap-1 p-1 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-semibold"
                 style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
               >
                 <button
@@ -646,9 +659,9 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                     setMode('login');
                     setErrorMsg(null);
                   }}
-                  className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`min-h-[44px] rounded-[var(--ds-radius-control)] transition-colors cursor-pointer ${
                     mode === 'login'
-                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >
@@ -660,9 +673,9 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                     setMode('register');
                     setErrorMsg(null);
                   }}
-                  className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  className={`min-h-[44px] rounded-[var(--ds-radius-control)] transition-colors cursor-pointer ${
                     mode === 'register'
-                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)] shadow-xs'
+                      ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)]'
                   }`}
                 >
@@ -768,22 +781,25 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               </div>
             )}
 
-            <form onSubmit={handleSubmitAuth} className="space-y-3.5">
+            <form onSubmit={handleSubmitAuth} className="space-y-4">
               {mode === 'register' && (
-                <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">Nome</label>
+                <div className="space-y-1.5">
+                  <label htmlFor="zurea-auth-name" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
+                    Nome
+                  </label>
                   <div
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                   >
-                    <User size={15} className="text-[var(--text-muted)]" />
+                    <User size={18} className="text-[var(--text-muted)] shrink-0" />
                     <input
+                      id="zurea-auth-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
                       placeholder="Seu nome"
                       autoComplete="name"
-                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] text-[var(--text-primary)]"
                       required
                     />
                   </div>
@@ -791,20 +807,24 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               )}
 
               {mode !== 'change-password' && (
-                <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">E-mail</label>
+                <div className="space-y-1.5">
+                  <label htmlFor="zurea-auth-email" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
+                    E-mail
+                  </label>
                   <div
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                   >
-                    <Mail size={15} className="text-[var(--text-muted)]" />
+                    <Mail size={18} className="text-[var(--text-muted)] shrink-0" />
                     <input
+                      id="zurea-auth-email"
                       type="email"
+                      inputMode="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="voce@exemplo.com"
                       autoComplete="email"
-                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] text-[var(--text-primary)]"
                       required
                     />
                   </div>
@@ -812,23 +832,24 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               )}
 
               {mode === 'change-password' && (
-                <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                <div className="space-y-1.5">
+                  <label htmlFor="zurea-auth-current-pw" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
                     Senha atual
                   </label>
                   <div
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                   >
-                    <Lock size={15} className="text-[var(--text-muted)]" />
+                    <Lock size={18} className="text-[var(--text-muted)] shrink-0" />
                     <input
+                      id="zurea-auth-current-pw"
                       ref={passwordInputRef}
                       type={showPassword ? 'text' : 'password'}
                       value={currentPassword}
                       onChange={(e) => setCurrentPassword(e.target.value)}
                       placeholder="••••••••••"
                       autoComplete="current-password"
-                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] text-[var(--text-primary)]"
                       required
                     />
                   </div>
@@ -836,21 +857,24 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               )}
 
               {mode === 'forgot' && resetStep === 'confirm' && (
-                <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                <div className="space-y-1.5">
+                  <label htmlFor="zurea-auth-reset-code" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
                     Código de recuperação (6 dígitos)
                   </label>
                   <div
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                   >
-                    <KeyRound size={15} className="text-[var(--text-muted)]" />
+                    <KeyRound size={18} className="text-[var(--text-muted)] shrink-0" />
                     <input
+                      id="zurea-auth-reset-code"
                       type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
                       value={resetCode}
                       onChange={(e) => setResetCode(e.target.value)}
                       placeholder="123456"
-                      className="flex-1 bg-transparent outline-none text-[13.5px] font-mono text-[var(--text-primary)]"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] font-mono text-[var(--text-primary)]"
                       required
                     />
                   </div>
@@ -858,32 +882,33 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               )}
 
               {(mode !== 'forgot' || resetStep === 'confirm') && (
-                <div className="space-y-1">
-                  <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                <div className="space-y-1.5">
+                  <label htmlFor="zurea-auth-password" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
                     {mode === 'change-password' || mode === 'forgot' ? 'Nova senha' : 'Senha'}
                   </label>
                   <div
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl border"
+                    className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
                     style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                   >
-                    <Lock size={15} className="text-[var(--text-muted)]" />
+                    <Lock size={18} className="text-[var(--text-muted)] shrink-0" />
                     <input
+                      id="zurea-auth-password"
                       ref={passwordInputRef}
                       type={showPassword ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••"
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                      className="flex-1 bg-transparent outline-none text-[13.5px] text-[var(--text-primary)]"
+                      className="flex-1 min-w-0 bg-transparent outline-none text-[1rem] text-[var(--text-primary)]"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((s) => !s)}
-                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                      aria-label="Mostrar senha"
+                      className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
                     >
-                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                     </button>
                   </div>
 
@@ -907,10 +932,10 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                           />
                         ))}
                       </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[0.75rem] text-[var(--text-muted)]">
                         {pwCheck.valid ? (
                           <span className="text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-1 font-medium">
-                            <Check size={12} /> Senha forte aprovada
+                            <Check size={14} /> Senha forte aprovada
                           </span>
                         ) : (
                           pwCheck.errors.map((err) => <span key={err}>• {err}</span>)
@@ -924,7 +949,7 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               {errorMsg && (
                 <div
                   role="alert"
-                  className="px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/35 text-[12.5px] font-medium text-red-600 dark:text-red-400 leading-relaxed"
+                  className="px-3 py-2.5 rounded-[var(--ds-radius-control)] bg-red-500/10 border border-red-500/35 text-[0.875rem] font-medium text-red-600 dark:text-red-400 leading-relaxed"
                 >
                   {errorMsg}
                 </div>
@@ -933,14 +958,14 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 rounded-xl text-[13.5px] font-semibold text-white flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-                style={{ background: 'var(--accent)' }}
+                className="w-full min-h-[48px] rounded-[var(--ds-radius-control)] text-[0.9375rem] font-semibold flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
               >
-                {submitting && <Loader2 size={15} className="animate-spin" />}
-                {mode === 'login' && (isServerDown ? 'Tentar entrar (ou Offline)' : 'Entrar e Sincronizar')}
-                {mode === 'register' && 'Criar Conta Segura'}
-                {mode === 'forgot' && (resetStep === 'request' ? 'Enviar Código' : 'Redefinir Senha')}
-                {mode === 'change-password' && 'Salvar Nova Senha'}
+                {submitting && <Loader2 size={18} className="animate-spin" />}
+                {mode === 'login' && (isServerDown ? 'Tentar entrar (ou Offline)' : 'Entrar e sincronizar')}
+                {mode === 'register' && 'Criar conta segura'}
+                {mode === 'forgot' && (resetStep === 'request' ? 'Enviar código' : 'Redefinir senha')}
+                {mode === 'change-password' && 'Salvar nova senha'}
               </button>
             </form>
 
@@ -996,10 +1021,10 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className="w-full py-2.5 px-3 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] px-4 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
                 >
-                  <Globe size={15} style={{ color: 'var(--accent)' }} />
+                  <Globe size={18} style={{ color: 'var(--accent)' }} />
                   <span>Conectar ao seu servidor Zurea</span>
                 </button>
 
@@ -1010,10 +1035,10 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                     setErrorMsg(null);
                     startLocalMode();
                   }}
-                  className="w-full py-2.5 px-3 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] px-4 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
                 >
-                  <HardDrive size={15} className="text-[var(--text-secondary)]" />
+                  <HardDrive size={18} className="text-[var(--text-secondary)]" />
                   <span>Iniciar Zurea sem uma conta</span>
                 </button>
               </div>

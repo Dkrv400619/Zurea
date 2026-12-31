@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
 
 export interface MobileBottomSheetProps {
   open: boolean;
@@ -25,43 +26,25 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const startYRef = useRef<number | null>(null);
 
-  // Lock background body scroll while open & handle Escape / Android & browser back button
+  // Back button / Android gesture closes ONLY this sheet instead of navigating back
+  useOverlayBackHandler(open, onClose);
+
+  // Lock background body scroll while open & handle Escape / Android back button
   useEffect(() => {
     if (!open || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    let closedByPopState = false;
-    const sheetStateKey = `zurea-sheet-${Date.now()}`;
-    try {
-      window.history.pushState({ zureaSheet: sheetStateKey }, '');
-    } catch {
-      // ignore history errors in restricted sandboxes
-    }
-
-    const onPopState = () => {
-      closedByPopState = true;
-      onClose();
-    };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('popstate', onPopState);
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('popstate', onPopState);
       window.removeEventListener('keydown', onKeyDown);
-      if (!closedByPopState && window.history.state?.zureaSheet === sheetStateKey) {
-        try {
-          window.history.back();
-        } catch {
-          // ignore
-        }
-      }
     };
   }, [open, onClose]);
 
@@ -120,7 +103,7 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
 
       {/* Sheet Container */}
       <div
-        className="zurea-sheet-enter relative z-10 w-full max-w-lg mx-auto rounded-t-3xl border-t flex flex-col overflow-hidden"
+        className="zurea-sheet-enter relative z-10 w-full max-w-lg mx-auto rounded-t-[var(--ds-radius-sheet)] border-t flex flex-col overflow-hidden"
         style={{
           maxHeight,
           background: 'var(--bg-elevated)',
@@ -173,9 +156,9 @@ export const MobileBottomSheet: React.FC<MobileBottomSheetProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Fechar"
-                className="min-w-[48px] min-h-[48px] -mr-2 rounded-full flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+                className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
               >
-                <X size={18} />
+                <X size={20} />
               </button>
             </div>
           </div>

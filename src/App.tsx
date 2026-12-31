@@ -1,5 +1,5 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Cloud, CloudOff, Loader2, Menu, Minimize2, RefreshCw, Search, X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Cloud, CloudOff, Loader2, Menu, Minimize2, RefreshCw, Search, WifiOff, X } from 'lucide-react';
 import { AuthProvider, useAuth } from './store/AuthContext';
 import { WorkspaceProvider, useWorkspace } from './store/WorkspaceContext';
 import { DialogProvider } from './store/DialogContext';
@@ -10,9 +10,10 @@ import { useDatabaseStore } from './store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from './store/stores/useWorkspaceSyncStore';
 import { useVaultStore } from './store/stores/useVaultStore';
 import { isRouteValid, resolveRouteMeta } from './utils/navMeta';
+import { useOverlayBackHandler } from './core/navigation/overlayHistory';
+import { PageHeader } from './components/ui/PageHeader';
 import { NavigationChrome } from './components/NavigationChrome';
 import { ServerOfflineBanner } from './components/ServerOfflineBanner';
-import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { parseShareTargetFromSearch } from './core/capture/smartCapture';
@@ -25,7 +26,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { SearchModal } from './components/SearchModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ErrorState, GlobalErrorToast, LoadingState, OfflineStatusBanner } from './components/StateFeedback';
+import { ErrorState, GlobalErrorToast, LoadingState } from './components/StateFeedback';
 import { ZureaLogo } from './components/ZureaLogo';
 
 // Route-level code splitting for faster mobile & desktop startup
@@ -138,18 +139,35 @@ const WorkspaceShell: React.FC = () => {
   const views = useDatabaseStore((s) => s.views);
   const {
     user,
+    isLocalMode,
     authLoading,
     openAuthModal,
     startLocalMode,
     needsOnboardingChoice,
     completeOnboardingChoice,
   } = useAuth();
-  const { needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
+  const { isOffline, needRefresh, updateServiceWorker, dismissRefresh } = usePwa();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiDrawerTab, setAiDrawerTab] = useState<'chat' | 'note' | 'organize' | 'study'>('chat');
   const [aiTargetEntityId, setAiTargetEntityId] = useState<string | null>(null);
+
+  // Back button closes mobile drawer or AI drawer cleanly instead of navigating back
+  useOverlayBackHandler(mobileMenuOpen, () => setMobileMenuOpen(false));
+  useOverlayBackHandler(aiDrawerOpen, () => {
+    setAiDrawerOpen(false);
+    setAiTargetEntityId(null);
+  });
+
+  const navDataSnapshot = useMemo(
+    () => ({ spaces, documents, databases, entities, views, whiteboards, isVaultUnlocked }),
+    [spaces, documents, databases, entities, views, whiteboards, isVaultUnlocked]
+  );
+  const currentRouteMeta = useMemo(
+    () => resolveRouteMeta(route, navDataSnapshot),
+    [route, navDataSnapshot]
+  );
   const edgeSwipeRef = useRef<{
     startX: number;
     startY: number;
@@ -438,7 +456,7 @@ const WorkspaceShell: React.FC = () => {
 
   if (loadError) {
     return (
-      <div className="h-[100dvh] w-full bg-[var(--bg-canvas)]">
+      <div className="min-h-[100dvh] h-[100dvh] w-full bg-[var(--bg-canvas)]">
         <ErrorState
           title="Erro ao abrir o Zurea"
           message={loadError}
@@ -448,90 +466,99 @@ const WorkspaceShell: React.FC = () => {
     );
   }
 
-  const mobileRouteMeta = resolveRouteMeta(route, {
-    spaces,
-    documents,
-    databases,
-    entities,
-    views,
-    whiteboards,
-    isVaultUnlocked,
-  });
-
   return (
     <div className="h-[100dvh] w-full flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Unified Mobile Top Header Bar (hidden on DocumentPage so the note owns its single minimalist header) */}
-      {!focusMode && route.page !== 'document' && (
-      <header
-        className="md:hidden min-h-[56px] pt-[env(safe-area-inset-top)] px-2 border-b flex items-center justify-between gap-2 shrink-0"
-        style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex items-center gap-1 min-w-0 flex-1">
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            aria-label="Abrir menu de espaços"
-            className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-primary)] shrink-0 cursor-pointer"
-          >
-            <Menu size={20} />
-          </button>
-          {route.page === 'home' ? (
+      {/* Unified Single Mobile Top Bar:
+          - On Home: Menu + Zurea brand + discreet offline/sync status + Search (all >= 48x48)
+          - On DocumentPage: DocumentPage renders its own single minimalist auto-hide header
+          - On all other internal screens: PageHeader with visible 48x48 Back button (with direct-link parent fallback) */}
+      {!focusMode && route.page === 'home' && (
+        <header
+          className="md:hidden min-h-[56px] border-b flex items-center justify-between gap-2 shrink-0 px-2"
+          style={{
+            paddingTop: 'var(--safe-top, env(safe-area-inset-top, 0px))',
+            paddingLeft: 'max(0.5rem, var(--safe-left, env(safe-area-inset-left, 0px)))',
+            paddingRight: 'max(0.5rem, var(--safe-right, env(safe-area-inset-right, 0px)))',
+            background: 'var(--bg-sidebar)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Abrir menu de espaços"
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              <Menu size={20} />
+            </button>
             <ZureaLogo size={24} showWordmark />
-          ) : (
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              <span className="text-[1rem] leading-none shrink-0" aria-hidden="true">
-                {mobileRouteMeta.icon}
-              </span>
-              <span className="text-[1rem] font-semibold text-[var(--text-primary)] truncate">
-                {mobileRouteMeta.title}
-              </span>
-            </div>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => (user ? syncNow() : openAuthModal('login'))}
-            aria-label={
-              user
-                ? syncStatus === 'synced'
-                  ? 'Sincronizado com o servidor'
-                  : syncStatus === 'syncing'
-                    ? 'Sincronizando agora'
-                    : 'Sincronizar workspace'
-                : 'Entrar para sincronizar'
-            }
-            title={
-              user
-                ? syncStatus === 'synced'
-                  ? 'Sincronizado com o servidor'
-                  : syncStatus === 'syncing'
-                    ? 'Sincronizando...'
-                    : 'Clique para sincronizar'
-                : 'Entrar para sincronizar'
-            }
-            className="relative min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            {syncStatus === 'syncing' ? (
-              <Loader2 size={18} className="animate-spin" style={{ color: 'var(--accent)' }} />
-            ) : user && syncStatus === 'synced' ? (
-              <Cloud size={18} className="text-emerald-500" />
-            ) : (
-              <CloudOff size={18} className="text-[var(--text-muted)]" />
-            )}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {isOffline ? (
+              <span
+                role="status"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-[var(--ds-radius-control)] text-[0.75rem] font-medium"
+                style={{
+                  background: 'var(--callout-warning-bg)',
+                  color: 'var(--callout-warning-border)',
+                }}
+              >
+                <WifiOff size={14} />
+                <span>Offline</span>
+              </span>
+            ) : !isLocalMode ? (
+              <button
+                type="button"
+                onClick={() => (user ? syncNow() : openAuthModal('login'))}
+                aria-label={
+                  syncStatus === 'synced'
+                    ? 'Sincronizado com o servidor'
+                    : syncStatus === 'syncing'
+                      ? 'Sincronizando'
+                      : 'Sincronizar agora'
+                }
+                className="min-h-[48px] min-w-[48px] inline-flex items-center justify-center gap-1.5 px-3 rounded-[var(--ds-radius-control)] text-[0.75rem] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                {syncStatus === 'syncing' ? (
+                  <Loader2 size={16} className="animate-spin" style={{ color: 'var(--accent)' }} />
+                ) : syncStatus === 'synced' ? (
+                  <Cloud size={16} className="text-emerald-500" />
+                ) : (
+                  <CloudOff size={16} className="text-[var(--text-muted)]" />
+                )}
+                <span>{syncStatus === 'synced' ? 'Salvo' : 'Sincronizar'}</span>
+              </button>
+            ) : null}
 
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Buscar no workspace"
-            className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Search size={19} />
-          </button>
-        </div>
-      </header>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Buscar no workspace"
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            >
+              <Search size={20} />
+            </button>
+          </div>
+        </header>
+      )}
+
+      {!focusMode && route.page !== 'home' && route.page !== 'document' && (
+        <PageHeader
+          title={currentRouteMeta.title}
+          subtitle={isOffline ? 'Sem internet · salvo localmente' : undefined}
+          rightAction={
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Buscar no workspace"
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer shrink-0"
+            >
+              <Search size={20} />
+            </button>
+          }
+        />
       )}
 
       {/* Desktop Sidebar */}
@@ -602,7 +629,6 @@ const WorkspaceShell: React.FC = () => {
 
       {/* Right Workspace Area: Offline Banner + Optional TabBar + Back/Forward/Breadcrumbs + Main Content */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
-        <OfflineStatusBanner />
         <ServerOfflineBanner />
         <NavigationChrome />
 
@@ -704,43 +730,43 @@ const WorkspaceShell: React.FC = () => {
       />
       <VaultUnlockModal />
       <AuthModal />
-      <PwaInstallPrompt />
       <GlobalErrorToast />
 
       {needRefresh && (
         <div
           role="status"
           aria-live="polite"
-          className="zurea-toast-enter fixed bottom-[4.75rem] md:bottom-5 right-4 z-50 max-w-sm rounded-2xl border px-4 py-3 shadow-xl flex items-center gap-3 backdrop-blur-md"
+          className="zurea-toast-enter fixed bottom-[5.25rem] md:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 sm:max-w-sm rounded-[var(--ds-radius-card)] border px-4 py-3 flex items-center gap-3"
           style={{
-            background: 'color-mix(in srgb, var(--bg-elevated) 95%, transparent)',
+            background: 'var(--bg-elevated)',
             borderColor: 'var(--border-strong)',
+            boxShadow: 'var(--shadow-float)',
           }}
         >
-          <RefreshCw size={16} className="shrink-0" style={{ color: 'var(--accent)' }} />
+          <RefreshCw size={18} className="shrink-0" style={{ color: 'var(--accent)' }} />
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-semibold text-[var(--text-primary)]">
+            <div className="text-[0.875rem] font-semibold text-[var(--text-primary)]">
               Nova versão disponível
             </div>
-            <div className="text-[11.5px] text-[var(--text-muted)]">
+            <div className="text-[0.75rem] text-[var(--text-muted)]">
               Atualize quando terminar sua edição.
             </div>
           </div>
           <button
             type="button"
             onClick={() => updateServiceWorker(true)}
-            className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white shrink-0 cursor-pointer"
-            style={{ background: 'var(--accent)' }}
+            className="min-h-[48px] px-3.5 rounded-[var(--ds-radius-control)] text-[0.875rem] font-semibold shrink-0 cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
           >
-            Atualizar agora
+            Atualizar
           </button>
           <button
             type="button"
             onClick={dismissRefresh}
             aria-label="Dispensar aviso de atualização"
-            className="p-1 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="min-w-[48px] min-h-[48px] -mr-2 rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
-            <X size={14} />
+            <X size={18} />
           </button>
         </div>
       )}

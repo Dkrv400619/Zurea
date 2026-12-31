@@ -56,6 +56,7 @@ import {
   NOTION_OPTION_COLORS,
   PropertyTypeIcon,
 } from './NotionMediaPickers';
+import { useRouteScrollRestoration } from '../core/navigation/routeViewState';
 
 const FIELD_TYPE_OPTIONS: { type: FieldType; label: string }[] = [
   { type: 'text', label: 'Texto' },
@@ -157,6 +158,7 @@ export const EntityDetailPage: React.FC<{
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mdInputRef = useRef<HTMLInputElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  useRouteScrollRestoration(scrollContainerRef, `#/entity/${entityId}`);
 
   const entityHeadings = useMemo(() => {
     const html = entity?.content || '';
@@ -322,9 +324,11 @@ export const EntityDetailPage: React.FC<{
       className="h-full flex flex-col transition-colors duration-200"
       style={{ background: pageTintBg || 'var(--bg-canvas)' }}
     >
-      {/* Top Bar (Notion-style) */}
+      {/* Top Bar (shown on Desktop or when inside Side-Peek; Mobile full page uses unified PageHeader) */}
       <header
-        className="h-11 px-3 sm:px-4 flex items-center justify-between shrink-0 text-[13px] border-b relative"
+        className={`${
+          isPeek ? 'flex' : 'hidden md:flex'
+        } h-11 px-3 sm:px-4 items-center justify-between shrink-0 text-[13px] border-b relative`}
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-1.5 text-[var(--text-secondary)] min-w-0">

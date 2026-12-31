@@ -118,12 +118,48 @@ export default defineConfig(({ mode }) => {
           ],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/manifest\.webmanifest$/,
+            /^\/sw\.js$/,
+            /^\/registerSW\.js$/,
+            /^\/offline\.html$/,
+          ],
           runtimeCaching: [
             {
+              // Never cache authenticated API endpoints or sensitive user data
               urlPattern: ({ url }) =>
                 (url as unknown as { pathname: string }).pathname.startsWith('/api/'),
               handler: 'NetworkOnly',
+            },
+            {
+              // Never cache external AI providers or OAuth endpoints
+              urlPattern: ({ url }) => {
+                const host = (url as unknown as { hostname: string }).hostname;
+                return (
+                  host.includes('googleapis.com') &&
+                  !host.includes('fonts.googleapis.com')
+                ) || host.includes('openai.com') || host.includes('groq.com');
+              },
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ url }) =>
+                (url as unknown as { hostname: string }).hostname === 'fonts.googleapis.com',
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'zurea-font-styles',
+                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              },
+            },
+            {
+              urlPattern: ({ url }) =>
+                (url as unknown as { hostname: string }).hostname === 'fonts.gstatic.com',
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'zurea-font-files',
+                expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              },
             },
             {
               urlPattern: ({ url }) =>

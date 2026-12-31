@@ -47,7 +47,6 @@ import { ServerBackupItem, useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { TUTORIAL_SPACE_ID } from '../core/tutorials/tutorialSeed';
 import { useAuth } from '../store/AuthContext';
-import { getConnectionMode } from '../core/config/apiConfig';
 import { useDialog } from '../store/DialogContext';
 import { usePwa } from '../hooks/usePwa';
 import {
@@ -262,7 +261,7 @@ export const SettingsPage: React.FC = () => {
     restoreServerBackup,
     deleteServerBackup,
   } = useWorkspace();
-  const { user, isServerAdmin, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
+  const { user, isLocalMode, accessToken, isServerAdmin, encryptionActive, openAuthModal, logout, switchAccount } = useAuth();
   const restoreTutorialWorkspace = useWorkspaceSyncStore((s) => s.restoreTutorialWorkspace);
   const removeTutorialWorkspace = useWorkspaceSyncStore((s) => s.removeTutorialWorkspace);
   const { showAlert, showConfirm } = useDialog();
@@ -330,7 +329,7 @@ export const SettingsPage: React.FC = () => {
   const [chBold, setChBold] = useState(true);
 
   const loadBackupsList = async () => {
-    if (!user || getConnectionMode() !== 'server') return;
+    if (!user || isLocalMode || !accessToken) return;
     setLoadingBackups(true);
     try {
       const list = await listServerBackups();
@@ -343,10 +342,10 @@ export const SettingsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (user && getConnectionMode() === 'server') loadBackupsList();
+    if (user && !isLocalMode && accessToken) loadBackupsList();
     else setServerBackups([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, isLocalMode, accessToken]);
 
   if (!state) return null;
 
@@ -612,15 +611,18 @@ export const SettingsPage: React.FC = () => {
     <div className="h-full flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)]">
       {/* Mobile Section Dropdown Selector */}
       <div
-        className="md:hidden px-4 py-3 border-b shrink-0 flex items-center gap-2.5"
+        className="md:hidden safe-area-x py-3 border-b shrink-0 flex items-center gap-3"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
       >
-        <ZureaLogo size={20} />
+        <label htmlFor="zurea-settings-section" className="sr-only">
+          Seção de configurações
+        </label>
         <select
+          id="zurea-settings-section"
           value={activeTab}
           onChange={(e) => setActiveTab(e.target.value as SettingsTab)}
           aria-label="Selecionar seção de configurações"
-          className="flex-1 px-3 py-2 rounded-lg border text-[14px] font-medium bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+          className="flex-1 min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border text-[1rem] font-medium bg-[var(--bg-canvas)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           style={{ borderColor: 'var(--border-strong)' }}
         >
           {navGroups.map((grp) => (
@@ -696,8 +698,8 @@ export const SettingsPage: React.FC = () => {
       </aside>
 
       {/* Right Settings Content Area */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 md:px-10 py-5 sm:py-8 space-y-5 pb-24">
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-3xl mx-auto safe-area-x sm:px-6 md:px-10 py-6 sm:py-8 space-y-6 pb-24">
           {/* ==================== 0. APPEARANCE & PLATFORM THEME ==================== */}
           {activeTab === 'appearance' && (() => {
             const ap = resolveAppearance(state.theme, settings);
@@ -763,27 +765,25 @@ export const SettingsPage: React.FC = () => {
                 </button>
               </div>
 
-              {/* 0. Live Interactive Editorial Preview Card */}
+              {/* 0. Live Interactive Editorial Preview (flat single surface — no card inside card) */}
               <section
-                className="zurea-card p-5 rounded-2xl border space-y-3"
+                className="zurea-card p-5 rounded-[var(--ds-radius-card)] border space-y-3"
                 style={{
                   background: ap.surfaceStyle === 'minimal' ? 'var(--surface-1)' : 'var(--bg-elevated)',
                   borderColor: ap.surfaceStyle === 'minimal' ? 'transparent' : 'var(--border-subtle)',
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                     Prévia ao vivo da nota
                   </span>
-                  <span className="text-[11px] text-[var(--text-muted)]">
+                  <span className="text-[0.75rem] text-[var(--text-muted)]">
                     {ed.fontSizePx}px · entrelinha {previewLineHeight} · {ap.surfaceStyle === 'minimal' ? 'Minimalista' : 'Estruturado'}
                   </span>
                 </div>
                 <div
-                  className="p-4 rounded-xl border"
+                  className="pt-1"
                   style={{
-                    background: 'var(--bg-canvas)',
-                    borderColor: ap.surfaceStyle === 'minimal' ? 'transparent' : 'var(--border-subtle)',
                     fontFamily: previewFontStack,
                     fontSize: `${ed.fontSizePx}px`,
                     lineHeight: previewLineHeight,

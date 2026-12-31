@@ -62,6 +62,9 @@ import { CalendarView } from './database/CalendarView';
 import { TimelineView } from './database/TimelineView';
 import { MobileBottomSheet } from './MobileBottomSheet';
 import { useVirtualKeyboard } from '../hooks/useVirtualKeyboard';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
+import { useRouteScrollRestoration, useRouteViewState } from '../core/navigation/routeViewState';
+import { EmptyState } from './StateFeedback';
 
 export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean }> = ({
   viewId,
@@ -106,8 +109,12 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     left: number;
   } | null>(null);
 
-  const [filterText, setFilterText] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
+  const routeKey = `#/view/${viewId}`;
+  const bodyScrollRef = React.useRef<HTMLDivElement | null>(null);
+  useRouteScrollRestoration(bodyScrollRef, routeKey);
+
+  const [filterText, setFilterText] = useRouteViewState<string>(routeKey, 'filterText', '');
+  const [searchOpen, setSearchOpen] = useState(() => Boolean(filterText));
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [filterPopoverOpen, setFilterPopoverOpen] = useState(false);
   const [sortPopoverOpen, setSortPopoverOpen] = useState(false);
@@ -116,6 +123,10 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const [showViewIconPicker, setShowViewIconPicker] = useState(false);
   const [showViewCoverPicker, setShowViewCoverPicker] = useState(false);
   const [peekEntityId, setPeekEntityId] = useState<string | null>(null);
+
+  // Back button closes Side-Peek or Templates modal cleanly instead of leaving the view
+  useOverlayBackHandler(Boolean(peekEntityId), () => setPeekEntityId(null));
+  useOverlayBackHandler(templatesModalOpen, () => setTemplatesModalOpen(false));
   const [newRowName, setNewRowName] = useState('');
   const [tableScrollTop, setTableScrollTop] = useState(0);
   const [addingInCol, setAddingInCol] = useState<string | null>(null);
@@ -264,7 +275,8 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
   const hasActiveSort = Boolean(view.sortFieldId);
 
   const openEntity = (entityId: string) => {
-    if (openPagesIn === 'side-peek' && !isSecondary) {
+    // On mobile, always navigate to the dedicated Entity route so Back works cleanly
+    if (openPagesIn === 'side-peek' && !isSecondary && !isMobile) {
       setPeekEntityId(entityId);
     } else {
       setRoute({ page: 'entity', id: entityId });
@@ -512,7 +524,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
         className="hidden"
       />
 
-      {/* Top Minimal Notion Breadcrumb Bar (Desktop only — mobile uses unified single AppHeader) */}
+      {/* Desktop Minimal Breadcrumb Bar (Mobile uses unified PageHeader with 48x48 Back) */}
       <header
         className="hidden md:flex h-11 px-4 items-center justify-between gap-2 border-b shrink-0 text-[13px]"
         style={{ borderColor: 'var(--border-subtle)' }}
@@ -567,8 +579,8 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
       </header>
 
       {/* Scrollable Notion View Body */}
-      <div className="flex-1 overflow-auto">
-        {/* Optional View Cover Banner (matching Notion screenshot 2) */}
+      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto">
+        {/* Optional View Cover Banner */}
         {view.coverUrl && (
           <CoverBanner
             coverUrl={view.coverUrl}
@@ -578,7 +590,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
           />
         )}
 
-        <div className="px-4 sm:px-10 pt-4 sm:pt-6 pb-24 md:pb-10 max-w-7xl mx-auto">
+        <div className="safe-area-x sm:px-10 pt-4 sm:pt-6 pb-24 md:pb-10 max-w-[var(--ds-container-wide)] mx-auto">
           {/* Notion Title Block (Add icon / Add cover + Large Icon + Title) */}
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-1.5 opacity-60 hover:opacity-100 transition-opacity">
@@ -968,25 +980,25 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                 </>
               )}
 
-              {/* Split "Novo v" Button (48px-ready on mobile, compact on desktop) */}
-              <div className="relative inline-flex items-stretch h-11 md:h-7 ml-1 shrink-0">
+              {/* Split "Novo v" Button */}
+              <div className="relative inline-flex items-stretch min-h-[48px] md:min-h-0 md:h-9 ml-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleCreateAndOpen(false)}
-                  className="inline-flex items-center justify-center px-3.5 md:px-3 h-full rounded-l-lg md:rounded-l-md text-[0.875rem] md:text-[12.5px] leading-none font-semibold md:font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-                  style={{ background: 'var(--accent)' }}
+                  className="inline-flex items-center justify-center px-4 md:px-3 min-h-[48px] md:min-h-0 rounded-l-[var(--ds-radius-control)] text-[0.875rem] leading-none font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
                 >
                   Novo
                 </button>
                 <button
                   type="button"
                   onClick={() => setNewMenuOpen((v) => !v)}
-                  className="inline-flex items-center justify-center w-10 md:w-7 h-full rounded-r-lg md:rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
-                  style={{ background: 'var(--accent)' }}
-                  aria-label="Templates e opções de criação"
-                  title="Templates e opções de criação"
+                  className="inline-flex items-center justify-center min-w-[44px] md:min-w-0 md:w-8 min-h-[48px] md:min-h-0 rounded-r-[var(--ds-radius-control)] border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
+                  style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
+                  title="Modelos e opções de criação"
+                  aria-label="Mais opções de criação"
                 >
-                  <ChevronDown size={15} />
+                  <ChevronDown size={16} />
                 </button>
 
                 {newMenuOpen && (
@@ -1108,76 +1120,90 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
 
             return (
             <>
-            {/* Mobile Card List (< 768px): zero horizontal scroll, 48px+ touch targets */}
-            <div className="md:hidden space-y-2.5">
-              {entities.length === 0 ? (
-                <div
-                  className="rounded-[14px] border p-6 text-center space-y-2"
-                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-                >
-                  <p className="text-[0.875rem] text-[var(--text-secondary)]">
-                    Nenhum registro encontrado.
-                  </p>
-                </div>
-              ) : (
-                entities.map((ent) => (
+              {/* Mobile Responsive Card List (replaces cramped horizontal table on < 768px) */}
+              <div className="md:hidden space-y-3">
+                {entities.length === 0 ? (
+                  <EmptyState
+                    title="Nenhum registro encontrado"
+                    description={
+                      filterText.trim()
+                        ? 'Tente limpar a busca ou alterar os filtros aplicados.'
+                        : 'Adicione o primeiro item desta base abaixo.'
+                    }
+                    actionLabel="Novo registro"
+                    onAction={() => handleCreateAndOpen(false)}
+                  />
+                ) : (
+                  <div className="space-y-3">
+                    {entities.map((ent) => (
+                      <button
+                        key={ent.id}
+                        type="button"
+                        onClick={() => openEntity(ent.id)}
+                        className="w-full min-h-[64px] p-4 rounded-[var(--ds-radius-card)] border text-left space-y-2.5 hover:border-[var(--accent)] active:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                        style={{
+                          background: 'var(--bg-elevated)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            {showPageIcon && ent.icon && (
+                              <span className="text-base shrink-0">{ent.icon}</span>
+                            )}
+                            <span className="text-[1rem] font-semibold text-[var(--text-primary)] leading-snug break-words">
+                              {ent.name || 'Sem título'}
+                            </span>
+                          </div>
+                          <ChevronRight size={18} className="text-[var(--text-muted)] shrink-0 mt-0.5" />
+                        </div>
+
+                        {visibleFields.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {visibleFields.slice(0, 5).map((f) => renderCompactFieldBadge(ent, f))}
+                          </div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <form onSubmit={handleQuickAdd} className="pt-1 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newRowName}
+                    onChange={(e) => setNewRowName(e.target.value)}
+                    placeholder={`Adicionar em ${db.name}...`}
+                    aria-label={`Novo item em ${db.name}`}
+                    className="flex-1 min-w-0 min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-elevated)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    style={{ borderColor: 'var(--border-strong)' }}
+                  />
                   <button
-                    key={ent.id}
-                    type="button"
-                    onClick={() => openEntity(ent.id)}
-                    className="w-full min-h-[60px] p-4 rounded-[14px] border text-left space-y-2 active:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    type="submit"
+                    disabled={!newRowName.trim()}
+                    className="min-h-[48px] min-w-[48px] px-4 rounded-[var(--ds-radius-control)] text-[0.875rem] font-semibold cursor-pointer disabled:opacity-45 shrink-0"
                     style={{
-                      borderColor: 'var(--border-subtle)',
-                      background: 'var(--bg-elevated)',
+                      background: 'var(--accent)',
+                      color: 'var(--accent-foreground, #ffffff)',
                     }}
                   >
-                    <div className="flex items-start justify-between gap-2 min-w-0">
-                      <div className="flex items-start gap-2 min-w-0">
-                        {showPageIcon && ent.icon && (
-                          <span className="text-[1rem] leading-snug shrink-0">{ent.icon}</span>
-                        )}
-                        <span className="text-[1rem] font-semibold text-[var(--text-primary)] leading-snug break-words">
-                          {ent.name || 'Sem título'}
-                        </span>
-                      </div>
-                      <ExternalLink
-                        size={15}
-                        className="text-[var(--text-muted)] shrink-0 mt-1"
-                        aria-hidden="true"
-                      />
-                    </div>
-                    {visibleFields.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        {visibleFields.slice(0, 5).map((f) => renderCompactFieldBadge(ent, f))}
-                      </div>
-                    )}
+                    Adicionar
                   </button>
-                ))
-              )}
+                </form>
+              </div>
 
-              <button
-                type="button"
-                onClick={() => handleCreateAndOpen(false)}
-                className="w-full min-h-[48px] px-4 rounded-[12px] border border-dashed flex items-center justify-center gap-2 text-[0.9375rem] font-medium text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer"
-                style={{ borderColor: 'var(--border-strong)' }}
+              {/* Desktop / Tablet Full Virtualized Table */}
+              <div
+                onScroll={
+                  isVirtualized
+                    ? (e) => setTableScrollTop(e.currentTarget.scrollTop)
+                    : undefined
+                }
+                className={`hidden md:block rounded-[var(--ds-radius-card)] border overflow-x-auto ${
+                  isVirtualized ? 'max-h-[72vh] overflow-y-auto' : ''
+                }`}
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
               >
-                <Plus size={16} />
-                <span>Novo {db.name}</span>
-              </button>
-            </div>
-
-            {/* Desktop Table (>= 768px) */}
-            <div
-              onScroll={
-                isVirtualized
-                  ? (e) => setTableScrollTop(e.currentTarget.scrollTop)
-                  : undefined
-              }
-              className={`hidden md:block rounded-xl border overflow-x-auto ${
-                isVirtualized ? 'max-h-[72vh] overflow-y-auto' : ''
-              }`}
-              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
-            >
               <table
                 className="w-full text-left border-collapse"
                 style={{ fontSize: tableFontSize }}
@@ -1412,7 +1438,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               )}
             </form>
           </div>
-          </>
+            </>
             );
           })()}
 

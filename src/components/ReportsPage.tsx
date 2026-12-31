@@ -116,8 +116,8 @@ export const ReportsPage: React.FC<{ isSecondary?: boolean }> = ({ isSecondary }
   }, [series, totalMetric]);
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-6 sm:px-10 py-8">
-      <div className="max-w-5xl mx-auto space-y-6">
+    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] safe-area-x py-6 md:py-8 pb-24 md:pb-10">
+      <div className="max-w-[var(--ds-container-page)] mx-auto space-y-6">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">

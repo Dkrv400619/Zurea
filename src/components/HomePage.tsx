@@ -1,18 +1,20 @@
 import React, { useRef, useState } from 'react';
 import {
-  FileText,
+  BarChart3,
+  Clock,
   Database as DbIcon,
+  FileText,
+  Folder,
+  FolderInput,
   Kanban,
-  Table2,
   List,
-  Star,
+  MoreHorizontal,
+  Package,
   Plus,
   Search,
-  Clock,
-  Package,
-  FolderInput,
-  BarChart3,
   Settings2,
+  Star,
+  Table2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,14 +22,40 @@ import { useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useRouteScrollRestoration } from '../core/navigation/routeViewState';
 import { useDialog } from '../store/DialogContext';
 import { formatRelativeDate, uid } from '../utils/id';
 import { DatabaseChart } from './database/DatabaseChart';
+import { EmptyState, PageSkeleton } from './StateFeedback';
+import { PwaInstallBanner } from './ui/PwaInstallBanner';
+import { MobileBottomSheet } from './MobileBottomSheet';
 import {
   DatabaseChartMetric,
   DatabaseChartType,
   HomeChartWidgetConfig,
+  ViewType,
 } from '../types/workspace';
+
+function viewTypeLabelPt(type: ViewType): string {
+  switch (type) {
+    case 'board':
+      return 'Quadro';
+    case 'list':
+      return 'Lista';
+    case 'calendar':
+      return 'Calendário';
+    case 'timeline':
+      return 'Linha do tempo';
+    case 'gallery':
+      return 'Galeria';
+    case 'feed':
+      return 'Feed';
+    case 'form':
+      return 'Formulário';
+    default:
+      return 'Tabela';
+  }
+}
 
 export const HomePage: React.FC = () => {
   const {
@@ -41,12 +69,15 @@ export const HomePage: React.FC = () => {
   const { showAlert } = useDialog();
   const updateSettings = useWorkspaceSyncStore((s) => s.updateSettings);
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
-  const [vaultMenuOpen, setVaultMenuOpen] = useState(false);
+  const [vaultSheetOpen, setVaultSheetOpen] = useState(false);
   const [editingChartId, setEditingChartId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const zipInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  if (!state) return null;
+  useRouteScrollRestoration(scrollRef, '#/home');
+
+  if (!state) return <PageSkeleton variant="home" message="Carregando início..." />;
 
   const homeCharts: HomeChartWidgetConfig[] = state.settings?.homeConfig?.charts ?? [];
 
@@ -90,12 +121,15 @@ export const HomePage: React.FC = () => {
     if (!file) return;
     const res = await importObsidianVault(file);
     e.target.value = '';
-    setVaultMenuOpen(false);
+    setVaultSheetOpen(false);
     await showAlert({
-      title: res.documents + res.whiteboards > 0 ? 'Vault Obsidian importado!' : 'Nenhum arquivo encontrado',
+      title:
+        res.documents + res.whiteboards > 0
+          ? 'Cofre Obsidian importado'
+          : 'Nenhum arquivo encontrado',
       message:
         res.documents + res.whiteboards > 0
-          ? `${res.documents} notas, ${res.whiteboards} canvas e ${res.spaces} novos Spaces foram adicionados ao seu workspace.`
+          ? `${res.documents} notas, ${res.whiteboards} quadros e ${res.spaces} espaços foram adicionados ao seu workspace.`
           : 'Nenhum arquivo .md ou .canvas foi encontrado no arquivo .zip.',
       variant: res.documents + res.whiteboards > 0 ? 'success' : 'error',
     });
@@ -106,16 +140,22 @@ export const HomePage: React.FC = () => {
     if (!files || files.length === 0) return;
     const res = await importObsidianVault(files);
     e.target.value = '';
-    setVaultMenuOpen(false);
+    setVaultSheetOpen(false);
     await showAlert({
-      title: res.documents + res.whiteboards > 0 ? 'Pasta do Obsidian importada!' : 'Nenhum arquivo encontrado',
+      title:
+        res.documents + res.whiteboards > 0
+          ? 'Pasta importada'
+          : 'Nenhum arquivo encontrado',
       message:
         res.documents + res.whiteboards > 0
-          ? `${res.documents} notas, ${res.whiteboards} canvas e ${res.spaces} novos Spaces foram adicionados ao seu workspace.`
+          ? `${res.documents} notas, ${res.whiteboards} quadros e ${res.spaces} espaços foram adicionados ao seu workspace.`
           : 'Nenhum arquivo .md ou .canvas foi encontrado na pasta selecionada.',
       variant: res.documents + res.whiteboards > 0 ? 'success' : 'error',
     });
   };
+
+  const activeDocCount = state.documents.filter((d) => !d.deletedAt).length;
+  const activeEntityCount = state.entities.filter((e) => !e.deletedAt).length;
 
   const recentDocs = [...state.documents]
     .filter((d) => !d.deletedAt && !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked))
@@ -127,152 +167,125 @@ export const HomePage: React.FC = () => {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6);
 
-  const viewTypeLabel = (type: string): string => {
-    switch (type) {
-      case 'board':
-        return 'Quadro';
-      case 'list':
-        return 'Lista';
-      case 'calendar':
-        return 'Calendário';
-      case 'timeline':
-        return 'Linha do Tempo';
-      default:
-        return 'Tabela';
-    }
+  const handleCreateQuickNote = () => {
+    const targetSpace = state.spaces.find(
+      (s) => !s.isTutorial && !isItemLockedAndSealed(s, state.spaces, isVaultUnlocked)
+    );
+    const created = createDocument(targetSpace?.id ?? null, 'Sem título');
+    setRoute({ page: 'document', id: created.id });
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-8 py-5 sm:py-8 pb-24 md:pb-10">
-      <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div className="min-w-0">
-            <h1
-              className="font-bold tracking-tight text-[var(--text-primary)] leading-tight"
-              style={{ fontSize: 'var(--heading-page, clamp(1.25rem, 4vw, 1.75rem))' }}
-            >
-              {state.workspaceName}
+    <div
+      ref={scrollRef}
+      className="h-full overflow-y-auto bg-[var(--bg-canvas)] safe-area-x py-6 md:py-8 pb-24 md:pb-10"
+    >
+      <div className="max-w-[var(--ds-container-page)] mx-auto space-y-6 md:space-y-8">
+        {/* Header with 1 clear primary action + secondary actions tucked away */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="min-w-0 space-y-1">
+            <h1 className="ds-h1 text-[var(--text-primary)] break-words">
+              Bem-vindo ao {state.workspaceName}
             </h1>
-            <p className="text-[0.875rem] text-[var(--text-secondary)] mt-1">
-              {state.spaces.length} espaços · {state.documents.filter((d) => !d.deletedAt).length} notas
-              <span className="hidden sm:inline">
-                {' '}· {state.databases.length} bases · {state.entities.filter((e) => !e.deletedAt).length} registros
-              </span>
+            <p className="text-[0.875rem] text-[var(--text-secondary)]">
+              {state.spaces.length} espaços · {activeDocCount} notas · {state.databases.length} bases ·{' '}
+              {activeEntityCount} registros
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCreateQuickNote}
+              className="flex-1 md:flex-none min-h-[48px] px-4 rounded-[var(--ds-radius-control)] text-[0.9375rem] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              style={{
+                background: 'var(--accent)',
+                color: 'var(--accent-foreground, #ffffff)',
+              }}
+            >
+              <Plus size={18} />
+              <span>Nova nota</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              aria-label="Buscar no workspace"
+              className="hidden md:inline-flex min-h-[48px] items-center gap-2 px-4 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
             >
-              <Search size={15} />
+              <Search size={18} />
               <span>Buscar</span>
               <kbd className="text-[0.75rem] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] font-mono">
                 Ctrl K
               </kbd>
             </button>
-            <div className="relative hidden sm:block">
-              <button
-                type="button"
-                onClick={() => setVaultMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <FolderInput size={15} className="text-purple-500" />
-                <span>Importar Obsidian</span>
-              </button>
-              {vaultMenuOpen && (
-                <div
-                  className="absolute right-0 top-11 z-30 w-56 p-1.5 rounded-xl border space-y-0.5"
-                  style={{
-                    background: 'var(--toolbar-bg)',
-                    borderColor: 'var(--toolbar-border)',
-                    boxShadow: 'var(--shadow-float)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => zipInputRef.current?.click()}
-                    className="w-full text-left px-3 py-2 rounded-lg text-[0.875rem] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    Importar Vault (.zip)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => folderInputRef.current?.click()}
-                    className="w-full text-left px-3 py-2 rounded-lg text-[0.875rem] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                  >
-                    Importar Pasta do Vault
-                  </button>
-                </div>
-              )}
-              <input
-                ref={zipInputRef}
-                type="file"
-                accept=".zip,application/zip"
-                onChange={handleImportZip}
-                className="hidden"
-              />
-              <input
-                ref={folderInputRef}
-                type="file"
-                multiple
-                webkitdirectory=""
-                onChange={handleImportFolder}
-                className="hidden"
-              />
-            </div>
+
             <button
               type="button"
-              onClick={() => exportObsidianVault()}
-              title="Exportar workspace inteiro como Vault do Obsidian (.zip com .md + .canvas)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
-              style={{ borderColor: 'var(--border-subtle)' }}
+              onClick={() => setVaultSheetOpen(true)}
+              aria-label="Mais ações do início"
+              title="Importar ou exportar"
+              className="min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] border flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
             >
-              <Package size={15} className="text-purple-500" />
-              <span>Exportar Vault</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const doc = createDocument(state.spaces[0]?.id ?? null, 'Sem título');
-                setRoute({ page: 'document', id: doc.id });
-              }}
-              className="w-full sm:w-auto min-h-[48px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-[0.9375rem] sm:text-[0.875rem] font-semibold cursor-pointer whitespace-nowrap"
-              style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
-            >
-              <Plus size={16} />
-              <span>Nova Nota</span>
+              <MoreHorizontal size={20} />
             </button>
           </div>
         </div>
 
+        {/* Discreet, dismissible PWA Install Banner (Android/Desktop & iOS Safari) */}
+        <PwaInstallBanner />
+
+        {/* Hidden file inputs for Obsidian import */}
+        <input
+          ref={zipInputRef}
+          type="file"
+          accept=".zip,application/zip"
+          onChange={handleImportZip}
+          className="hidden"
+        />
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          webkitdirectory=""
+          onChange={handleImportFolder}
+          className="hidden"
+        />
+
         {/* Favorites */}
         {state.favorites.length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-              <Star size={13} className="text-amber-500 fill-amber-500" />
+          <section className="space-y-3" aria-label="Favoritos">
+            <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+              <Star size={14} className="text-amber-500 fill-amber-500" />
               Favoritos
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {state.favorites.map((fav) => {
                 if (fav.kind === 'document') {
-                  const doc = state.documents.find((d) => d.id === fav.id);
+                  const doc = state.documents.find((d) => d.id === fav.id && !d.deletedAt);
                   if (!doc) return null;
                   return (
                     <button
                       key={`doc-${doc.id}`}
+                      type="button"
                       onClick={() => setRoute({ page: 'document', id: doc.id })}
-                      className="zurea-card flex items-center gap-3 p-3 sm:p-3.5 rounded-xl border text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
-                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      className="zurea-card min-h-[64px] flex items-center gap-3 p-4 rounded-[var(--ds-radius-card)] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer min-w-0"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
                     >
-                      <span className="text-xl">{doc.icon || '📄'}</span>
-                      <div className="min-w-0">
+                      <span
+                        className="w-10 h-10 rounded-[var(--ds-radius-control)] flex items-center justify-center shrink-0 text-lg"
+                        style={{ background: 'var(--bg-subtle)' }}
+                      >
+                        {doc.icon || <FileText size={18} className="text-[var(--text-secondary)]" />}
+                      </span>
+                      <div className="min-w-0 flex-1">
                         <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
-                          {doc.title}
+                          {doc.title || 'Sem título'}
                         </div>
                         <div className="text-[0.75rem] text-[var(--text-muted)]">Nota</div>
                       </div>
@@ -286,38 +299,52 @@ export const HomePage: React.FC = () => {
                   return (
                     <button
                       key={`view-${v.id}`}
+                      type="button"
                       onClick={() => setRoute({ page: 'view', id: v.id })}
-                      className="flex items-center gap-3 p-3.5 rounded-xl border text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
-                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      className="zurea-card min-h-[64px] flex items-center gap-3 p-4 rounded-[var(--ds-radius-card)] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer min-w-0"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
                     >
-                      <span className="p-2 rounded-lg bg-[var(--bg-subtle)] text-[var(--accent)]">
-                        <Icon size={16} />
+                      <span
+                        className="w-10 h-10 rounded-[var(--ds-radius-control)] flex items-center justify-center shrink-0"
+                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                      >
+                        <Icon size={18} />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
                           {v.name}
                         </div>
                         <div className="text-[0.75rem] text-[var(--text-muted)]">
-                          {viewTypeLabel(v.type)}
+                          {viewTypeLabelPt(v.type)}
                         </div>
                       </div>
                     </button>
                   );
                 }
                 if (fav.kind === 'entity') {
-                  const e = state.entities.find((x) => x.id === fav.id);
+                  const e = state.entities.find((x) => x.id === fav.id && !x.deletedAt);
                   if (!e) return null;
                   return (
                     <button
                       key={`ent-${e.id}`}
+                      type="button"
                       onClick={() => setRoute({ page: 'entity', id: e.id })}
-                      className="flex items-center gap-3 p-3.5 rounded-xl border text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
-                      style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                      className="zurea-card min-h-[64px] flex items-center gap-3 p-4 rounded-[var(--ds-radius-card)] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer min-w-0"
+                      style={{
+                        background: 'var(--bg-elevated)',
+                        borderColor: 'var(--border-subtle)',
+                      }}
                     >
-                      <span className="p-2 rounded-lg bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                        <FileText size={16} />
+                      <span
+                        className="w-10 h-10 rounded-[var(--ds-radius-control)] flex items-center justify-center shrink-0"
+                        style={{ background: 'var(--bg-subtle)', color: 'var(--text-secondary)' }}
+                      >
+                        <FileText size={18} />
                       </span>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
                           {e.name}
                         </div>
@@ -332,110 +359,168 @@ export const HomePage: React.FC = () => {
           </section>
         )}
 
-        {/* Recent Documents & Entities */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <section className="space-y-3">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-              <Clock size={13} />
-              Documentos Recentes
+        {/* Recent Documents & Entities (2 balanced columns on tablet/desktop) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="space-y-3 min-w-0" aria-label="Notas recentes">
+            <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+              <Clock size={14} />
+              Notas recentes
             </h2>
-            <div
-              className="zurea-card rounded-xl border divide-y"
-              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              {recentDocs.length === 0 ? (
-                <div className="p-4 text-[0.875rem] text-[var(--text-muted)] text-center">
-                  Nenhuma nota recente ainda.
-                </div>
-              ) : recentDocs.map((doc) => (
-                <button
-                  key={doc.id}
-                  type="button"
-                  onClick={() => setRoute({ page: 'document', id: doc.id })}
-                  className="w-full min-h-[48px] flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span className="shrink-0">{doc.icon || '📄'}</span>
-                    <span className="text-[0.9375rem] sm:text-[0.875rem] font-medium text-[var(--text-primary)] truncate">
-                      {doc.title || 'Sem título'}
-                    </span>
-                  </span>
-                  <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0 ml-2">
-                    {formatRelativeDate(doc.updatedAt)}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-
-          <section className="space-y-3">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-              <DbIcon size={13} />
-              Registros Recentes
-            </h2>
-            <div
-              className="rounded-xl border divide-y"
-              style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-            >
-              {recentEntities.length === 0 ? (
-                <div className="p-4 text-[0.875rem] text-[var(--text-muted)] text-center">
-                  Nenhum registro recente.
-                </div>
-              ) : recentEntities.map((ent) => {
-                const db = state.databases.find((d) => d.id === ent.databaseId);
-                return (
+            {recentDocs.length === 0 ? (
+              <EmptyState
+                title="Nenhuma nota ainda"
+                description="Crie sua primeira nota para começar a organizar suas ideias."
+                actionLabel="Criar primeira nota"
+                onAction={handleCreateQuickNote}
+              />
+            ) : (
+              <div
+                className="zurea-card rounded-[var(--ds-radius-card)] border divide-y overflow-hidden"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                {recentDocs.map((doc) => (
                   <button
-                    key={ent.id}
+                    key={doc.id}
                     type="button"
-                    onClick={() => setRoute({ page: 'entity', id: ent.id })}
-                    className="w-full min-h-[48px] flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    onClick={() => setRoute({ page: 'document', id: doc.id })}
+                    className="w-full min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ background: db?.color ?? '#94A3B8' }}
-                      />
-                      <span className="text-[0.9375rem] sm:text-[0.875rem] font-medium text-[var(--text-primary)] truncate">
-                        {ent.name}
+                    <span className="flex items-center gap-3 min-w-0 flex-1">
+                      <span className="shrink-0 text-base">
+                        {doc.icon || <FileText size={16} className="text-[var(--text-muted)]" />}
+                      </span>
+                      <span className="text-[0.9375rem] font-medium text-[var(--text-primary)] truncate">
+                        {doc.title || 'Sem título'}
                       </span>
                     </span>
-                    <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0 ml-2">
-                      {db?.name}
+                    <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0">
+                      {formatRelativeDate(doc.updatedAt)}
                     </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="space-y-3 min-w-0" aria-label="Registros recentes">
+            <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+              <DbIcon size={14} />
+              Registros recentes
+            </h2>
+            {recentEntities.length === 0 ? (
+              <EmptyState
+                title="Nenhum registro recente"
+                description="Os itens adicionados às suas bases de dados aparecerão aqui."
+              />
+            ) : (
+              <div
+                className="zurea-card rounded-[var(--ds-radius-card)] border divide-y overflow-hidden"
+                style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+              >
+                {recentEntities.map((ent) => {
+                  const db = state.databases.find((d) => d.id === ent.databaseId);
+                  return (
+                    <button
+                      key={ent.id}
+                      type="button"
+                      onClick={() => setRoute({ page: 'entity', id: ent.id })}
+                      className="w-full min-h-[52px] flex items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <span className="flex items-center gap-3 min-w-0 flex-1">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ background: db?.color ?? 'var(--accent)' }}
+                        />
+                        <span className="text-[0.9375rem] font-medium text-[var(--text-primary)] truncate">
+                          {ent.name}
+                        </span>
+                      </span>
+                      <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0 truncate max-w-[120px]">
+                        {db?.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Spaces Grid */}
+        <section className="space-y-3" aria-label="Espaços">
+          <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+            <Folder size={14} />
+            Espaços
+          </h2>
+          {state.spaces.length === 0 ? (
+            <EmptyState
+              title="Nenhum espaço criado"
+              description="Abra o menu lateral para organizar suas notas e bases em espaços."
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {state.spaces.map((sp) => {
+                const dbs = state.databases.filter((d) => d.spaceId === sp.id);
+                const docs = state.documents.filter(
+                  (d) =>
+                    d.spaceId === sp.id &&
+                    !d.deletedAt &&
+                    !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
+                );
+                const views = state.views.filter((v) => v.spaceId === sp.id);
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => setRoute({ page: 'space', id: sp.id, parentDocId: null })}
+                    className="zurea-card min-h-[76px] p-4 rounded-[var(--ds-radius-card)] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer space-y-2 min-w-0"
+                    style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-lg shrink-0">{sp.icon || '📁'}</span>
+                      <span className="font-semibold text-[0.9375rem] text-[var(--text-primary)] truncate">
+                        {sp.name}
+                      </span>
+                    </div>
+                    <div className="text-[0.75rem] text-[var(--text-muted)]">
+                      {docs.length} {docs.length === 1 ? 'nota' : 'notas'} · {dbs.length}{' '}
+                      {dbs.length === 1 ? 'base' : 'bases'} · {views.length}{' '}
+                      {views.length === 1 ? 'visão' : 'visões'}
+                    </div>
                   </button>
                 );
               })}
             </div>
-          </section>
-        </div>
+          )}
+        </section>
 
-        {/* Gráficos de Bases Widget (Configurable in settings.homeConfig) */}
+        {/* Database Charts Widget */}
         {state.databases.length > 0 && (
-          <section className="space-y-3">
+          <section className="space-y-3" aria-label="Gráficos de bases">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1.5">
-                <BarChart3 size={13} style={{ color: 'var(--accent)' }} />
-                Gráficos de Bases
+              <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-2">
+                <BarChart3 size={14} style={{ color: 'var(--accent)' }} />
+                Gráficos de bases
               </h2>
               <button
                 type="button"
                 onClick={handleAddHomeChart}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                className="min-h-[48px] inline-flex items-center gap-1.5 px-3.5 rounded-[var(--ds-radius-control)] border text-[0.875rem] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
                 style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
               >
-                <Plus size={13} />
-                Adicionar gráfico
+                <Plus size={16} />
+                <span>Adicionar gráfico</span>
               </button>
             </div>
 
             {homeCharts.length === 0 ? (
               <div
-                className="rounded-xl border border-dashed p-5 text-center text-[12.5px] text-[var(--text-muted)]"
-                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-subtle)' }}
+                className="rounded-[var(--ds-radius-card)] border border-dashed p-6 text-center text-[0.875rem] text-[var(--text-muted)]"
+                style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-subtle)' }}
               >
-                Fixe mini gráficos ao vivo (Barras, Linha, Rosca ou Progresso) alimentados pelas suas Bases de Dados.
+                Fixe gráficos ao vivo (Barras, Linha, Rosca ou Progresso) alimentados pelas suas bases de dados.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -449,25 +534,26 @@ export const HomePage: React.FC = () => {
                     (f) => f.type === 'checkbox' || f.type === 'select'
                   );
                   return (
-                    <div key={chart.id} className="group/hchart relative space-y-2">
-                      <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover/hchart:opacity-100 transition-opacity">
+                    <div key={chart.id} className="space-y-2 min-w-0">
+                      <div className="flex items-center justify-end gap-2">
                         <button
                           type="button"
                           onClick={() => setEditingChartId(isEditing ? null : chart.id)}
-                          title="Configurar gráfico"
-                          className="p-1.5 rounded-lg border text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
-                          style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--border-subtle)' }}
+                          aria-label="Configurar gráfico"
+                          className="min-h-[48px] min-w-[48px] px-3 rounded-[var(--ds-radius-control)] border inline-flex items-center justify-center gap-1.5 text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                         >
-                          <Settings2 size={12.5} />
+                          <Settings2 size={16} />
+                          <span>Configurar</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleRemoveHomeChart(chart.id)}
-                          title="Remover da Home"
-                          className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
-                          style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--border-subtle)' }}
+                          aria-label="Remover gráfico"
+                          className="min-h-[48px] min-w-[48px] rounded-[var(--ds-radius-control)] border inline-flex items-center justify-center text-[var(--text-muted)] hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                         >
-                          <Trash2 size={12.5} />
+                          <Trash2 size={16} />
                         </button>
                       </div>
 
@@ -475,37 +561,40 @@ export const HomePage: React.FC = () => {
 
                       {isEditing && (
                         <div
-                          className="zurea-popover-enter p-3 rounded-xl border space-y-2.5 text-[12px]"
+                          className="p-4 rounded-[var(--ds-radius-card)] border space-y-3"
                           style={{
                             background: 'var(--bg-elevated)',
                             borderColor: 'var(--border-strong)',
                           }}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-semibold text-[var(--text-primary)]">
+                            <span className="text-[0.875rem] font-semibold text-[var(--text-primary)]">
                               Configurar gráfico
                             </span>
                             <button
                               type="button"
                               onClick={() => setEditingChartId(null)}
-                              className="p-0.5 rounded text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                              aria-label="Fechar configuração"
+                              className="min-w-[44px] min-h-[44px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
                             >
-                              <X size={13} />
+                              <X size={18} />
                             </button>
                           </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <input
                               type="text"
                               value={chart.title || ''}
                               onChange={(e) =>
                                 handleUpdateHomeChart(chart.id, { title: e.target.value })
                               }
-                              placeholder="Título"
-                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                              style={{ borderColor: 'var(--border-subtle)' }}
+                              placeholder="Título do gráfico"
+                              aria-label="Título do gráfico"
+                              className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-strong)' }}
                             />
                             <select
                               value={chart.databaseId}
+                              aria-label="Base de dados"
                               onChange={(e) =>
                                 handleUpdateHomeChart(chart.id, {
                                   databaseId: e.target.value,
@@ -513,39 +602,41 @@ export const HomePage: React.FC = () => {
                                   valuePropertyId: undefined,
                                 })
                               }
-                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                              style={{ borderColor: 'var(--border-subtle)' }}
+                              className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-strong)' }}
                             >
                               {state.databases.map((d) => (
                                 <option key={d.id} value={d.id}>
-                                  {d.icon} {d.name}
+                                  {d.name}
                                 </option>
                               ))}
                             </select>
                             <select
                               value={chart.chartType}
+                              aria-label="Tipo de gráfico"
                               onChange={(e) =>
                                 handleUpdateHomeChart(chart.id, {
                                   chartType: e.target.value as DatabaseChartType,
                                 })
                               }
-                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                              style={{ borderColor: 'var(--border-subtle)' }}
+                              className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-strong)' }}
                             >
                               <option value="bar">Barras</option>
                               <option value="line">Linha</option>
-                              <option value="donut">Rosca (Donut)</option>
-                              <option value="progress">Progresso / KPI</option>
+                              <option value="donut">Rosca</option>
+                              <option value="progress">Progresso</option>
                             </select>
                             <select
                               value={chart.groupByPropertyId}
+                              aria-label="Agrupar por"
                               onChange={(e) =>
                                 handleUpdateHomeChart(chart.id, {
                                   groupByPropertyId: e.target.value,
                                 })
                               }
-                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                              style={{ borderColor: 'var(--border-subtle)' }}
+                              className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-strong)' }}
                             >
                               <option value="none">Sem agrupamento</option>
                               {(chartDb?.fields ?? []).map((f) => (
@@ -556,13 +647,14 @@ export const HomePage: React.FC = () => {
                             </select>
                             <select
                               value={chart.metric}
+                              aria-label="Métrica"
                               onChange={(e) =>
                                 handleUpdateHomeChart(chart.id, {
                                   metric: e.target.value as DatabaseChartMetric,
                                 })
                               }
-                              className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                              style={{ borderColor: 'var(--border-subtle)' }}
+                              className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                              style={{ borderColor: 'var(--border-strong)' }}
                             >
                               <option value="count">Contagem</option>
                               <option value="sum">Soma</option>
@@ -572,13 +664,14 @@ export const HomePage: React.FC = () => {
                             {(chart.metric === 'sum' || chart.metric === 'avg') && (
                               <select
                                 value={chart.valuePropertyId || ''}
+                                aria-label="Campo numérico"
                                 onChange={(e) =>
                                   handleUpdateHomeChart(chart.id, {
                                     valuePropertyId: e.target.value || undefined,
                                   })
                                 }
-                                className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                                style={{ borderColor: 'var(--border-subtle)' }}
+                                className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                                style={{ borderColor: 'var(--border-strong)' }}
                               >
                                 <option value="">Campo: Automático</option>
                                 {numericFields.map((f) => (
@@ -591,13 +684,14 @@ export const HomePage: React.FC = () => {
                             {chart.metric === 'percent_checked' && (
                               <select
                                 value={chart.valuePropertyId || ''}
+                                aria-label="Campo de conclusão"
                                 onChange={(e) =>
                                   handleUpdateHomeChart(chart.id, {
                                     valuePropertyId: e.target.value || undefined,
                                   })
                                 }
-                                className="px-2 py-1 rounded-lg border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
-                                style={{ borderColor: 'var(--border-subtle)' }}
+                                className="min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+                                style={{ borderColor: 'var(--border-strong)' }}
                               >
                                 <option value="">Conclusão: Automático</option>
                                 {checkFields.map((f) => (
@@ -617,49 +711,68 @@ export const HomePage: React.FC = () => {
             )}
           </section>
         )}
-
-        {/* Spaces Grid */}
-        <section className="space-y-3">
-          <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Espaços
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {state.spaces.map((sp) => {
-              const dbs = state.databases.filter((d) => d.spaceId === sp.id);
-              const docs = state.documents.filter(
-                (d) =>
-                  d.spaceId === sp.id &&
-                  !d.deletedAt &&
-                  !isItemLockedAndSealed(d, state.spaces, isVaultUnlocked)
-              );
-              const views = state.views.filter((v) => v.spaceId === sp.id);
-              return (
-                <button
-                  key={sp.id}
-                  type="button"
-                  onClick={() => {
-                    if (views[0]) setRoute({ page: 'view', id: views[0].id });
-                    else if (docs[0]) setRoute({ page: 'document', id: docs[0].id });
-                    else if (dbs[0]) setRoute({ page: 'database', id: dbs[0].id, tab: 'fields' });
-                  }}
-                  className="w-full min-h-[72px] p-4 rounded-[14px] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer space-y-1.5"
-                  style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xl shrink-0">{sp.icon}</span>
-                    <span className="font-semibold text-[0.9375rem] text-[var(--text-primary)] truncate">
-                      {sp.name}
-                    </span>
-                  </div>
-                  <div className="text-[0.75rem] text-[var(--text-muted)]">
-                    {dbs.length} bases · {docs.length} notas
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </section>
       </div>
+
+      {/* Secondary Actions Bottom Sheet (Import / Export Obsidian Vault) */}
+      <MobileBottomSheet
+        open={vaultSheetOpen}
+        onClose={() => setVaultSheetOpen(false)}
+        title="Portabilidade de dados"
+        subtitle="Importe ou exporte suas notas em Markdown"
+      >
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => zipInputRef.current?.click()}
+            className="w-full min-h-[52px] flex items-center gap-3 px-4 py-3 rounded-[var(--ds-radius-control)] text-left hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+          >
+            <FolderInput size={18} style={{ color: 'var(--accent)' }} />
+            <div className="min-w-0">
+              <div className="text-[0.9375rem] font-medium text-[var(--text-primary)]">
+                Importar cofre (.zip)
+              </div>
+              <div className="text-[0.75rem] text-[var(--text-muted)]">
+                Arquivos .md e .canvas compatíveis com Obsidian
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => folderInputRef.current?.click()}
+            className="w-full min-h-[52px] flex items-center gap-3 px-4 py-3 rounded-[var(--ds-radius-control)] text-left hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+          >
+            <Folder size={18} style={{ color: 'var(--accent)' }} />
+            <div className="min-w-0">
+              <div className="text-[0.9375rem] font-medium text-[var(--text-primary)]">
+                Importar pasta de notas
+              </div>
+              <div className="text-[0.75rem] text-[var(--text-muted)]">
+                Selecione uma pasta local com notas Markdown
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setVaultSheetOpen(false);
+              void exportObsidianVault();
+            }}
+            className="w-full min-h-[52px] flex items-center gap-3 px-4 py-3 rounded-[var(--ds-radius-control)] text-left hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+          >
+            <Package size={18} style={{ color: 'var(--accent)' }} />
+            <div className="min-w-0">
+              <div className="text-[0.9375rem] font-medium text-[var(--text-primary)]">
+                Exportar workspace (.zip)
+              </div>
+              <div className="text-[0.75rem] text-[var(--text-muted)]">
+                Baixe todas as suas notas e quadros em formato aberto
+              </div>
+            </div>
+          </button>
+        </div>
+      </MobileBottomSheet>
     </div>
   );
 };

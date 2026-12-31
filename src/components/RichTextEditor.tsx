@@ -3457,14 +3457,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={activateMobileEditing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-medium border active:scale-95 transition-transform cursor-pointer"
+            className="min-h-[48px] inline-flex items-center gap-2 px-4 rounded-[var(--ds-radius-control)] text-[0.875rem] font-semibold border active:scale-95 transition-transform cursor-pointer"
             style={{
-              background: 'var(--surface-1)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
+              background: 'var(--accent)',
+              borderColor: 'transparent',
+              color: 'var(--accent-foreground, #ffffff)',
             }}
           >
-            <SquarePen size={13} style={{ color: 'var(--accent)' }} />
+            <SquarePen size={16} />
             <span>Editar nota</span>
           </button>
         </div>
@@ -3532,6 +3532,16 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       )}
 
       <div
+        onClick={(e) => {
+          // Mouse / stylus / keyboard-emulated clicks also exit mobile read mode (touch is handled below)
+          if (!isMobile || !mobileReadOnly) return;
+          const target = e.target as HTMLElement | null;
+          if (target?.closest?.('a, button, input, label, [data-toggle-control="true"], .zurea-wiki-link')) {
+            return;
+          }
+          if (!window.getSelection()?.isCollapsed) return;
+          activateMobileEditing();
+        }}
         onTouchStart={(e) => {
           if (!isMobile || !mobileReadOnly || e.touches.length !== 1) return;
           tapStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };

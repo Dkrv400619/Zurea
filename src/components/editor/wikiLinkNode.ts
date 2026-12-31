@@ -118,7 +118,7 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
     NodeViewWrapper,
     {
       as: 'span',
-      className: 'inline-block max-w-full align-baseline mx-0.5',
+      className: 'inline-block align-baseline mx-0.5',
       contentEditable: false,
     },
     React.createElement(
@@ -130,7 +130,7 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
         title: isActive
           ? `${liveTitle} (Clique: abrir · Ctrl+Clique: nova aba · Shift+Clique: painel lateral)`
           : `${fallbackLabel} (Página removida ou arquivada)`,
-        className: `inline-flex items-center gap-1 max-w-full min-w-0 px-1.5 py-0.5 rounded-md text-[0.92em] font-medium leading-snug transition-colors align-baseline ${
+        className: `inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[0.92em] font-medium leading-snug transition-colors align-baseline ${
           isActive
             ? 'cursor-pointer hover:brightness-95'
             : 'cursor-not-allowed opacity-70 line-through border border-dashed'
@@ -146,8 +146,8 @@ const WikiLinkChipView: React.FC<NodeViewProps> = ({ node, selected }) => {
               borderColor: 'var(--border-strong)',
             },
       },
-      React.createElement('span', { className: 'text-[0.88em] leading-none select-none shrink-0' }, icon),
-      React.createElement('span', { className: 'truncate max-w-[min(260px,calc(100vw-6.5rem))]' }, displayText)
+      React.createElement('span', { className: 'text-[0.88em] leading-none select-none' }, icon),
+      React.createElement('span', { className: 'truncate max-w-[260px]' }, displayText)
     )
   );
 };

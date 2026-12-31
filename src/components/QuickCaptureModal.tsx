@@ -30,6 +30,7 @@ import {
   imageToFormattedMarkdownWithAi,
 } from '../core/ai/multimodalService';
 import { richAiMarkdownToHtml } from '../core/ai/aiService';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
 
 type CaptureDest = 'daily' | 'inbox';
 
@@ -75,6 +76,11 @@ export const QuickCaptureModal: React.FC = () => {
   const open = useNavigationStore((s) => s.quickCaptureOpen);
   const setOpen = useNavigationStore((s) => s.setQuickCaptureOpen);
   const [prefill, setPrefill] = useState<{ text: string; dest: CaptureDest } | null>(null);
+
+  useOverlayBackHandler(open, () => {
+    setPrefill(null);
+    setOpen(false);
+  });
 
   useEffect(() => {
     const onOpenWithText = (ev: Event) => {

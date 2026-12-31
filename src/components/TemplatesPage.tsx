@@ -116,30 +116,31 @@ export const TemplatesPage: React.FC = () => {
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-6 sm:px-10 py-10">
-      <div className="max-w-4xl mx-auto space-y-10">
+    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] safe-area-x py-6 md:py-8 pb-24 md:pb-10">
+      <div className="max-w-[var(--ds-container-page)] mx-auto space-y-8">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <LayoutTemplate size={22} style={{ color: 'var(--accent)' }} />
-            <div>
-              <h1 className="text-2xl font-bold text-[var(--text-primary)]">
-                Modelos & Templates
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <LayoutTemplate size={22} style={{ color: 'var(--accent)' }} className="shrink-0 mt-1" />
+            <div className="min-w-0">
+              <h1 className="ds-h1 text-[var(--text-primary)]">
+                Modelos
               </h1>
-              <p className="text-[13.5px] text-[var(--text-secondary)]">
-                Crie e edite seus próprios modelos de documento ou instale Espaços prontos com 1 clique.
+              <p className="text-[0.875rem] text-[var(--text-secondary)] mt-0.5">
+                Crie seus próprios modelos de nota ou instale espaços prontos com 1 toque.
               </p>
             </div>
           </div>
 
           {!editing && (
             <button
+              type="button"
               onClick={startNew}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-[13px] font-medium text-white cursor-pointer"
-              style={{ background: 'var(--accent)' }}
+              className="min-h-[48px] inline-flex items-center justify-center gap-2 px-4 rounded-[var(--ds-radius-control)] text-[0.9375rem] font-semibold cursor-pointer shrink-0"
+              style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
             >
-              <Plus size={15} />
-              Criar Meu Template
+              <Plus size={18} />
+              Criar modelo
             </button>
           )}
         </div>
@@ -227,24 +228,25 @@ export const TemplatesPage: React.FC = () => {
 
         {/* User's Custom Templates */}
         <section className="space-y-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Meus Templates ({customTemplates.length})
+          <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Meus modelos ({customTemplates.length})
           </h2>
 
           {customTemplates.length === 0 ? (
             <div
-              className="p-6 rounded-2xl border border-dashed text-center space-y-2"
+              className="p-6 rounded-[var(--ds-radius-card)] border border-dashed text-center space-y-3"
               style={{ borderColor: 'var(--border-strong)' }}
             >
-              <p className="text-[13.5px] text-[var(--text-secondary)]">
-                Você ainda não criou nenhum template personalizado.
+              <p className="text-[0.875rem] text-[var(--text-secondary)]">
+                Você ainda não criou nenhum modelo personalizado.
               </p>
               <button
+                type="button"
                 onClick={startNew}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium text-white cursor-pointer"
-                style={{ background: 'var(--accent)' }}
+                className="min-h-[48px] inline-flex items-center gap-2 px-4 rounded-[var(--ds-radius-control)] text-[0.875rem] font-semibold cursor-pointer"
+                style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
               >
-                <Plus size={14} /> Criar primeiro template
+                <Plus size={16} /> Criar primeiro modelo
               </button>
             </div>
           ) : (

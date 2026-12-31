@@ -730,23 +730,22 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
         className="px-4 md:px-6 py-3 border-b flex flex-wrap items-center justify-between gap-3 shrink-0"
         style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <span
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-white shrink-0"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white shrink-0"
             style={{ background: 'var(--accent)' }}
           >
             <FolderLock size={17} />
           </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 min-w-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
               <select
-                aria-label="Selecionar caso de investigação"
                 value={activeCase.id}
                 onChange={(e) => {
                   setSelectedCaseId(e.target.value);
                   setSelectedNodeId(null);
                 }}
-                className="w-full max-w-full sm:w-auto sm:max-w-[380px] min-h-[44px] sm:min-h-0 font-bold text-[1rem] sm:text-[15px] bg-transparent text-[var(--text-primary)] outline-none cursor-pointer truncate pr-2"
+                className="font-bold text-[15px] bg-transparent text-[var(--text-primary)] outline-none cursor-pointer max-w-[260px] md:max-w-[380px] truncate"
               >
                 {activeCases.map((c) => (
                   <option key={c.id} value={c.id} className="bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -767,7 +766,7 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={async () => {
@@ -780,18 +779,18 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
               const created = createInvestigationCase(title.trim());
               setSelectedCaseId(created.id);
             }}
-            className="flex-1 sm:flex-none min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 sm:py-1.5 rounded-lg text-[0.875rem] sm:text-[12px] font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white cursor-pointer"
             style={{ background: 'var(--accent)' }}
           >
-            <Plus size={15} /> Novo Caso
+            <Plus size={13} /> Novo Caso
           </button>
           <button
             type="button"
             onClick={handleExportDossier}
-            className="min-h-[48px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg border text-[0.875rem] sm:text-[12px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-[12px] font-medium hover:bg-[var(--bg-hover)] cursor-pointer"
             style={{ borderColor: 'var(--border-strong)' }}
           >
-            <Printer size={15} /> Dossiê (PDF)
+            <Printer size={13} /> Exportar Dossiê (PDF)
           </button>
           {cases.length > 1 && (
             <button

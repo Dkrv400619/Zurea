@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff, Fingerprint, Loader2, Lock, ShieldAlert, X } from 'lucide-react';
 import { useVaultStore } from '../store/stores/useVaultStore';
+import { useOverlayBackHandler } from '../core/navigation/overlayHistory';
 
 export const VaultUnlockModal: React.FC = () => {
   const open = useVaultStore((s) => s.unlockModalOpen);
@@ -18,6 +19,8 @@ export const VaultUnlockModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [nowTs, setNowTs] = useState(() => Date.now());
   const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useOverlayBackHandler(open, closeUnlockModal);
 
   useEffect(() => {
     if (!open) return;
@@ -77,8 +80,9 @@ export const VaultUnlockModal: React.FC = () => {
     >
       <div
         role="dialog"
+        aria-modal="true"
         aria-label="Desbloquear Cofre"
-        className="zurea-modal-enter w-full max-w-sm rounded-2xl border p-6 space-y-4 relative"
+        className="zurea-modal-enter w-full max-w-sm rounded-[var(--ds-radius-sheet)] border p-6 space-y-4 relative"
         style={{
           background: 'var(--bg-elevated)',
           borderColor: 'var(--border-subtle)',
@@ -89,9 +93,9 @@ export const VaultUnlockModal: React.FC = () => {
           type="button"
           onClick={closeUnlockModal}
           aria-label="Fechar"
-          className="absolute top-3.5 right-3.5 p-1.5 rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
+          className="absolute top-2.5 right-2.5 min-w-[48px] min-h-[48px] rounded-[var(--ds-radius-control)] flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
         >
-          <X size={15} />
+          <X size={20} />
         </button>
 
         <div className="flex flex-col items-center text-center gap-2">
@@ -132,35 +136,41 @@ export const VaultUnlockModal: React.FC = () => {
           </div>
         )}
 
-        <form onSubmit={handlePinSubmit} className="space-y-3">
-          <div
-            className="flex items-center gap-2 px-3 py-2 rounded-xl border"
-            style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
-          >
-            <input
-              ref={inputRef}
-              type={showPin ? 'text' : 'password'}
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="PIN ou senha do cofre..."
-              autoComplete="current-password"
-              disabled={busy || remainingLockSecs > 0}
-              className="flex-1 bg-transparent text-[13.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPin((s) => !s)}
-              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-              aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+        <form onSubmit={handlePinSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="zurea-vault-pin" className="block text-[0.875rem] font-medium text-[var(--text-primary)]">
+              PIN ou senha do cofre
+            </label>
+            <div
+              className="flex items-center gap-2 px-3 min-h-[48px] rounded-[var(--ds-radius-control)] border"
+              style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
             >
-              {showPin ? <EyeOff size={15} /> : <Eye size={15} />}
-            </button>
+              <input
+                id="zurea-vault-pin"
+                ref={inputRef}
+                type={showPin ? 'text' : 'password'}
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                placeholder="Digite seu PIN ou senha"
+                autoComplete="current-password"
+                disabled={busy || remainingLockSecs > 0}
+                className="flex-1 min-w-0 bg-transparent text-[1rem] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin((s) => !s)}
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+              >
+                {showPin ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={busy || !pin.trim() || remainingLockSecs > 0}
-            className="w-full py-2.5 px-4 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50"
+            className="w-full min-h-[48px] px-4 rounded-[var(--ds-radius-control)] text-[0.9375rem] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50"
             style={{
               background: biometricEnrolled ? 'var(--bg-subtle)' : 'var(--accent)',
               color: biometricEnrolled
@@ -168,7 +178,7 @@ export const VaultUnlockModal: React.FC = () => {
                 : 'var(--accent-foreground, #ffffff)',
             }}
           >
-            {busy && <Loader2 size={14} className="animate-spin" />}
+            {busy && <Loader2 size={16} className="animate-spin" />}
             {remainingLockSecs > 0
               ? `Aguarde ${remainingLockSecs}s...`
               : 'Desbloquear com PIN'}

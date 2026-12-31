@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   LayoutGrid,
   List,
@@ -29,6 +29,7 @@ import {
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useVaultStore } from '../store/stores/useVaultStore';
 import { isItemLockedAndSealed } from '../core/security/vaultCrypto';
+import { useRouteScrollRestoration, useRouteViewState } from '../core/navigation/routeViewState';
 import { useDialog } from '../store/DialogContext';
 import {
   DatabaseView,
@@ -98,9 +99,13 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
   const isVaultUnlocked = useVaultStore((s) => s.isUnlocked);
   const openUnlockModal = useVaultStore((s) => s.openUnlockModal);
 
+  const routeKey = `#/space/${spaceId}${parentDocId ? `/${parentDocId}` : ''}`;
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  useRouteScrollRestoration(scrollRef, routeKey);
+
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sortMode, setSortMode] = useState<SortMode>('name_asc');
+  const [searchQuery, setSearchQuery] = useRouteViewState<string>(routeKey, 'searchQuery', '');
+  const [sortMode, setSortMode] = useRouteViewState<SortMode>(routeKey, 'sortMode', 'name_asc');
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [showIconPicker, setShowIconPicker] = useState(false);
@@ -443,9 +448,9 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-canvas)] relative">
-      {/* Top Breadcrumb Header */}
+      {/* Desktop Top Breadcrumb Header (Mobile uses unified PageHeader with 48x48 Back) */}
       <header
-        className="h-11 px-4 flex items-center justify-between gap-2 border-b shrink-0 text-[13px]"
+        className="hidden md:flex h-11 px-4 items-center justify-between gap-2 border-b shrink-0 text-[13px]"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <nav className="flex items-center gap-1 min-w-0 overflow-x-auto text-[var(--text-secondary)]">
@@ -533,7 +538,7 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
       </header>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto">
         {currentCover && (
           <CoverBanner
             coverUrl={currentCover}
@@ -543,7 +548,7 @@ export const SpaceViewPage: React.FC<SpaceViewPageProps> = ({
           />
         )}
 
-        <div className="px-4 sm:px-10 pt-4 sm:pt-6 pb-12 max-w-7xl mx-auto">
+        <div className="safe-area-x sm:px-10 pt-4 sm:pt-6 pb-24 md:pb-12 max-w-[var(--ds-container-wide)] mx-auto">
           {/* Notion Page Title Block */}
           <div className="mb-5">
             <div className="flex items-center gap-2 mb-1.5 opacity-60 hover:opacity-100 transition-opacity">

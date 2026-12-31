@@ -5,6 +5,11 @@ import {
   loadLastSession,
   saveLastSession,
 } from '../../core/navigation/sessionRestore';
+import {
+  dismissTopOverlay,
+  hasOpenOverlay,
+  isOverlayPopInFlight,
+} from '../../core/navigation/overlayHistory';
 import { registerPendingFlush } from '../../core/storage/flushOnExit';
 
 export type NavTargetKind =
@@ -197,14 +202,23 @@ function sortPinnedFirst(tabs: NavigationTab[]): NavigationTab[] {
   return [...pinned, ...regular];
 }
 
+let browserNavDepth = 0;
+
 function syncWindowHash(route: AppRoute, replace = false): void {
   if (typeof window === 'undefined') return;
   const targetHash = routeToHash(route);
+  const currentState =
+    window.history.state && typeof window.history.state === 'object'
+      ? (window.history.state as { __zureaDepth?: number })
+      : {};
+  const curDepth = typeof currentState.__zureaDepth === 'number' ? currentState.__zureaDepth : browserNavDepth;
+
   if (window.location.hash !== targetHash) {
     if (replace) {
-      window.history.replaceState(null, '', targetHash);
+      window.history.replaceState({ __zureaDepth: curDepth, __zureaHash: targetHash }, '', targetHash);
     } else {
-      window.history.pushState(null, '', targetHash);
+      browserNavDepth = curDepth + 1;
+      window.history.pushState({ __zureaDepth: browserNavDepth, __zureaHash: targetHash }, '', targetHash);
     }
   }
 }
@@ -349,7 +363,7 @@ export interface NavigationStoreState {
   setRoute: (next: AppRoute, options?: NavigateOptions) => void;
   syncRouteFromHash: () => void;
 
-  goBack: (isValid?: (route: AppRoute) => boolean) => void;
+  goBack: (isValid?: (route: AppRoute) => boolean, parentFallback?: AppRoute | null) => void;
   goForward: (isValid?: (route: AppRoute) => boolean) => void;
   jumpToHistoryIndex: (index: number) => void;
 
@@ -469,21 +483,77 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
 
   syncRouteFromHash: () => {
     if (typeof window === 'undefined') return;
+    if (hasOpenOverlay() || isOverlayPopInFlight()) return;
     const parsed = hashToRoute(window.location.hash);
     if (!parsed) return;
     if (isSameRoute(get().route, parsed)) return;
+
+    const { tabs, activeTabId, closedTabs } = get();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (activeTab) {
+      // Match previous entry in tab history (browser Back) without destroying forward stack
+      if (
+        activeTab.historyIndex > 0 &&
+        isSameRoute(activeTab.history[activeTab.historyIndex - 1], parsed)
+      ) {
+        const nextIdx = activeTab.historyIndex - 1;
+        const nextTabs = tabs.map((t) =>
+          t.id === activeTab.id ? { ...t, route: parsed, historyIndex: nextIdx } : t
+        );
+        set({ route: parsed, tabs: nextTabs });
+        persistNav(nextTabs, activeTab.id, closedTabs);
+        return;
+      }
+      // Match next entry in tab history (browser Forward)
+      if (
+        activeTab.historyIndex < activeTab.history.length - 1 &&
+        isSameRoute(activeTab.history[activeTab.historyIndex + 1], parsed)
+      ) {
+        const nextIdx = activeTab.historyIndex + 1;
+        const nextTabs = tabs.map((t) =>
+          t.id === activeTab.id ? { ...t, route: parsed, historyIndex: nextIdx } : t
+        );
+        set({ route: parsed, tabs: nextTabs });
+        persistNav(nextTabs, activeTab.id, closedTabs);
+        return;
+      }
+    }
+
     get().navigateTo(parsed, { replaceHistory: true });
   },
 
-  goBack: (isValid) => {
+  goBack: (isValid, parentFallback) => {
+    // If any modal/drawer/sheet is open, Back closes ONLY that element
+    if (dismissTopOverlay()) return;
+
     const { tabs, activeTabId, closedTabs } = get();
     const activeTab = tabs.find((t) => t.id === activeTabId);
-    if (!activeTab || activeTab.historyIndex <= 0) return;
+
+    if (!activeTab || activeTab.historyIndex <= 0) {
+      // Direct link with no prior history -> navigate to logical parent screen
+      if (parentFallback) {
+        get().navigateTo(parentFallback, { replaceHistory: true });
+      }
+      return;
+    }
 
     let targetIdx = activeTab.historyIndex - 1;
     while (targetIdx >= 0) {
       const candidate = activeTab.history[targetIdx];
       if (!isValid || isValid(candidate)) {
+        const stateDepth =
+          typeof window !== 'undefined' &&
+          window.history.state &&
+          typeof (window.history.state as { __zureaDepth?: number }).__zureaDepth === 'number'
+            ? (window.history.state as { __zureaDepth: number }).__zureaDepth
+            : 0;
+
+        // If browser history matches a single-step back, use native history.back() so stacks stay synced
+        if (targetIdx === activeTab.historyIndex - 1 && stateDepth > 0) {
+          window.history.back();
+          return;
+        }
+
         const nextTabs = tabs.map((t) =>
           t.id === activeTab.id
             ? { ...t, route: candidate, historyIndex: targetIdx }
@@ -495,6 +565,10 @@ export const useNavigationStore = create<NavigationStoreState>((set, get) => ({
         return;
       }
       targetIdx -= 1;
+    }
+
+    if (parentFallback) {
+      get().navigateTo(parentFallback, { replaceHistory: true });
     }
   },
 
