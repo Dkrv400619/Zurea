@@ -35,12 +35,15 @@ import {
   ClipboardCheck,
   Database,
   LayoutDashboard,
+  LayoutGrid,
+  Radar,
 } from 'lucide-react';
 import {
   InvestigationCadastrosView,
   InvestigationDiligencesView,
   InvestigationDossierView,
 } from './investigation/InvestigationRegistries';
+import { InvestigationIntelTools } from './investigation/InvestigationIntelTools';
 import { useWorkspace } from '../store/WorkspaceContext';
 import { useDialog } from '../store/DialogContext';
 import {
@@ -60,7 +63,7 @@ import {
 } from '../store/attachmentsDb';
 import { uid } from '../utils/id';
 
-type InvTab = 'overview' | 'cadastros' | 'diligences' | 'links' | 'timeline' | 'evidences' | 'ach';
+type InvTab = 'overview' | 'cadastros' | 'diligences' | 'links' | 'timeline' | 'evidences' | 'ach' | 'intel';
 
 const NODE_KIND_META: Record<
   InvestigationNodeKind,
@@ -473,6 +476,43 @@ export const InvestigationPage: React.FC = () => {
     persistCase({ nodes: arranged });
   };
 
+  const handleArrangeGridLayout = () => {
+    if (activeCase.nodes.length === 0) return;
+    const kindOrder: InvestigationNodeKind[] = [
+      'occurrence',
+      'person',
+      'organization',
+      'vehicle',
+      'location',
+      'phone',
+      'domain',
+      'finance',
+      'document',
+      'event',
+    ];
+    const sorted = [...activeCase.nodes].sort((a, b) => {
+      const ka = kindOrder.indexOf(a.kind);
+      const kb = kindOrder.indexOf(b.kind);
+      if (ka !== kb) return ka - kb;
+      return a.label.localeCompare(b.label, 'pt-BR');
+    });
+    const cols = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(sorted.length))));
+    const arrangedMap = new Map<string, { x: number; y: number }>();
+    sorted.forEach((n, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      arrangedMap.set(n.id, {
+        x: 40 + col * 260,
+        y: 44 + row * 155,
+      });
+    });
+    const arranged = activeCase.nodes.map((n) => {
+      const pos = arrangedMap.get(n.id);
+      return pos ? { ...n, x: pos.x, y: pos.y } : n;
+    });
+    persistCase({ nodes: arranged });
+  };
+
   const handleCanvasMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!draggingNode || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
@@ -794,6 +834,7 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
           <option value="timeline">Linha do Tempo (4×4)</option>
           <option value="evidences">Evidências & SHA-256</option>
           <option value="ach">Matriz de Hipóteses (ACH)</option>
+          <option value="intel">Inteligência, Rede & OSINT</option>
         </select>
       </div>
 
@@ -810,6 +851,7 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
             { id: 'timeline' as const, label: 'Cronologia', icon: <Clock size={14} /> },
             { id: 'evidences' as const, label: 'Evidências (SHA-256)', icon: <ShieldCheck size={14} /> },
             { id: 'ach' as const, label: 'Matriz ACH', icon: <Table2 size={14} /> },
+            { id: 'intel' as const, label: 'Inteligência & OSINT', icon: <Radar size={14} /> },
           ]
         ).map((t) => (
           <button
@@ -905,11 +947,20 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
               <button
                 type="button"
                 onClick={handleArrangeStarLayout}
-                title="Centralizar Ocorrência e organizar nós ao redor"
+                title="Layout Radial: centraliza a Ocorrência e distribui os nós ao redor"
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <Sparkles size={12} /> Organizar Mural
+                <Sparkles size={12} /> Radial
+              </button>
+              <button
+                type="button"
+                onClick={handleArrangeGridLayout}
+                title="Layout em Grade: agrupa os nós por categoria (Ocorrência, Pessoas, Empresas, Veículos...)"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <LayoutGrid size={12} /> Grade
               </button>
               <div className="inline-flex items-center rounded-md border overflow-hidden text-[11px]" style={{ borderColor: 'var(--border-subtle)' }}>
                 <button
@@ -1899,6 +1950,29 @@ ${activeCase.evidences.map((ev) => `<tr><td>${esc(ev.fileName)}</td><td>${ev.cat
             </div>
           </div>
         </div>
+      )}
+
+      {/* ==================== TAB 8: INTELIGÊNCIA, REDE & OSINT ==================== */}
+      {tab === 'intel' && (
+        <InvestigationIntelTools
+          activeCase={activeCase}
+          allCases={activeCases}
+          onSelectCase={(caseId) => {
+            setSelectedCaseId(caseId);
+            setSelectedNodeId(null);
+            setTab('overview');
+          }}
+          onFocusNodeInBoard={(nodeId) => {
+            setSelectedNodeId(nodeId);
+            setTab('links');
+          }}
+          onJumpTab={(nextTab) => setTab(nextTab)}
+          onSaveReportAsNote={(title, htmlContent) => {
+            const doc = createDocument(null, title, '🕵️');
+            updateDocument(doc.id, { content: htmlContent });
+            setRoute({ page: 'document', id: doc.id });
+          }}
+        />
       )}
 
       {/* ==================== BUILT-IN PDF / IMAGE / AUDIO / VIDEO VIEWER MODAL ==================== */}

@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Power,
   RefreshCw,
   Sparkles,
   WifiOff,
@@ -13,6 +14,7 @@ import {
   AiConfig,
   AiProviderId,
   AiTestResult,
+  isAiConfigured,
   loadAiConfig,
   saveAiConfig,
   testAiConnection,
@@ -27,6 +29,15 @@ export const AiSettingsCard: React.FC = () => {
   const [savedNotice, setSavedNotice] = useState(false);
 
   const preset = AI_PROVIDER_PRESETS[config.provider];
+  const isEnabled = config.enabled !== false;
+  const isActiveAndReady = isAiConfigured(config);
+
+  const handleToggleEnabled = () => {
+    const next: AiConfig = { ...config, enabled: !isEnabled };
+    setConfig(next);
+    saveAiConfig(next);
+    setTestResult(null);
+  };
 
   const handleProviderChange = (provider: AiProviderId) => {
     const nextPreset = AI_PROVIDER_PRESETS[provider];
@@ -65,15 +76,65 @@ export const AiSettingsCard: React.FC = () => {
       className="p-4 sm:p-5 rounded-2xl border space-y-4"
       style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Sparkles size={16} className="shrink-0" style={{ color: 'var(--accent)' }} />
           <h3 className="text-[14px] font-bold text-[var(--text-primary)] truncate">
             Inteligência Artificial (BYOK &amp; Ollama)
           </h3>
+          <span
+            className={`inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+              !isEnabled
+                ? 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
+                : isActiveAndReady
+                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+            }`}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                !isEnabled
+                  ? 'bg-zinc-400'
+                  : isActiveAndReady
+                    ? 'bg-emerald-500'
+                    : 'bg-amber-500'
+              }`}
+            />
+            {!isEnabled
+              ? 'Desligada'
+              : isActiveAndReady
+                ? `Ativa (${preset.label})`
+                : 'Aguardando chave'}
+          </span>
         </div>
-        <CardHelpTip text="Use sua própria chave (Google Gemini, OpenAI, Groq) ou rode 100% offline com Ollama. A chave fica salva apenas neste dispositivo e nunca é enviada ao servidor. Atalho global: Alt+I." />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleToggleEnabled}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+              isEnabled
+                ? 'text-red-600 dark:text-red-400 border-red-500/30 hover:bg-red-500/10'
+                : 'text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10'
+            }`}
+            title={isEnabled ? 'Desligar conexão de IA sem apagar sua chave' : 'Religar conexão de IA'}
+          >
+            <Power size={12} />
+            <span>{isEnabled ? 'Desligar IA' : 'Ligar IA'}</span>
+          </button>
+          <CardHelpTip text="Use sua própria chave (Google Gemini, OpenAI, Groq) ou rode 100% offline com Ollama. A chave fica salva apenas neste dispositivo e nunca é enviada ao servidor. Atalho global: Alt+I." />
+        </div>
       </div>
+
+      {!isEnabled && (
+        <div
+          className="p-3 rounded-xl border text-[12px] text-[var(--text-secondary)] flex items-center justify-between gap-2"
+          style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+        >
+          <span>
+            A conexão de IA está <strong>desligada</strong>. Suas chaves e modelos continuam salvos — clique em <strong>Ligar IA</strong> quando quiser reativar.
+          </span>
+        </div>
+      )}
 
       {/* Provider selector */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -238,9 +299,9 @@ export const AiSettingsCard: React.FC = () => {
         </button>
         <button
           type="button"
-          disabled={testing}
+          disabled={testing || !isEnabled}
           onClick={() => void handleTest()}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-[12.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer disabled:opacity-50"
           style={{ borderColor: 'var(--border-strong)' }}
         >
           {testing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}

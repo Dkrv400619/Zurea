@@ -12,6 +12,10 @@ export interface FlashcardSchedule {
   lastReviewedAt: string; // ISO string
   lapses: number;
   updatedAt: number; // epoch ms for LWW sync
+  /** Anki-style: suspended cards are excluded from daily review until unsuspended */
+  suspended?: boolean;
+  /** Anki-style: buried until YYYY-MM-DD (skipped for the rest of that day) */
+  buriedUntil?: string;
 }
 
 export interface FlashcardStudyStats {
@@ -19,6 +23,8 @@ export interface FlashcardStudyStats {
   dailyGoal?: number;
   updatedAt?: number;
 }
+
+export type FlashcardMaturity = 'new' | 'learning' | 'mature' | 'suspended';
 
 export interface ExtractedFlashcard {
   id: string;
@@ -31,6 +37,10 @@ export interface ExtractedFlashcard {
   sourceKind: 'inline' | 'cloze' | 'toggle';
   schedule: FlashcardSchedule | null;
   status: 'new' | 'due' | 'learned';
+  maturity?: FlashcardMaturity;
+  isLeech?: boolean;
+  isSuspended?: boolean;
+  isBuriedToday?: boolean;
 }
 
 export interface ExtractFlashcardsOptions {
@@ -213,10 +223,19 @@ export function extractFlashcardsFromWorkspace(
       seenIds.add(id);
 
       const schedule = schedules[id] ?? null;
+      const isSuspended = Boolean(schedule?.suspended);
+      const isBuriedToday = Boolean(schedule?.buriedUntil && schedule.buriedUntil >= todayKey);
+      const isLeech = (schedule?.lapses ?? 0) >= 4;
+
       let status: ExtractedFlashcard['status'] = 'new';
-      if (schedule) {
+      let maturity: FlashcardMaturity = 'new';
+      if (isSuspended) {
+        status = 'learned';
+        maturity = 'suspended';
+      } else if (schedule) {
         const dueKey = schedule.nextReviewAt.slice(0, 10);
-        status = dueKey <= todayKey ? 'due' : 'learned';
+        status = isBuriedToday ? 'learned' : dueKey <= todayKey ? 'due' : 'learned';
+        maturity = schedule.intervalDays >= 21 ? 'mature' : 'learning';
       }
 
       cards.push({
@@ -230,6 +249,10 @@ export function extractFlashcardsFromWorkspace(
         sourceKind,
         schedule,
         status,
+        maturity,
+        isLeech,
+        isSuspended,
+        isBuriedToday,
       });
     };
 
@@ -379,4 +402,137 @@ export function computeStudyStreak(
     cursor = addDaysToDateKey(cursor, -1);
   }
   return streak;
+}
+
+export interface ReviewHeatmapDay {
+  dateKey: string;
+  count: number;
+  level: 0 | 1 | 2 | 3 | 4;
+}
+
+/**
+ * Builds an Anki-style review consistency heatmap for the last `totalDays` days (default 84 = 12 weeks).
+ */
+export function buildReviewHeatmap(
+  dailyReviewed: Record<string, number> | undefined,
+  totalDays = 84,
+  todayKey = getLocalDateKey()
+): ReviewHeatmapDay[] {
+  const days: ReviewHeatmapDay[] = [];
+  const map = dailyReviewed ?? {};
+  for (let offset = -(totalDays - 1); offset <= 0; offset++) {
+    const key = addDaysToDateKey(todayKey, offset);
+    const count = map[key] ?? 0;
+    const level: 0 | 1 | 2 | 3 | 4 =
+      count <= 0 ? 0 : count < 5 ? 1 : count < 15 ? 2 : count < 30 ? 3 : 4;
+    days.push({ dateKey: key, count, level });
+  }
+  return days;
+}
+
+export interface UpcomingForecastDay {
+  dateKey: string;
+  label: string;
+  count: number;
+}
+
+/**
+ * Builds an Anki-style upcoming review load forecast for the next `days` days.
+ */
+export function buildUpcomingForecast(
+  cards: ExtractedFlashcard[],
+  days = 7,
+  todayKey = getLocalDateKey()
+): UpcomingForecastDay[] {
+  const weekdayNames = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const buckets = new Map<string, number>();
+  for (let i = 0; i < days; i++) {
+    buckets.set(addDaysToDateKey(todayKey, i), 0);
+  }
+
+  for (const c of cards) {
+    if (c.isSuspended) continue;
+    if (!c.schedule) {
+      // New cards count toward today
+      buckets.set(todayKey, (buckets.get(todayKey) ?? 0) + 1);
+      continue;
+    }
+    const dueKey = c.schedule.nextReviewAt.slice(0, 10);
+    if (dueKey <= todayKey) {
+      if (!c.isBuriedToday) {
+        buckets.set(todayKey, (buckets.get(todayKey) ?? 0) + 1);
+      } else {
+        const tomorrow = addDaysToDateKey(todayKey, 1);
+        if (buckets.has(tomorrow)) {
+          buckets.set(tomorrow, (buckets.get(tomorrow) ?? 0) + 1);
+        }
+      }
+    } else if (buckets.has(dueKey)) {
+      buckets.set(dueKey, (buckets.get(dueKey) ?? 0) + 1);
+    }
+  }
+
+  const out: UpcomingForecastDay[] = [];
+  for (let i = 0; i < days; i++) {
+    const key = addDaysToDateKey(todayKey, i);
+    const [y, m, d] = key.split('-').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1);
+    out.push({
+      dateKey: key,
+      label: i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : weekdayNames[dt.getDay()],
+      count: buckets.get(key) ?? 0,
+    });
+  }
+  return out;
+}
+
+/**
+ * Exports flashcards to Anki-compatible Tab-Separated Values (.tsv).
+ */
+export function exportCardsToAnkiTsv(cards: ExtractedFlashcard[]): string {
+  const cleanField = (s: string) => s.replace(/\t/g, ' ').replace(/\r?\n/g, '<br>');
+  return cards
+    .map((c) => {
+      const tag = c.spaceName
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '');
+      return `${cleanField(c.front)}\t${cleanField(c.back)}\t${tag || 'zurea'}`;
+    })
+    .join('\n');
+}
+
+/**
+ * Parses imported Anki TSV, semicolon CSV, or `Pergunta :: Resposta` lines into card pairs.
+ */
+export function parseAnkiImportText(raw: string): Array<{ front: string; back: string }> {
+  const results: Array<{ front: string; back: string }> = [];
+  const lines = raw.replace(/\r\n/g, '\n').split('\n');
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    let front = '';
+    let back = '';
+    if (line.includes('\t')) {
+      const parts = line.split('\t');
+      front = (parts[0] || '').trim();
+      back = (parts[1] || '').trim();
+    } else if (line.includes(' :: ')) {
+      const idx = line.indexOf(' :: ');
+      front = line.slice(0, idx).trim();
+      back = line.slice(idx + 4).trim();
+    } else if (line.includes(';')) {
+      const idx = line.indexOf(';');
+      front = line.slice(0, idx).trim();
+      back = line.slice(idx + 1).trim();
+    }
+    front = front.replace(/<br\s*\/?>/gi, ' ').replace(/^"|"$/g, '').trim();
+    back = back.replace(/<br\s*\/?>/gi, '\n').replace(/^"|"$/g, '').trim();
+    if (front.length >= 2 && back.length >= 1) {
+      results.push({ front, back });
+    }
+  }
+  return results;
 }

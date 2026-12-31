@@ -1,6 +1,7 @@
 export type AiProviderId = 'gemini' | 'openai' | 'groq' | 'ollama';
 
 export interface AiConfig {
+  enabled?: boolean;
   provider: AiProviderId;
   apiKey: string;
   model: string;
@@ -80,6 +81,7 @@ export const AI_PROVIDER_PRESETS: Record<
 const STORAGE_AI_CONFIG_KEY = 'zurea_ai_config_v1';
 
 export const DEFAULT_AI_CONFIG: AiConfig = {
+  enabled: true,
   provider: 'gemini',
   apiKey: '',
   model: AI_PROVIDER_PRESETS.gemini.defaultModel,
@@ -97,6 +99,7 @@ export function loadAiConfig(): AiConfig {
       parsed.provider && parsed.provider in AI_PROVIDER_PRESETS ? parsed.provider : 'gemini';
     const preset = AI_PROVIDER_PRESETS[provider];
     return {
+      enabled: parsed.enabled !== false,
       provider,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model.trim() : preset.defaultModel,
@@ -119,12 +122,16 @@ export function saveAiConfig(config: AiConfig): void {
   try {
     if (typeof localStorage === 'undefined') return;
     localStorage.setItem(STORAGE_AI_CONFIG_KEY, JSON.stringify(config));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zurea:ai-config-changed'));
+    }
   } catch {
     // ignore storage quota errors
   }
 }
 
 export function isAiConfigured(config: AiConfig = loadAiConfig()): boolean {
+  if (config.enabled === false) return false;
   const preset = AI_PROVIDER_PRESETS[config.provider];
   if (!preset.requiresKey) {
     return Boolean((config.baseUrl || preset.defaultBaseUrl).trim() && config.model.trim());
@@ -138,6 +145,9 @@ export async function callAiChat(
   timeoutMs = 35_000
 ): Promise<string> {
   const cfg = configOverride ?? loadAiConfig();
+  if (cfg.enabled === false) {
+    throw new Error('A Inteligência Artificial está desligada nas Configurações.');
+  }
   const preset = AI_PROVIDER_PRESETS[cfg.provider];
   const model = cfg.model.trim() || preset.defaultModel;
   const baseUrl = (cfg.baseUrl || preset.defaultBaseUrl).trim().replace(/\/+$/, '');

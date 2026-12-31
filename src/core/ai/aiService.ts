@@ -9,6 +9,7 @@ import {
 export type AiModelTier = 'fast' | 'pro';
 
 export type AiErrorCode =
+  | 'AI_BLOCKED'
   | 'MISSING_KEY'
   | 'PRIVACY_BLOCKED'
   | 'RATE_LIMIT_429'
@@ -111,6 +112,12 @@ function validateConfigOrThrow(cfg: AiConfig): {
   preset: (typeof AI_PROVIDER_PRESETS)[AiConfig['provider']];
   baseUrl: string;
 } {
+  if (cfg.enabled === false) {
+    throw new AiServiceError(
+      'AI_BLOCKED',
+      'A Inteligência Artificial está desligada. Reative em Configurações → IA & Integrações.'
+    );
+  }
   const preset = AI_PROVIDER_PRESETS[cfg.provider];
   const baseUrl = (cfg.baseUrl || preset.defaultBaseUrl).trim().replace(/\/+$/, '');
   if (preset.requiresKey && !cfg.apiKey.trim()) {

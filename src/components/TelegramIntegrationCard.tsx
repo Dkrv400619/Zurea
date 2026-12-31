@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Power,
   Send,
   WifiOff,
   Zap,
@@ -16,6 +17,8 @@ import { CardHelpTip } from './CardHelpTip';
 
 interface TelegramConfigResponse {
   enabled: boolean;
+  mode?: 'polling' | 'webhook';
+  pollingActive?: boolean;
   hasBotToken: boolean;
   botTokenMasked: string;
   webhookSecret: string;
@@ -32,6 +35,9 @@ export const TelegramIntegrationCard: React.FC = () => {
   const [registering, setRegistering] = useState(false);
 
   const [enabled, setEnabled] = useState(false);
+  const [mode, setMode] = useState<'polling' | 'webhook'>('polling');
+  const [pollingActive, setPollingActive] = useState(false);
+  const [toggling, setToggling] = useState(false);
   const [botToken, setBotToken] = useState('');
   const [botTokenMasked, setBotTokenMasked] = useState('');
   const [hasBotToken, setHasBotToken] = useState(false);
@@ -63,6 +69,8 @@ export const TelegramIntegrationCard: React.FC = () => {
       .then((res) => {
         if (!active) return;
         setEnabled(res.enabled);
+        setMode(res.mode === 'webhook' ? 'webhook' : 'polling');
+        setPollingActive(Boolean(res.pollingActive));
         setHasBotToken(res.hasBotToken);
         setBotTokenMasked(res.botTokenMasked);
         setAllowedChatIds(res.allowedChatIds || '');
@@ -101,6 +109,8 @@ export const TelegramIntegrationCard: React.FC = () => {
         }
       );
       setEnabled(res.enabled);
+      setMode(res.mode === 'webhook' ? 'webhook' : 'polling');
+      setPollingActive(Boolean(res.pollingActive));
       setHasBotToken(res.hasBotToken);
       setBotTokenMasked(res.botTokenMasked);
       setBotToken('');
@@ -139,6 +149,8 @@ export const TelegramIntegrationCard: React.FC = () => {
         }
       );
       setEnabled(true);
+      setMode('polling');
+      setPollingActive(true);
       setStatusMsg({
         ok: true,
         text: `Bot ${res.botUsername} ativado em Modo Direto! Envie qualquer texto ou link no Telegram para salvar direto na sua Inbox.`,
@@ -173,6 +185,8 @@ export const TelegramIntegrationCard: React.FC = () => {
         }
       );
       setEnabled(true);
+      setMode('webhook');
+      setPollingActive(false);
       setStatusMsg({
         ok: true,
         text: `Bot ${res.botUsername} conectado e webhook ativado! Envie qualquer texto ou link para salvar na Inbox.`,
@@ -184,28 +198,88 @@ export const TelegramIntegrationCard: React.FC = () => {
     }
   };
 
+  const handleDisconnectTelegram = async () => {
+    if (!accessToken) return;
+    setToggling(true);
+    setStatusMsg(null);
+    try {
+      const res = await httpRequest<TelegramConfigResponse & { ok: boolean }>(
+        '/integrations/telegram/config',
+        {
+          method: 'PUT',
+          accessToken,
+          onUnauthorized: refreshSession,
+          body: {
+            enabled: false,
+            allowedChatIds,
+            targetUserEmail,
+          },
+          maxRetries: 0,
+          timeoutMs: 8000,
+        }
+      );
+      setEnabled(res.enabled);
+      setPollingActive(Boolean(res.pollingActive));
+      setStatusMsg({
+        ok: true,
+        text: 'Conexão do Bot do Telegram desligada com sucesso. Seu token continua salvo caso queira religar depois.',
+      });
+    } catch (err) {
+      setStatusMsg({ ok: false, text: toAppFailure(err).userMessage });
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  const isTelegramActive = enabled && hasBotToken;
+
   return (
     <section
       className="p-4 sm:p-5 rounded-2xl border space-y-4"
       style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Send size={15} className="shrink-0" style={{ color: 'var(--accent)' }} />
           <h3 className="text-[14px] font-bold text-[var(--text-primary)] truncate">
             Bot do Telegram → Inbox
           </h3>
           <span
-            className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
-              enabled && hasBotToken
+            className={`inline-flex items-center gap-1.5 text-[10.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+              isTelegramActive
                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
                 : 'bg-[var(--bg-subtle)] text-[var(--text-muted)]'
             }`}
           >
-            {enabled && hasBotToken ? 'Ativo' : 'Desativado'}
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                isTelegramActive ? 'bg-emerald-500' : 'bg-zinc-400'
+              }`}
+            />
+            {isTelegramActive
+              ? mode === 'webhook'
+                ? 'Ativo (Webhook)'
+                : pollingActive
+                  ? 'Ativo (Modo Direto)'
+                  : 'Ativo'
+              : 'Desligado'}
           </span>
         </div>
-        <CardHelpTip text="Envie textos, ideias ou links pelo Telegram para salvar automaticamente como notas na sua Inbox do Zurea para revisar depois. O token fica guardado no SQLite do seu servidor." />
+        <div className="flex items-center gap-2 shrink-0">
+          {isServerAdmin && isTelegramActive && (
+            <button
+              type="button"
+              disabled={toggling || registering || saving}
+              onClick={() => void handleDisconnectTelegram()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold text-red-600 dark:text-red-400 border-red-500/30 hover:bg-red-500/10 transition-colors cursor-pointer disabled:opacity-50"
+              title="Desligar Bot do Telegram sem apagar o token salvo"
+            >
+              {toggling ? <Loader2 size={12} className="animate-spin" /> : <Power size={12} />}
+              <span>Desligar Bot</span>
+            </button>
+          )}
+          <CardHelpTip text="Envie textos, ideias ou links pelo Telegram para salvar automaticamente como notas na sua Inbox do Zurea para revisar depois. O token fica guardado criptografado no SQLite do seu servidor." />
+        </div>
       </div>
 
       {!isServerAdmin ? (
