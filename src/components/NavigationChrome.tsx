@@ -294,35 +294,9 @@ export const NavigationChrome: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Browser Navigation Bar: Sidebar trigger + Back / Forward + Clickable Breadcrumbs + Swipe shortcuts on mobile */}
+      {/* 2. Browser Navigation Bar (Desktop only — mobile uses unified single AppHeader) */}
       <div
-        onTouchStart={(e) => {
-          if (e.touches.length !== 1) return;
-          navSwipeRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        }}
-        onTouchEnd={(e) => {
-          if (!navSwipeRef.current) return;
-          const start = navSwipeRef.current;
-          navSwipeRef.current = null;
-          const t = e.changedTouches[0];
-          if (!t) return;
-          const dx = t.clientX - start.x;
-          const dy = t.clientY - start.y;
-          if (dy > 48 && dy > Math.abs(dx) * 1.2) {
-            setSearchOpen(true);
-            return;
-          }
-          if (Math.abs(dx) > 52 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-            if (dx > 0) {
-              window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'));
-            } else {
-              window.dispatchEvent(new CustomEvent('zurea:open-ai-assistant', { detail: { tab: 'chat' } }));
-            }
-          }
-        }}
-        className={`${
-          route.page === 'document' ? 'hidden md:flex' : 'flex'
-        } h-10 md:h-9 px-2 sm:px-3.5 border-b items-center justify-between gap-2 min-w-0 select-none`}
+        className="hidden md:flex h-9 px-3.5 border-b items-center justify-between gap-2 min-w-0 select-none"
         style={{
           background: 'var(--bg-canvas)',
           borderColor: 'var(--border-subtle)',

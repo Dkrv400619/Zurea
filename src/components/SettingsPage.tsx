@@ -47,6 +47,7 @@ import { ServerBackupItem, useWorkspace } from '../store/WorkspaceContext';
 import { useWorkspaceSyncStore } from '../store/stores/useWorkspaceSyncStore';
 import { TUTORIAL_SPACE_ID } from '../core/tutorials/tutorialSeed';
 import { useAuth } from '../store/AuthContext';
+import { getConnectionMode } from '../core/config/apiConfig';
 import { useDialog } from '../store/DialogContext';
 import { usePwa } from '../hooks/usePwa';
 import {
@@ -329,7 +330,7 @@ export const SettingsPage: React.FC = () => {
   const [chBold, setChBold] = useState(true);
 
   const loadBackupsList = async () => {
-    if (!user) return;
+    if (!user || getConnectionMode() !== 'server') return;
     setLoadingBackups(true);
     try {
       const list = await listServerBackups();
@@ -342,7 +343,7 @@ export const SettingsPage: React.FC = () => {
   };
 
   useEffect(() => {
-    if (user) loadBackupsList();
+    if (user && getConnectionMode() === 'server') loadBackupsList();
     else setServerBackups([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);

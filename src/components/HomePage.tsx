@@ -127,59 +127,85 @@ export const HomePage: React.FC = () => {
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6);
 
+  const viewTypeLabel = (type: string): string => {
+    switch (type) {
+      case 'board':
+        return 'Quadro';
+      case 'list':
+        return 'Lista';
+      case 'calendar':
+        return 'Calendário';
+      case 'timeline':
+        return 'Linha do Tempo';
+      default:
+        return 'Tabela';
+    }
+  };
+
   return (
-    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-10 py-6 sm:py-10 pb-20 md:pb-10">
+    <div className="h-full overflow-y-auto bg-[var(--bg-canvas)] px-4 sm:px-8 py-5 sm:py-8 pb-24 md:pb-10">
       <div className="max-w-4xl mx-auto space-y-6 sm:space-y-8">
         {/* Header */}
-        <div className="space-y-3 sm:space-y-4">
-          <div>
-            <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-              Bem-vindo ao {state.workspaceName}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h1
+              className="font-bold tracking-tight text-[var(--text-primary)] leading-tight"
+              style={{ fontSize: 'var(--heading-page, clamp(1.25rem, 4vw, 1.75rem))' }}
+            >
+              {state.workspaceName}
             </h1>
-            <p className="text-[12.5px] sm:text-[13.5px] text-[var(--text-secondary)] mt-1">
-              {state.spaces.length} Espaços · {state.documents.filter((d) => !d.deletedAt).length} Notas
+            <p className="text-[0.875rem] text-[var(--text-secondary)] mt-1">
+              {state.spaces.length} espaços · {state.documents.filter((d) => !d.deletedAt).length} notas
               <span className="hidden sm:inline">
-                {' '}· {state.databases.length} Databases · {state.entities.filter((e) => !e.deletedAt).length} Registros (salvo localmente)
+                {' '}· {state.databases.length} bases · {state.entities.filter((e) => !e.deletedAt).length} registros
               </span>
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={() => setSearchOpen(true)}
-              className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <Search size={14} />
+              <Search size={15} />
               <span>Buscar</span>
-              <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] font-mono">
+              <kbd className="text-[0.75rem] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] font-mono">
                 Ctrl K
               </kbd>
             </button>
             <div className="relative hidden sm:block">
               <button
+                type="button"
                 onClick={() => setVaultMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
-                <FolderInput size={14} className="text-purple-500" />
+                <FolderInput size={15} className="text-purple-500" />
                 <span>Importar Obsidian</span>
               </button>
               {vaultMenuOpen && (
                 <div
-                  className="absolute right-0 top-11 z-30 w-56 p-1.5 rounded-xl border shadow-lg space-y-0.5"
-                  style={{ background: 'var(--toolbar-bg)', borderColor: 'var(--toolbar-border)' }}
+                  className="absolute right-0 top-11 z-30 w-56 p-1.5 rounded-xl border space-y-0.5"
+                  style={{
+                    background: 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: 'var(--shadow-float)',
+                  }}
                 >
                   <button
+                    type="button"
                     onClick={() => zipInputRef.current?.click()}
-                    className="w-full text-left px-3 py-2 rounded-lg text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-lg text-[0.875rem] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    📦 Importar Vault (.zip)
+                    Importar Vault (.zip)
                   </button>
                   <button
+                    type="button"
                     onClick={() => folderInputRef.current?.click()}
-                    className="w-full text-left px-3 py-2 rounded-lg text-[12.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    className="w-full text-left px-3 py-2 rounded-lg text-[0.875rem] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                   >
-                    📁 Importar Pasta do Vault
+                    Importar Pasta do Vault
                   </button>
                 </div>
               )}
@@ -200,21 +226,26 @@ export const HomePage: React.FC = () => {
               />
             </div>
             <button
+              type="button"
               onClick={() => exportObsidianVault()}
               title="Exportar workspace inteiro como Vault do Obsidian (.zip com .md + .canvas)"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[13px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-[0.875rem] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer whitespace-nowrap"
               style={{ borderColor: 'var(--border-subtle)' }}
             >
-              <Package size={14} className="text-purple-500" />
+              <Package size={15} className="text-purple-500" />
               <span>Exportar Vault</span>
             </button>
             <button
-              onClick={() => createDocument(state.spaces[0]?.id ?? null, 'New document')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-medium text-white cursor-pointer whitespace-nowrap"
-              style={{ background: 'var(--accent)' }}
+              type="button"
+              onClick={() => {
+                const doc = createDocument(state.spaces[0]?.id ?? null, 'Sem título');
+                setRoute({ page: 'document', id: doc.id });
+              }}
+              className="w-full sm:w-auto min-h-[48px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-[0.9375rem] sm:text-[0.875rem] font-semibold cursor-pointer whitespace-nowrap"
+              style={{ background: 'var(--accent)', color: 'var(--accent-foreground, #ffffff)' }}
             >
-              <Plus size={15} />
-              <span>Novo Documento</span>
+              <Plus size={16} />
+              <span>Nova Nota</span>
             </button>
           </div>
         </div>
@@ -240,10 +271,10 @@ export const HomePage: React.FC = () => {
                     >
                       <span className="text-xl">{doc.icon || '📄'}</span>
                       <div className="min-w-0">
-                        <div className="font-medium text-[13.5px] text-[var(--text-primary)] truncate">
+                        <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
                           {doc.title}
                         </div>
-                        <div className="text-[11.5px] text-[var(--text-muted)]">Document</div>
+                        <div className="text-[0.75rem] text-[var(--text-muted)]">Nota</div>
                       </div>
                     </button>
                   );
@@ -263,11 +294,11 @@ export const HomePage: React.FC = () => {
                         <Icon size={16} />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-medium text-[13.5px] text-[var(--text-primary)] truncate">
+                        <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
                           {v.name}
                         </div>
-                        <div className="text-[11.5px] text-[var(--text-muted)] capitalize">
-                          {v.type} View
+                        <div className="text-[0.75rem] text-[var(--text-muted)]">
+                          {viewTypeLabel(v.type)}
                         </div>
                       </div>
                     </button>
@@ -287,10 +318,10 @@ export const HomePage: React.FC = () => {
                         <FileText size={16} />
                       </span>
                       <div className="min-w-0">
-                        <div className="font-medium text-[13.5px] text-[var(--text-primary)] truncate">
+                        <div className="font-medium text-[0.9375rem] text-[var(--text-primary)] truncate">
                           {e.name}
                         </div>
-                        <div className="text-[11.5px] text-[var(--text-muted)]">Entity</div>
+                        <div className="text-[0.75rem] text-[var(--text-muted)]">Registro</div>
                       </div>
                     </button>
                   );
@@ -312,20 +343,25 @@ export const HomePage: React.FC = () => {
               className="zurea-card rounded-xl border divide-y"
               style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
-              {recentDocs.map((doc) => (
+              {recentDocs.length === 0 ? (
+                <div className="p-4 text-[0.875rem] text-[var(--text-muted)] text-center">
+                  Nenhuma nota recente ainda.
+                </div>
+              ) : recentDocs.map((doc) => (
                 <button
                   key={doc.id}
+                  type="button"
                   onClick={() => setRoute({ page: 'document', id: doc.id })}
-                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 sm:px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
-                    <span>{doc.icon || '📄'}</span>
-                    <span className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
-                      {doc.title}
+                    <span className="shrink-0">{doc.icon || '📄'}</span>
+                    <span className="text-[0.9375rem] sm:text-[0.875rem] font-medium text-[var(--text-primary)] truncate">
+                      {doc.title || 'Sem título'}
                     </span>
                   </span>
-                  <span className="text-[11.5px] text-[var(--text-muted)] shrink-0 ml-2">
+                  <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0 ml-2">
                     {formatRelativeDate(doc.updatedAt)}
                   </span>
                 </button>
@@ -342,25 +378,30 @@ export const HomePage: React.FC = () => {
               className="rounded-xl border divide-y"
               style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
             >
-              {recentEntities.map((ent) => {
+              {recentEntities.length === 0 ? (
+                <div className="p-4 text-[0.875rem] text-[var(--text-muted)] text-center">
+                  Nenhum registro recente.
+                </div>
+              ) : recentEntities.map((ent) => {
                 const db = state.databases.find((d) => d.id === ent.databaseId);
                 return (
                   <button
                     key={ent.id}
+                    type="button"
                     onClick={() => setRoute({ page: 'entity', id: ent.id })}
-                    className="w-full flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    className="w-full min-h-[48px] flex items-center justify-between px-4 py-2.5 text-left hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-2 h-2 rounded-full shrink-0"
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
                         style={{ background: db?.color ?? '#94A3B8' }}
                       />
-                      <span className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
+                      <span className="text-[0.9375rem] sm:text-[0.875rem] font-medium text-[var(--text-primary)] truncate">
                         {ent.name}
                       </span>
                     </span>
-                    <span className="text-[11.5px] text-[var(--text-muted)] shrink-0 ml-2">
+                    <span className="text-[0.75rem] text-[var(--text-muted)] shrink-0 ml-2">
                       {db?.name}
                     </span>
                   </button>
@@ -579,8 +620,8 @@ export const HomePage: React.FC = () => {
 
         {/* Spaces Grid */}
         <section className="space-y-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Spaces
+          <h2 className="text-[0.75rem] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Espaços
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {state.spaces.map((sp) => {
@@ -593,26 +634,27 @@ export const HomePage: React.FC = () => {
               );
               const views = state.views.filter((v) => v.spaceId === sp.id);
               return (
-                <div
+                <button
                   key={sp.id}
+                  type="button"
                   onClick={() => {
                     if (views[0]) setRoute({ page: 'view', id: views[0].id });
                     else if (docs[0]) setRoute({ page: 'document', id: docs[0].id });
                     else if (dbs[0]) setRoute({ page: 'database', id: dbs[0].id, tab: 'fields' });
                   }}
-                  className="p-4 rounded-xl border hover:border-[var(--accent)] transition-colors cursor-pointer space-y-2"
+                  className="w-full min-h-[72px] p-4 rounded-[14px] border text-left hover:border-[var(--accent)] transition-colors cursor-pointer space-y-1.5"
                   style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl">{sp.icon}</span>
-                    <span className="font-semibold text-[14px] text-[var(--text-primary)] truncate">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xl shrink-0">{sp.icon}</span>
+                    <span className="font-semibold text-[0.9375rem] text-[var(--text-primary)] truncate">
                       {sp.name}
                     </span>
                   </div>
-                  <div className="text-[12px] text-[var(--text-muted)]">
-                    {dbs.length} DBs · {views.length} Views · {docs.length} Docs
+                  <div className="text-[0.75rem] text-[var(--text-muted)]">
+                    {dbs.length} bases · {docs.length} notas
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

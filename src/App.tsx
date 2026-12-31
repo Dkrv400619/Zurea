@@ -9,9 +9,10 @@ import { useKnowledgeStore } from './store/stores/useKnowledgeStore';
 import { useDatabaseStore } from './store/stores/useDatabaseStore';
 import { useWorkspaceSyncStore } from './store/stores/useWorkspaceSyncStore';
 import { useVaultStore } from './store/stores/useVaultStore';
-import { isRouteValid } from './utils/navMeta';
+import { isRouteValid, resolveRouteMeta } from './utils/navMeta';
 import { NavigationChrome } from './components/NavigationChrome';
 import { ServerOfflineBanner } from './components/ServerOfflineBanner';
+import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { QuickCaptureModal } from './components/QuickCaptureModal';
 import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { parseShareTargetFromSearch } from './core/capture/smartCapture';
@@ -24,7 +25,7 @@ import { MobileBottomNav } from './components/MobileBottomNav';
 import { SearchModal } from './components/SearchModal';
 import { AuthModal } from './components/auth/AuthModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { ErrorState, GlobalErrorToast, LoadingState } from './components/StateFeedback';
+import { ErrorState, GlobalErrorToast, LoadingState, OfflineStatusBanner } from './components/StateFeedback';
 import { ZureaLogo } from './components/ZureaLogo';
 
 // Route-level code splitting for faster mobile & desktop startup
@@ -437,7 +438,7 @@ const WorkspaceShell: React.FC = () => {
 
   if (loadError) {
     return (
-      <div className="h-screen w-screen bg-[var(--bg-canvas)]">
+      <div className="h-[100dvh] w-full bg-[var(--bg-canvas)]">
         <ErrorState
           title="Erro ao abrir o Zurea"
           message={loadError}
@@ -447,30 +448,60 @@ const WorkspaceShell: React.FC = () => {
     );
   }
 
+  const mobileRouteMeta = resolveRouteMeta(route, {
+    spaces,
+    documents,
+    databases,
+    entities,
+    views,
+    whiteboards,
+    isVaultUnlocked,
+  });
+
   return (
-    <div className="h-[100dvh] w-screen flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Mobile Top Header Bar (hidden on DocumentPage so the note owns its single minimalist auto-hide header) */}
+    <div className="h-[100dvh] w-full flex flex-col md:flex-row overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Unified Mobile Top Header Bar (hidden on DocumentPage so the note owns its single minimalist header) */}
       {!focusMode && route.page !== 'document' && (
       <header
-        className="md:hidden min-h-12 pt-[env(safe-area-inset-top)] px-3 border-b flex items-center justify-between gap-2 shrink-0"
+        className="md:hidden min-h-[56px] pt-[env(safe-area-inset-top)] px-2 border-b flex items-center justify-between gap-2 shrink-0"
         style={{ background: 'var(--bg-sidebar)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1 min-w-0 flex-1">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            aria-label="Abrir menu"
-            className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-primary)] cursor-pointer"
+            aria-label="Abrir menu de espaços"
+            className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-primary)] shrink-0 cursor-pointer"
           >
             <Menu size={20} />
           </button>
-          <ZureaLogo size={24} showWordmark />
+          {route.page === 'home' ? (
+            <ZureaLogo size={24} showWordmark />
+          ) : (
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span className="text-[1rem] leading-none shrink-0" aria-hidden="true">
+                {mobileRouteMeta.icon}
+              </span>
+              <span className="text-[1rem] font-semibold text-[var(--text-primary)] truncate">
+                {mobileRouteMeta.title}
+              </span>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => (user ? syncNow() : openAuthModal('login'))}
+            aria-label={
+              user
+                ? syncStatus === 'synced'
+                  ? 'Sincronizado com o servidor'
+                  : syncStatus === 'syncing'
+                    ? 'Sincronizando agora'
+                    : 'Sincronizar workspace'
+                : 'Entrar para sincronizar'
+            }
             title={
               user
                 ? syncStatus === 'synced'
@@ -478,27 +509,26 @@ const WorkspaceShell: React.FC = () => {
                   : syncStatus === 'syncing'
                     ? 'Sincronizando...'
                     : 'Clique para sincronizar'
-                : 'Entrar para sincronizar PC e Celular'
+                : 'Entrar para sincronizar'
             }
-            className="min-h-[40px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11.5px] font-medium hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            className="relative min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
             {syncStatus === 'syncing' ? (
-              <Loader2 size={14} className="animate-spin" style={{ color: 'var(--accent)' }} />
+              <Loader2 size={18} className="animate-spin" style={{ color: 'var(--accent)' }} />
             ) : user && syncStatus === 'synced' ? (
-              <Cloud size={14} className="text-emerald-500" />
+              <Cloud size={18} className="text-emerald-500" />
             ) : (
-              <CloudOff size={14} className="text-[var(--text-muted)]" />
+              <CloudOff size={18} className="text-[var(--text-muted)]" />
             )}
-            <span>{user ? (syncStatus === 'synced' ? 'Sync' : 'Sync...') : 'Entrar'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            aria-label="Buscar"
-            className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+            aria-label="Buscar no workspace"
+            className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
           >
-            <Search size={18} />
+            <Search size={19} />
           </button>
         </div>
       </header>
@@ -572,6 +602,7 @@ const WorkspaceShell: React.FC = () => {
 
       {/* Right Workspace Area: Offline Banner + Optional TabBar + Back/Forward/Breadcrumbs + Main Content */}
       <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+        <OfflineStatusBanner />
         <ServerOfflineBanner />
         <NavigationChrome />
 
@@ -673,6 +704,7 @@ const WorkspaceShell: React.FC = () => {
       />
       <VaultUnlockModal />
       <AuthModal />
+      <PwaInstallPrompt />
       <GlobalErrorToast />
 
       {needRefresh && (

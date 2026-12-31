@@ -575,13 +575,13 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
       }`}
       style={{ background: getPageTintStyle(doc.displayPrefs?.pageTint) || 'var(--bg-canvas)' }}
     >
-      {/* Mobile Minimalist Auto-Hide Header (max 3 elements: Back, Title on scroll, More ...) */}
+      {/* Mobile Minimalist Auto-Hide Header (48x48px touch targets, clean centered title, secondary actions in Bottom Sheet) */}
       {!focusMode && !isSecondary && (
         <header
           className={`zurea-no-print md:hidden shrink-0 border-b flex items-center justify-between gap-2 px-2 transition-all duration-200 overflow-hidden ${
             mobileHeaderHidden
               ? 'max-h-0 opacity-0 border-transparent pointer-events-none pt-0'
-              : 'min-h-12 max-h-24 opacity-100'
+              : 'min-h-[56px] max-h-24 opacity-100'
           }`}
           style={{
             paddingTop: mobileHeaderHidden ? 0 : 'var(--safe-top, env(safe-area-inset-top, 0px))',
@@ -589,13 +589,13 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             borderColor: mobileHeaderHidden ? 'transparent' : 'var(--border-subtle)',
           }}
         >
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             {showMenuInMobileHeader && (
               <button
                 type="button"
                 onClick={() => window.dispatchEvent(new CustomEvent('zurea:open-mobile-drawer'))}
                 aria-label="Abrir menu de espaços"
-                className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
               >
                 <Menu size={20} />
               </button>
@@ -604,7 +604,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               type="button"
               onClick={handleMobileBack}
               aria-label="Voltar"
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             >
               <ArrowLeft size={20} />
             </button>
@@ -612,8 +612,10 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
 
           <div className="flex-1 min-w-0 text-center px-1">
             <div
-              className={`truncate text-[13.5px] font-semibold text-[var(--text-primary)] transition-opacity duration-200 ${
-                scrolledPastTitle ? 'opacity-100' : 'opacity-65 font-medium text-[12px] text-[var(--text-muted)]'
+              className={`truncate transition-opacity duration-200 ${
+                scrolledPastTitle
+                  ? 'opacity-100 text-[0.9375rem] font-semibold text-[var(--text-primary)]'
+                  : 'opacity-80 text-[0.8125rem] font-medium text-[var(--text-secondary)]'
               }`}
             >
               {scrolledPastTitle
@@ -626,15 +628,7 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
             </div>
           </div>
 
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              onClick={() => toggleFavorite({ kind: 'document', id: doc.id })}
-              aria-label={fav ? 'Remover dos favoritos' : 'Favoritar'}
-              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-            >
-              <Star size={17} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
-            </button>
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               disabled={aiBlocked}
@@ -645,55 +639,18 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
               }
               aria-label={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
               title={aiBlocked ? 'IA desativada por privacidade nesta nota' : 'Assistente IA nesta nota'}
-              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
+              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 disabled:opacity-35 disabled:cursor-not-allowed"
               style={{ color: aiBlocked ? 'var(--text-muted)' : 'var(--accent)' }}
             >
-              <Sparkles size={17} />
+              <Sparkles size={19} />
             </button>
-            <button
-              type="button"
-              onClick={() => setHistoryOpen(true)}
-              aria-label="Histórico da nota"
-              title="Histórico e versões"
-              className="min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
-            >
-              <History size={17} />
-            </button>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setPagePrefsOpen((v) => !v)}
-                aria-label="Personalizar página"
-                title="Personalizar página"
-                className={`min-w-[36px] min-h-[44px] rounded-xl flex items-center justify-center active:bg-[var(--bg-hover)] cursor-pointer shrink-0 ${
-                  pagePrefsOpen || hasPageOverride
-                    ? 'text-[var(--accent)]'
-                    : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                <Type size={17} />
-              </button>
-              {pagePrefsOpen && (
-                <PagePersonalizationPopover
-                  prefs={doc.displayPrefs}
-                  effectiveFontFamily={effectiveFontFamily}
-                  effectiveFontSize={effectiveFontSize}
-                  effectivePageWidth={effectivePageWidth}
-                  showPropertiesToggle
-                  aiDisabled={Boolean(doc.aiDisabled)}
-                  aiLockedByVault={aiLockedByVault}
-                  onToggleAiDisabled={(disabled) => updateDocument(doc.id, { aiDisabled: disabled })}
-                  onUpdate={(next) => updateDocument(doc.id, { displayPrefs: next })}
-                />
-              )}
-            </div>
             <button
               type="button"
               onClick={() => setMobileActionsSheetOpen(true)}
               aria-label="Mais ações da nota"
-              className="min-w-[40px] min-h-[44px] rounded-xl flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+              className="min-w-[48px] min-h-[48px] rounded-lg flex items-center justify-center text-[var(--text-primary)] active:bg-[var(--bg-hover)] cursor-pointer shrink-0"
             >
-              <MoreHorizontal size={19} />
+              <MoreHorizontal size={20} />
             </button>
           </div>
         </header>
@@ -1965,12 +1922,26 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
                   toggleFavorite({ kind: 'document', id: doc.id });
                   setMobileActionsSheetOpen(false);
                 }}
-                className="w-full min-h-[46px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
                 style={{ borderColor: 'var(--border-subtle)' }}
               >
                 <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
                   <Star size={17} className={fav ? 'text-amber-500 fill-amber-500' : 'text-[var(--text-secondary)]'} />
                   <span>{fav ? 'Remover dos favoritos' : 'Favoritar nota'}</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileActionsSheetOpen(false);
+                  setHistoryOpen(true);
+                }}
+                className="w-full min-h-[48px] px-3.5 py-2.5 flex items-center justify-between text-left active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span className="inline-flex items-center gap-3 text-[var(--text-primary)]">
+                  <History size={17} className="text-[var(--text-secondary)]" />
+                  <span>Histórico e versões</span>
                 </span>
               </button>
 

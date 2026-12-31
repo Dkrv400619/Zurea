@@ -1,21 +1,79 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Copy, Inbox, Loader2, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, Check, Copy, Inbox, RefreshCw, WifiOff, X } from 'lucide-react';
 import { AppFailure } from '../core/errors/AppFailure';
 import { subscribeGlobalFailures } from '../core/errors/globalErrorHandler';
+
+export const SkeletonBlock: React.FC<{ className?: string }> = ({ className = 'h-4 w-full' }) => (
+  <div className={`zurea-skeleton ${className}`} aria-hidden="true" />
+);
 
 export const LoadingState: React.FC<{ message?: string; fullScreen?: boolean }> = ({
   message = 'Carregando...',
   fullScreen = false,
 }) => (
   <div
+    role="status"
+    aria-live="polite"
+    aria-label={message}
     className={`zurea-backdrop-enter ${
-      fullScreen ? 'h-screen w-screen' : 'h-full w-full min-h-[200px]'
-    } flex flex-col items-center justify-center gap-3 p-6 bg-[var(--bg-canvas)] text-[var(--text-secondary)]`}
+      fullScreen ? 'h-[100dvh] w-full' : 'h-full w-full min-h-[200px]'
+    } flex flex-col justify-start p-4 md:p-8 bg-[var(--bg-canvas)] text-[var(--text-secondary)]`}
   >
-    <Loader2 size={24} className="animate-spin" style={{ color: 'var(--accent)' }} />
-    <span className="text-[13.5px] font-medium">{message}</span>
+    <div className="w-full max-w-3xl mx-auto space-y-6 pt-2">
+      <div className="space-y-2.5">
+        <SkeletonBlock className="h-7 w-48 max-w-[70%]" />
+        <SkeletonBlock className="h-4 w-72 max-w-[90%]" />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <SkeletonBlock className="h-24 w-full rounded-[14px]" />
+        <SkeletonBlock className="h-24 w-full rounded-[14px]" />
+      </div>
+      <div className="space-y-2.5">
+        <SkeletonBlock className="h-4 w-full" />
+        <SkeletonBlock className="h-4 w-11/12" />
+        <SkeletonBlock className="h-4 w-4/5" />
+      </div>
+      <span className="sr-only">{message}</span>
+    </div>
   </div>
 );
+
+export const OfflineStatusBanner: React.FC = () => {
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => setIsOffline(false);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+
+  if (!isOffline) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="zurea-no-print shrink-0 px-4 py-2 border-b flex items-center gap-2 text-[0.8125rem] font-medium"
+      style={{
+        background: 'var(--bg-subtle)',
+        borderColor: 'var(--border-subtle)',
+        color: 'var(--text-secondary)',
+      }}
+    >
+      <WifiOff size={15} className="shrink-0 text-amber-500" aria-hidden="true" />
+      <span className="min-w-0 truncate">
+        Sem internet — suas notas continuam salvas neste dispositivo.
+      </span>
+    </div>
+  );
+};
 
 export const ErrorState: React.FC<{
   title?: string;

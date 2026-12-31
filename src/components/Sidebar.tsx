@@ -1180,26 +1180,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 });
                 onNavigateMobile?.();
               }}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="w-full min-h-[48px] md:min-h-0 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <CalendarCheck size={15} style={{ color: 'var(--accent)' }} />
                 <span>Nota de Hoje</span>
               </span>
-              <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
+              <kbd className="hidden md:inline text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
                 Alt D
               </kbd>
             </button>
 
             <button
               onClick={() => setSearchOpen(true)}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="w-full min-h-[48px] md:min-h-0 flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
                 <Search size={15} />
                 <span>{t('search')}</span>
               </span>
-              <kbd className="text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
+              <kbd className="hidden md:inline text-[10px] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] text-[var(--text-muted)] font-mono">
                 Ctrl K
               </kbd>
             </button>
@@ -1237,13 +1237,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onNavigateMobile?.();
               }}
               title="Assistente IA Contextual (Alt+I)"
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="w-full min-h-[48px] md:min-h-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 <Sparkles size={15} style={{ color: 'var(--accent)' }} />
                 <span className="truncate">Assistente IA</span>
               </span>
-              <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">Alt+I</span>
+              <span className="hidden md:inline text-[10px] font-mono text-[var(--text-muted)] shrink-0">Alt+I</span>
             </button>
 
             <button

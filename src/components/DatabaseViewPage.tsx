@@ -512,9 +512,9 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
         className="hidden"
       />
 
-      {/* Top Minimal Notion Breadcrumb Bar */}
+      {/* Top Minimal Notion Breadcrumb Bar (Desktop only — mobile uses unified single AppHeader) */}
       <header
-        className="h-11 px-4 flex items-center justify-between gap-2 border-b shrink-0 text-[13px]"
+        className="hidden md:flex h-11 px-4 items-center justify-between gap-2 border-b shrink-0 text-[13px]"
         style={{ borderColor: 'var(--border-subtle)' }}
       >
         <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
@@ -578,7 +578,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
           />
         )}
 
-        <div className="px-4 sm:px-10 pt-4 sm:pt-6 pb-10 max-w-7xl mx-auto">
+        <div className="px-4 sm:px-10 pt-4 sm:pt-6 pb-24 md:pb-10 max-w-7xl mx-auto">
           {/* Notion Title Block (Add icon / Add cover + Large Icon + Title) */}
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-1.5 opacity-60 hover:opacity-100 transition-opacity">
@@ -968,12 +968,12 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                 </>
               )}
 
-              {/* Split "Novo v" Button (matching Notion's blue Novo split button) */}
-              <div className="relative inline-flex items-stretch h-8 sm:h-7 ml-1 shrink-0">
+              {/* Split "Novo v" Button (48px-ready on mobile, compact on desktop) */}
+              <div className="relative inline-flex items-stretch h-11 md:h-7 ml-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => handleCreateAndOpen(false)}
-                  className="inline-flex items-center justify-center px-3 h-full rounded-l-md text-[12.5px] leading-none font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center px-3.5 md:px-3 h-full rounded-l-lg md:rounded-l-md text-[0.875rem] md:text-[12.5px] leading-none font-semibold md:font-medium text-white hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                   style={{ background: 'var(--accent)' }}
                 >
                   Novo
@@ -981,11 +981,12 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                 <button
                   type="button"
                   onClick={() => setNewMenuOpen((v) => !v)}
-                  className="inline-flex items-center justify-center w-7 h-full rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center justify-center w-10 md:w-7 h-full rounded-r-lg md:rounded-r-md text-white border-l border-white/25 hover:opacity-90 transition-opacity cursor-pointer"
                   style={{ background: 'var(--accent)' }}
+                  aria-label="Templates e opções de criação"
                   title="Templates e opções de criação"
                 >
-                  <ChevronDown size={14} />
+                  <ChevronDown size={15} />
                 </button>
 
                 {newMenuOpen && (
@@ -1106,13 +1107,73 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
             const totalCols = visibleFields.length + 2;
 
             return (
+            <>
+            {/* Mobile Card List (< 768px): zero horizontal scroll, 48px+ touch targets */}
+            <div className="md:hidden space-y-2.5">
+              {entities.length === 0 ? (
+                <div
+                  className="rounded-[14px] border p-6 text-center space-y-2"
+                  style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
+                >
+                  <p className="text-[0.875rem] text-[var(--text-secondary)]">
+                    Nenhum registro encontrado.
+                  </p>
+                </div>
+              ) : (
+                entities.map((ent) => (
+                  <button
+                    key={ent.id}
+                    type="button"
+                    onClick={() => openEntity(ent.id)}
+                    className="w-full min-h-[60px] p-4 rounded-[14px] border text-left space-y-2 active:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      background: 'var(--bg-elevated)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-start gap-2 min-w-0">
+                        {showPageIcon && ent.icon && (
+                          <span className="text-[1rem] leading-snug shrink-0">{ent.icon}</span>
+                        )}
+                        <span className="text-[1rem] font-semibold text-[var(--text-primary)] leading-snug break-words">
+                          {ent.name || 'Sem título'}
+                        </span>
+                      </div>
+                      <ExternalLink
+                        size={15}
+                        className="text-[var(--text-muted)] shrink-0 mt-1"
+                        aria-hidden="true"
+                      />
+                    </div>
+                    {visibleFields.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {visibleFields.slice(0, 5).map((f) => renderCompactFieldBadge(ent, f))}
+                      </div>
+                    )}
+                  </button>
+                ))
+              )}
+
+              <button
+                type="button"
+                onClick={() => handleCreateAndOpen(false)}
+                className="w-full min-h-[48px] px-4 rounded-[12px] border border-dashed flex items-center justify-center gap-2 text-[0.9375rem] font-medium text-[var(--text-secondary)] active:bg-[var(--bg-hover)] cursor-pointer"
+                style={{ borderColor: 'var(--border-strong)' }}
+              >
+                <Plus size={16} />
+                <span>Novo {db.name}</span>
+              </button>
+            </div>
+
+            {/* Desktop Table (>= 768px) */}
             <div
               onScroll={
                 isVirtualized
                   ? (e) => setTableScrollTop(e.currentTarget.scrollTop)
                   : undefined
               }
-              className={`rounded-xl border overflow-x-auto ${
+              className={`hidden md:block rounded-xl border overflow-x-auto ${
                 isVirtualized ? 'max-h-[72vh] overflow-y-auto' : ''
               }`}
               style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-elevated)' }}
@@ -1351,6 +1412,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
               )}
             </form>
           </div>
+          </>
             );
           })()}
 

@@ -178,11 +178,15 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
     }
   };
 
+  const hasDatabasesTab = navConfig.items.includes('databases');
+
   const isSpacesActive =
     mobileMenuOpen ||
     route.page === 'space' ||
     route.page === 'document' ||
-    route.page === 'whiteboard';
+    route.page === 'whiteboard' ||
+    (!hasDatabasesTab &&
+      (route.page === 'view' || route.page === 'database' || route.page === 'entity'));
 
   const isDatabasesActive =
     databasesSheetOpen ||
@@ -216,17 +220,17 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <>
       <nav
-        className={`zurea-no-print md:hidden shrink-0 border-t grid items-center px-1.5 ${
+        className={`zurea-no-print md:hidden shrink-0 border-t grid items-center gap-2 px-2 ${
           navConfig.showLabels
-            ? 'pt-1 pb-[max(0.45rem,env(safe-area-inset-bottom))]'
-            : 'pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]'
+            ? 'pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+            : 'pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))]'
         }`}
         style={{
           gridTemplateColumns: `repeat(${navConfig.items.length}, minmax(0, 1fr))`,
           background: 'var(--bg-sidebar)',
           borderColor: 'var(--border-subtle)',
         }}
-        aria-label="Navegação mobile"
+        aria-label="Navegação principal"
       >
         {navConfig.items.map((id) => {
           const meta = getMobileNavActionMeta(id);
@@ -247,13 +251,13 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   onTouchCancel={handleCreateTouchEnd}
                   aria-label="Nova nota (toque longo para opções)"
                   title="Nova nota · Toque longo para Captura Rápida"
-                  className="w-11 h-11 rounded-2xl flex items-center justify-center shadow-sm active:scale-95 transition-transform cursor-pointer"
+                  className="w-12 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
                   style={{
                     background: 'var(--accent)',
                     color: 'var(--accent-foreground, #ffffff)',
                   }}
                 >
-                  {renderMobileNavIcon('new-note', { size: 20 })}
+                  {renderMobileNavIcon('new-note', { size: 22 })}
                 </button>
               </div>
             );
@@ -276,8 +280,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                   : undefined
               }
               aria-label={meta.label}
+              aria-current={active ? 'page' : undefined}
               title={meta.label}
-              className={`relative min-h-[44px] min-w-[44px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
+              className={`relative min-h-[48px] min-w-[48px] flex flex-col items-center justify-center gap-0.5 rounded-lg transition-colors cursor-pointer ${
                 active ? 'font-semibold' : 'text-[var(--text-muted)] active:bg-[var(--bg-hover)]'
               }`}
               style={
@@ -315,7 +320,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
                 )}
               </div>
               {navConfig.showLabels && (
-                <span className="text-[10.5px] leading-none truncate max-w-full px-0.5">
+                <span className="text-[12px] leading-none truncate max-w-full px-0.5">
                   {meta.label}
                 </span>
               )}
