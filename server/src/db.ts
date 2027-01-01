@@ -122,6 +122,19 @@ db.exec(`
   );
 
   CREATE INDEX IF NOT EXISTS idx_admin_audit_created ON admin_audit_logs(created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS security_access_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT,
+    event_type TEXT NOT NULL,
+    ip_address TEXT,
+    user_agent TEXT,
+    details TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_sec_access_created ON security_access_logs(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_sec_access_user ON security_access_logs(user_id, created_at DESC);
 `);
 
 // Safe, idempotent migration for `users` columns on existing databases
@@ -249,6 +262,93 @@ export function logAdminAction(
     `INSERT INTO admin_audit_logs (admin_user_id, admin_email, action, target, details, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(adminUserId, adminEmail, action, target ?? null, details ?? null, Date.now());
+}
+
+/**
+ * Records security and application access events (Marco Civil da Internet Art. 15 / LGPD).
+ * Never pass passwords, tokens, or sensitive payloads in `details`.
+ */
+export function recordSecurityEvent(params: {
+  userId?: string | null;
+  eventType: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  details?: string | null;
+}): void {
+  try {
+    const ip = params.ipAddress ? String(params.ipAddress).slice(0, 64) : null;
+    const ua = params.userAgent ? String(params.userAgent).slice(0, 250) : null;
+    const det = params.details ? String(params.details).slice(0, 300) : null;
+    db.prepare(
+      `INSERT INTO security_access_logs (user_id, event_type, ip_address, user_agent, details, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    ).run(params.userId ?? null, params.eventType, ip, ua, det, Date.now());
+  } catch {
+    // Non-blocking audit write
+  }
+}
+
+/**
+ * Enforces retention policies:
+ * - security_access_logs: 180 days (6 months per Marco Civil da Internet Art. 15)
+ * - expired/revoked refresh_tokens and used/expired password_resets: 30 days
+ */
+export function pruneExpiredSecurityData(retentionDays = 180): {
+  prunedAccessLogs: number;
+  prunedTokens: number;
+  prunedResets: number;
+} {
+  const accessCutoffMs = Date.now() - Math.max(1, retentionDays) * 86_400_000;
+  const tokenCutoffIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
+
+  const r1 = db
+    .prepare('DELETE FROM security_access_logs WHERE created_at < ?')
+    .run(accessCutoffMs);
+  const r2 = db
+    .prepare('DELETE FROM refresh_tokens WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)')
+    .run(tokenCutoffIso, tokenCutoffIso);
+  const r3 = db
+    .prepare('DELETE FROM password_resets WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)')
+    .run(tokenCutoffIso, tokenCutoffIso);
+
+  return {
+    prunedAccessLogs: Number(r1.changes ?? 0),
+    prunedTokens: Number(r2.changes ?? 0),
+    prunedResets: Number(r3.changes ?? 0),
+  };
+}
+
+/**
+ * Creates a hot daily SQLite snapshot using VACUUM INTO and rotates old snapshots.
+ */
+export function runAutomaticSqliteBackup(keepFiles = 7): string | null {
+  try {
+    const autoDir = path.join(config.backupsDir, 'auto');
+    fs.mkdirSync(autoDir, { recursive: true });
+    const dayKey = new Date().toISOString().slice(0, 10);
+    const targetPath = path.join(autoDir, `zurea-auto-${dayKey}.sqlite`);
+    if (!fs.existsSync(targetPath)) {
+      const escapedPath = targetPath.replace(/'/g, "''");
+      db.exec(`VACUUM INTO '${escapedPath}'`);
+    }
+
+    const entries = fs
+      .readdirSync(autoDir)
+      .filter((f) => /^zurea-auto-\d{4}-\d{2}-\d{2}\.sqlite$/.test(f))
+      .sort()
+      .reverse();
+
+    for (const stale of entries.slice(Math.max(1, keepFiles))) {
+      try {
+        fs.unlinkSync(path.join(autoDir, stale));
+      } catch {
+        // ignore
+      }
+    }
+    return targetPath;
+  } catch {
+    return null;
+  }
 }
 
 // Auto-promote configured ADMIN_EMAIL accounts on server boot

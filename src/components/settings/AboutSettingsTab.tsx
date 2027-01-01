@@ -54,6 +54,9 @@ export const AboutSettingsTab: React.FC<AboutSettingsTabProps> = React.memo(
       (import.meta.env.VITE_GITHUB_REPO_URL as string | undefined) ||
       'https://github.com/Dkrv400619/Zurea'
     ).replace(/\/+$/, '');
+    const operatorName = ((import.meta.env.VITE_OPERATOR_NAME as string | undefined) || '').trim();
+    const operatorDocument = ((import.meta.env.VITE_OPERATOR_DOCUMENT as string | undefined) || '').trim();
+    const supportEmail = ((import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || '').trim();
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
     const isCapacitor = typeof window !== 'undefined' && 'Capacitor' in window;
     const runtimeLabel = isTauri
@@ -294,6 +297,37 @@ export const AboutSettingsTab: React.FC<AboutSettingsTabProps> = React.memo(
               <Scale size={14} style={{ color: 'var(--accent)' }} />
               Termos de Uso
             </button>
+          </div>
+
+          <div
+            className="p-3 rounded-xl border text-[12px] text-[var(--text-secondary)] space-y-1"
+            style={{ background: 'var(--surface-1)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="font-semibold text-[var(--text-primary)]">
+              Identificação do Operador / Canal de Suporte e DPO
+            </div>
+            {operatorName || operatorDocument || supportEmail ? (
+              <div className="space-y-0.5">
+                {operatorName && <div>Responsável: {operatorName}</div>}
+                {operatorDocument && <div>CNPJ/CPF: {operatorDocument}</div>}
+                {supportEmail && (
+                  <div>
+                    Contato / Encarregado (DPO):{' '}
+                    <a
+                      href={`mailto:${supportEmail}`}
+                      className="underline font-medium"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {supportEmail}
+                    </a>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div>
+                Instância open-source (licença MIT). No modo self-hosted, o administrador do servidor configurado é o controlador dos dados e canal de suporte/DPO.
+              </div>
+            )}
           </div>
 
           {canDeleteServerAccount && (

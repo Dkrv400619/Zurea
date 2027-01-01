@@ -85,11 +85,58 @@ function matchesMagicBytes(buf: Buffer, mime: string): boolean {
   if (mime === 'application/pdf') {
     return buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-';
   }
+  if (mime === 'image/avif') {
+    if (buf.length < 12) return false;
+    const ftyp = buf.subarray(4, 8).toString('ascii');
+    const brand = buf.subarray(8, 12).toString('ascii');
+    return ftyp === 'ftyp' && (brand === 'avif' || brand === 'avis' || brand === 'mif1');
+  }
+  if (mime === 'video/mp4' || mime === 'audio/mp4' || mime === 'audio/m4a' || mime === 'audio/x-m4a') {
+    return buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp';
+  }
+  if (mime === 'video/webm' || mime === 'audio/webm') {
+    // EBML header: 1A 45 DF A3
+    return (
+      buf.length >= 4 &&
+      buf[0] === 0x1a &&
+      buf[1] === 0x45 &&
+      buf[2] === 0xdf &&
+      buf[3] === 0xa3
+    );
+  }
+  if (mime === 'audio/mpeg' || mime === 'audio/mp3') {
+    if (buf.length < 3) return false;
+    const isId3 = buf.subarray(0, 3).toString('ascii') === 'ID3';
+    const isFrameSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    return isId3 || isFrameSync;
+  }
+  if (mime === 'audio/aac') {
+    if (buf.length < 2) return false;
+    // ADTS syncword 0xFFFx or ftyp M4A container
+    const isAdts = buf[0] === 0xff && (buf[1] & 0xf0) === 0xf0;
+    const isFtyp = buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp';
+    return isAdts || isFtyp;
+  }
+  if (mime === 'audio/wav') {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WAVE'
+    );
+  }
+  if (mime === 'audio/ogg') {
+    return buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === 'OggS';
+  }
   if (mime === 'application/json') {
     const head = buf.subarray(0, 64).toString('utf8').trimStart();
     return head.startsWith('{') || head.startsWith('[') || head.startsWith('"');
   }
   return true;
+}
+
+function shouldForceAttachmentDisposition(mime: string): boolean {
+  const norm = normalizeMimeType(mime);
+  return norm.startsWith('text/') || norm === 'application/json';
 }
 
 function sanitizeFileName(raw: string | undefined): string {
@@ -318,11 +365,13 @@ attachmentsRouter.get('/:id', (req: AuthenticatedRequest, res: Response) => {
   const safeName = sanitizeFileName(row.original_name);
   const encodedName = encodeURIComponent(safeName);
 
+  const disposition = shouldForceAttachmentDisposition(row.mime_type) ? 'attachment' : 'inline';
+
   res.setHeader('Content-Type', row.mime_type);
   res.setHeader('Content-Length', String(row.size_bytes));
   res.setHeader(
     'Content-Disposition',
-    `inline; filename="${safeName}"; filename*=UTF-8''${encodedName}`
+    `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodedName}`
   );
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
   res.setHeader('X-Content-Type-Options', 'nosniff');

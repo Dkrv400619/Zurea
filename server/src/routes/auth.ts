@@ -13,6 +13,7 @@ import {
   getDynamicServerSettings,
   isAdminEmailConfigured,
   logAdminAction,
+  recordSecurityEvent,
 } from '../db.js';
 import { config } from '../config.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
@@ -224,6 +225,14 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
   const accessToken = signAccessToken(userId, email);
   const refreshToken = issueRefreshToken(userId, res);
 
+  recordSecurityEvent({
+    userId,
+    eventType: 'auth.register',
+    ipAddress: req.ip,
+    userAgent: String(req.headers['user-agent'] || ''),
+    details: `role=${role}`,
+  });
+
   res.status(201).json({
     accessToken,
     ...(shouldReturnRefreshTokenInBody(req) ? { refreshToken } : {}),
@@ -290,11 +299,25 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
     ).run(attempts, lockedUntil, new Date().toISOString(), user.id);
 
     if (lockedUntil) {
+      recordSecurityEvent({
+        userId: user.id,
+        eventType: 'auth.login_locked',
+        ipAddress: req.ip,
+        userAgent: String(req.headers['user-agent'] || ''),
+        details: `attempts=${attempts}`,
+      });
       res.status(423).json({
         error: `Muitas tentativas inválidas. Conta bloqueada por ${config.lockoutMinutes} minutos.`,
       });
       return;
     }
+    recordSecurityEvent({
+      userId: user.id,
+      eventType: 'auth.login_failed',
+      ipAddress: req.ip,
+      userAgent: String(req.headers['user-agent'] || ''),
+      details: `attempts=${attempts}`,
+    });
     res.status(401).json({ error: 'E-mail ou senha inválidos.' });
     return;
   }
@@ -304,6 +327,13 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
   db.prepare(
     'UPDATE users SET failed_attempts = 0, locked_until = NULL, last_login_at = ?, updated_at = ? WHERE id = ?'
   ).run(Date.now(), new Date().toISOString(), user.id);
+
+  recordSecurityEvent({
+    userId: user.id,
+    eventType: 'auth.login_success',
+    ipAddress: req.ip,
+    userAgent: String(req.headers['user-agent'] || ''),
+  });
 
   const accessToken = signAccessToken(user.id, user.email);
   const refreshToken = issueRefreshToken(user.id, res);
@@ -470,6 +500,13 @@ authRouter.post('/forgot-password', authLimiter, (req: Request, res: Response) =
        VALUES (?, ?, ?, ?, ?)`
     ).run(crypto.randomUUID(), user.id, sha256(code), expires.toISOString(), now.toISOString());
 
+    recordSecurityEvent({
+      userId: user.id,
+      eventType: 'auth.password_reset_requested',
+      ipAddress: req.ip,
+      userAgent: String(req.headers['user-agent'] || ''),
+    });
+
     if (!config.isProd) {
       devResetCode = code;
     }
@@ -557,6 +594,13 @@ authRouter.post('/reset-password', authLimiter, async (req: Request, res: Respon
     user.id
   );
 
+  recordSecurityEvent({
+    userId: user.id,
+    eventType: 'auth.password_reset_completed',
+    ipAddress: req.ip,
+    userAgent: String(req.headers['user-agent'] || ''),
+  });
+
   res.json({ ok: true, message: 'Senha redefinida com sucesso! Faça login com a nova senha.' });
 });
 
@@ -628,6 +672,13 @@ authRouter.delete('/me', refreshLimiter, requireAuth, async (req: AuthenticatedR
     user.email,
     `cleanedAttachmentFiles=${cleanedFiles}`
   );
+  recordSecurityEvent({
+    userId: user.id,
+    eventType: 'auth.account_deleted',
+    ipAddress: req.ip,
+    userAgent: String(req.headers['user-agent'] || ''),
+    details: `cleanedAttachmentFiles=${cleanedFiles}`,
+  });
 
   res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/auth' });
   res.json({
@@ -671,6 +722,13 @@ authRouter.post('/change-password', refreshLimiter, requireAuth, async (req: Aut
     user.id
   );
   issueRefreshToken(user.id, res);
+
+  recordSecurityEvent({
+    userId: user.id,
+    eventType: 'auth.password_changed',
+    ipAddress: req.ip,
+    userAgent: String(req.headers['user-agent'] || ''),
+  });
 
   res.json({ ok: true, message: 'Senha alterada com sucesso.' });
 });

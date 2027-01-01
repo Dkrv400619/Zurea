@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
-import './db.js';
+import { pruneExpiredSecurityData, runAutomaticSqliteBackup } from './db.js';
 import { authRouter, pruneExpiredAuthTokens } from './routes/auth.js';
 import { adminRouter } from './routes/adminRoutes.js';
 import { workspaceRouter } from './routes/workspace.js';
@@ -239,6 +239,24 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
     error: 'Erro interno do servidor. Tente novamente em instantes.',
   });
 });
+
+// Scheduled security retention & daily hot SQLite backup (non-blocking)
+if (process.env.NODE_ENV !== 'test') {
+  const autoBackupEnabled = process.env.AUTO_BACKUP_ENABLED !== 'false';
+  const autoBackupKeepDays = Math.max(1, Number(process.env.AUTO_BACKUP_KEEP_DAYS || '7') || 7);
+  const logRetentionDays = Math.max(30, Number(process.env.ACCESS_LOG_RETENTION_DAYS || '180') || 180);
+
+  const runDailyMaintenance = () => {
+    pruneExpiredSecurityData(logRetentionDays);
+    if (autoBackupEnabled) {
+      runAutomaticSqliteBackup(autoBackupKeepDays);
+    }
+  };
+
+  runDailyMaintenance();
+  const maintenanceTimer = setInterval(runDailyMaintenance, 12 * 60 * 60 * 1000);
+  maintenanceTimer.unref();
+}
 
 app.listen(config.port, config.host, () => {
   console.log(`[Zurea API] Running on http://${config.host}:${config.port} (${config.isProd ? 'production' : 'development'})`);
