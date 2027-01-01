@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlignCenter,
   AlignLeft,
@@ -6,6 +7,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   Copy,
@@ -28,8 +30,10 @@ import {
   Type,
   CopyPlus,
   Sparkles,
+  X,
 } from 'lucide-react';
 import { ColorSwatch } from '../../types/workspace';
+import { useOverlayBackHandler } from '../../core/navigation/overlayHistory';
 
 export interface BlockActionMenuProps {
   top: number;
@@ -92,11 +96,25 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [subMenu, setSubMenu] = useState<'turn' | 'color' | null>(null);
+  const [measuredHeight, setMeasuredHeight] = useState(440);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const isCompactViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+
+  useLayoutEffect(() => {
+    if (isCompactViewport || !menuRef.current) return;
+    const h = menuRef.current.getBoundingClientRect().height;
+    if (h > 0 && Math.abs(h - measuredHeight) > 2) {
+      setMeasuredHeight(h);
+    }
+  }, [isCompactViewport, query, measuredHeight]);
+
+  useOverlayBackHandler(true, onClose);
 
   useEffect(() => {
-    inputRef.current?.focus();
+    if (!isCompactViewport) {
+      inputRef.current?.focus();
+    }
     const onDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         onClose();
@@ -105,13 +123,22 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onScroll = (e: Event) => {
+      if (isCompactViewport) return;
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) {
+        return;
+      }
+      onClose();
+    };
     window.addEventListener('mousedown', onDown);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', onDown);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [onClose]);
+  }, [onClose, isCompactViewport]);
 
   const q = query.trim().toLowerCase();
   const matches = (label: string, extra = '') =>
@@ -135,72 +162,127 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
     []
   );
 
-  // Clamp position inside viewport nicely
-  const clampedTop = Math.max(8, Math.min(top, window.innerHeight - 440));
+  // Clamp position inside viewport nicely using measured desktop height
+  const clampedTop = Math.max(8, Math.min(top, window.innerHeight - measuredHeight - 12));
   const clampedLeft = Math.max(8, Math.min(left, window.innerWidth - 260));
+  const openSubLeft = clampedLeft + 240 + 236 > window.innerWidth;
+  const openSubUp = clampedTop + 340 > window.innerHeight;
 
-  return (
+  const menuContent = (
     <div
       ref={menuRef}
-      className="fixed z-50 w-60 rounded-xl border py-1.5 select-none"
-      style={{
-        top: clampedTop,
-        left: clampedLeft,
-        background: 'var(--toolbar-bg)',
-        borderColor: 'var(--toolbar-border)',
-        boxShadow: 'var(--shadow-float)',
-      }}
+      role="dialog"
+      aria-label="Ações do bloco"
+      data-block-action-menu="true"
+      className={
+        isCompactViewport
+          ? 'w-full max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom,0px))] select-none'
+          : 'fixed z-[80] w-60 rounded-xl border py-1.5 select-none'
+      }
+      style={
+        isCompactViewport
+          ? {
+              background: 'var(--toolbar-bg)',
+              borderColor: 'var(--toolbar-border)',
+              boxShadow: 'var(--shadow-float)',
+            }
+          : {
+              top: clampedTop,
+              left: clampedLeft,
+              background: 'var(--toolbar-bg)',
+              borderColor: 'var(--toolbar-border)',
+              boxShadow: 'var(--shadow-float)',
+            }
+      }
       onMouseDown={(e) => e.stopPropagation()}
     >
+      {isCompactViewport && (
+        <div className="px-4 pb-2 mb-1 flex items-center justify-between border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+          <span className="text-[14px] font-semibold text-[var(--text-primary)]">Ações do bloco</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fechar ações do bloco"
+            className="w-10 h-10 -mr-2 rounded-xl flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
+
       {/* Search actions */}
-      <div className="px-2 pb-1.5 mb-1 border-b" style={{ borderColor: 'var(--border-subtle)' }}>
+      <div className={isCompactViewport ? 'px-3 pb-2 mb-1' : 'px-2 pb-1.5 mb-1 border-b'} style={{ borderColor: 'var(--border-subtle)' }}>
         <div
-          className="flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[12.5px]"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12.5px]"
           style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
         >
-          <Search size={13} className="text-[var(--text-muted)] shrink-0" />
+          <Search size={14} className="text-[var(--text-muted)] shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Pesquisar ações..."
-            className="w-full bg-transparent outline-none text-[12.5px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+            className="w-full bg-transparent outline-none text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
       </div>
 
-      <div className="px-1.5 space-y-0.5 text-[13px]">
+      <div className={isCompactViewport ? 'px-3 space-y-1 text-[14px]' : 'px-1.5 space-y-0.5 text-[13px]'}>
         {/* Turn into */}
         {matches('Transformar em', 'turn into heading titulo lista alinhamento alinhar esquerda centro direita') && (
           <div
             className="relative"
-            onMouseEnter={() => setSubMenu('turn')}
-            onMouseLeave={() => setSubMenu((s) => (s === 'turn' ? null : s))}
+            onMouseEnter={() => {
+              if (!isCompactViewport) setSubMenu('turn');
+            }}
+            onMouseLeave={() => {
+              if (!isCompactViewport) setSubMenu((s) => (s === 'turn' ? null : s));
+            }}
           >
             <button
               type="button"
               onClick={() => setSubMenu((s) => (s === 'turn' ? null : 'turn'))}
-              className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className={`w-full flex items-center justify-between gap-2 px-2.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer ${
+                isCompactViewport ? 'min-h-[44px]' : 'py-1.5'
+              }`}
             >
               <span className="flex items-center gap-2.5">
-                <RefreshCw size={14} className="text-[var(--text-secondary)]" />
+                <RefreshCw size={15} className="text-[var(--text-secondary)]" />
                 <span>Transformar em</span>
               </span>
-              <ChevronRight size={13} className="text-[var(--text-muted)]" />
+              {isCompactViewport ? (
+                <ChevronDown
+                  size={15}
+                  className={`text-[var(--text-muted)] transition-transform ${subMenu === 'turn' ? 'rotate-180' : ''}`}
+                />
+              ) : (
+                <ChevronRight size={13} className="text-[var(--text-muted)]" />
+              )}
             </button>
 
             {subMenu === 'turn' && (
               <div
-                className={`absolute top-0 w-56 rounded-xl border p-1.5 z-50 space-y-0.5 ${
-                  clampedLeft + 240 + 230 > window.innerWidth ? 'right-full mr-1' : 'left-full ml-1'
-                }`}
-                style={{
-                  background: 'var(--toolbar-bg)',
-                  borderColor: 'var(--toolbar-border)',
-                  boxShadow: 'var(--shadow-float)',
-                }}
+                className={
+                  isCompactViewport
+                    ? 'mt-1 mb-1 pl-2'
+                    : `absolute z-50 ${openSubUp ? 'bottom-0' : 'top-0'} ${
+                        openSubLeft ? 'right-full pr-1.5' : 'left-full pl-1.5'
+                      }`
+                }
               >
+                <div
+                  className={
+                    isCompactViewport
+                      ? 'w-full rounded-xl border p-2 space-y-1'
+                      : 'w-56 max-h-[70vh] overflow-y-auto rounded-xl border p-1.5 space-y-0.5'
+                  }
+                  style={{
+                    background: isCompactViewport ? 'var(--bg-canvas)' : 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: isCompactViewport ? undefined : 'var(--shadow-float)',
+                  }}
+                >
                 {onSetTextAlign && (
                   <div
                     className="pb-1.5 mb-1 border-b"
@@ -249,6 +331,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
                     <span>{opt.label}</span>
                   </button>
                 ))}
+                </div>
               </div>
             )}
           </div>
@@ -273,30 +356,56 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
         {matches('Cor', 'color destaque fundo texto') && (
           <div
             className="relative"
-            onMouseEnter={() => setSubMenu('color')}
-            onMouseLeave={() => setSubMenu((s) => (s === 'color' ? null : s))}
+            onMouseEnter={() => {
+              if (!isCompactViewport) setSubMenu('color');
+            }}
+            onMouseLeave={() => {
+              if (!isCompactViewport) setSubMenu((s) => (s === 'color' ? null : s));
+            }}
           >
             <button
               type="button"
               onClick={() => setSubMenu((s) => (s === 'color' ? null : 'color'))}
-              className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              className={`w-full flex items-center justify-between gap-2 px-2.5 rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer ${
+                isCompactViewport ? 'min-h-[44px]' : 'py-1.5'
+              }`}
             >
               <span className="flex items-center gap-2.5">
-                <Palette size={14} className="text-[var(--text-secondary)]" />
+                <Palette size={15} className="text-[var(--text-secondary)]" />
                 <span>Cor</span>
               </span>
-              <ChevronRight size={13} className="text-[var(--text-muted)]" />
+              {isCompactViewport ? (
+                <ChevronDown
+                  size={15}
+                  className={`text-[var(--text-muted)] transition-transform ${subMenu === 'color' ? 'rotate-180' : ''}`}
+                />
+              ) : (
+                <ChevronRight size={13} className="text-[var(--text-muted)]" />
+              )}
             </button>
 
             {subMenu === 'color' && (
               <div
-                className="absolute left-full top-0 ml-1 w-56 rounded-xl border p-2.5 z-50 space-y-2.5"
-                style={{
-                  background: 'var(--toolbar-bg)',
-                  borderColor: 'var(--toolbar-border)',
-                  boxShadow: 'var(--shadow-float)',
-                }}
+                className={
+                  isCompactViewport
+                    ? 'mt-1 mb-1 pl-2'
+                    : `absolute z-50 ${openSubUp ? 'bottom-0' : 'top-0'} ${
+                        openSubLeft ? 'right-full pr-1.5' : 'left-full pl-1.5'
+                      }`
+                }
               >
+                <div
+                  className={
+                    isCompactViewport
+                      ? 'w-full rounded-xl border p-3 space-y-3'
+                      : 'w-56 rounded-xl border p-2.5 space-y-2.5'
+                  }
+                  style={{
+                    background: isCompactViewport ? 'var(--bg-canvas)' : 'var(--toolbar-bg)',
+                    borderColor: 'var(--toolbar-border)',
+                    boxShadow: isCompactViewport ? undefined : 'var(--shadow-float)',
+                  }}
+                >
                 <div>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                     Cor do texto
@@ -367,6 +476,7 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
                       />
                     ))}
                   </div>
+                </div>
                 </div>
               </div>
             )}
@@ -528,4 +638,22 @@ export const BlockActionMenu: React.FC<BlockActionMenuProps> = ({
       </div>
     </div>
   );
+
+  const overlay = isCompactViewport ? (
+    <div
+      className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[1px] flex items-end"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {menuContent}
+    </div>
+  ) : (
+    menuContent
+  );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(overlay, document.body);
+  }
+  return overlay;
 };

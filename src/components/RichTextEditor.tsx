@@ -214,7 +214,10 @@ const MobileSafeTaskItem = TaskItem.extend({
       const toggleChecked = (e: Event) => {
         e.preventDefault();
         e.stopPropagation();
-        if (!editor.isEditable) return;
+        // Allow toggling checklists in mobile read-mode too; only block if the document itself is readOnly
+        const isHardReadOnly =
+          editor.view.dom.getAttribute('data-doc-readonly') === 'true';
+        if (isHardReadOnly) return;
         const now = Date.now();
         if (now - lastToggleTs < 260) return;
         lastToggleTs = now;
@@ -405,6 +408,15 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   const [blockMenu, setBlockMenu] = useState<(HoveredBlockInfo & { menuTop: number; menuLeft: number }) | null>(null);
   const [draggingBlockIdx, setDraggingBlockIdx] = useState<number | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{ targetIndex: number; top: number } | null>(null);
+  const draggingBlockIdxRef = useRef<number | null>(null);
+  const dropIndicatorRef = useRef<{ targetIndex: number; top: number } | null>(null);
+  const moveBlockToIndexRef = useRef<(fromIdx: number, toIdx: number) => void>(() => {});
+  const updateDropIndicatorFromClientYRef = useRef<(clientY: number) => void>(() => {});
+  const touchDragRef = useRef<{
+    blockIndex: number;
+    startY: number;
+    active: boolean;
+  } | null>(null);
 
   // Inline Comments state
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -476,7 +488,48 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       attributes: {
         class: 'zurea-editor min-h-[260px] pb-20',
       },
+      handleDrop: (_view, event) => {
+        const isInternalBlockDrag =
+          draggingBlockIdxRef.current !== null ||
+          Boolean(event.dataTransfer?.types?.includes('application/x-zurea-block'));
+        if (!isInternalBlockDrag) return false;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        const rawIdx = event.dataTransfer?.getData('application/x-zurea-block');
+        const fromIdx =
+          draggingBlockIdxRef.current ??
+          (rawIdx !== undefined && rawIdx !== '' && Number.isFinite(Number(rawIdx))
+            ? Number(rawIdx)
+            : null);
+
+        updateDropIndicatorFromClientYRef.current(event.clientY);
+        const indicator = dropIndicatorRef.current;
+
+        draggingBlockIdxRef.current = null;
+        dropIndicatorRef.current = null;
+        setDraggingBlockIdx(null);
+        setDropIndicator(null);
+
+        if (fromIdx !== null && indicator) {
+          moveBlockToIndexRef.current(fromIdx, indicator.targetIndex);
+        }
+        return true;
+      },
       handleDOMEvents: {
+        dragover: (_view, event) => {
+          const isInternalBlockDrag =
+            draggingBlockIdxRef.current !== null ||
+            Boolean(event.dataTransfer?.types?.includes('application/x-zurea-block'));
+          if (!isInternalBlockDrag) return false;
+          event.preventDefault();
+          if (event.dataTransfer) {
+            event.dataTransfer.dropEffect = 'move';
+          }
+          updateDropIndicatorFromClientYRef.current(event.clientY);
+          return true;
+        },
         touchstart: (_view, event) => {
           const target = event.target as HTMLElement | null;
           if (
@@ -583,6 +636,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   // Keep TipTap editable flag synced with readOnly & mobileReadOnly
   useEffect(() => {
     if (!editor) return;
+    editor.view.dom.setAttribute('data-doc-readonly', readOnly ? 'true' : 'false');
     const shouldBeEditable = !readOnly && (!isMobile || !mobileReadOnly);
     if (editor.isEditable !== shouldBeEditable) {
       editor.setEditable(shouldBeEditable);
@@ -2174,23 +2228,32 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       for (let i = 0; i < toIdx; i++) insertPos += doc.child(i).nodeSize;
 
       const tr = editor.state.tr;
+      let newBlockStart = insertPos;
       if (toIdx > fromIdx) {
         tr.insert(insertPos, node);
         tr.delete(fromPos, fromPos + node.nodeSize);
+        newBlockStart = insertPos - node.nodeSize;
       } else {
         tr.delete(fromPos, fromPos + node.nodeSize);
         tr.insert(insertPos, node);
+        newBlockStart = insertPos;
       }
       editor.view.dispatch(tr.scrollIntoView());
+      try {
+        const targetPos = Math.min(newBlockStart + 1, editor.state.doc.content.size);
+        editor.commands.setTextSelection(targetPos);
+      } catch {
+        // fallback if node has no text cursor position
+      }
     },
     [editor]
   );
 
-  const handleContainerDragOver = useCallback(
-    (e: React.DragEvent<HTMLDivElement>) => {
-      if (draggingBlockIdx === null) return;
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'move';
+  moveBlockToIndexRef.current = moveBlockToIndex;
+
+  const updateDropIndicatorFromClientY = useCallback(
+    (clientY: number) => {
+      if (draggingBlockIdxRef.current === null) return;
       const blocks = getTopLevelBlocks();
       if (blocks.length === 0) return;
 
@@ -2199,15 +2262,36 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
       for (const b of blocks) {
         const mid = (b.clientTop + b.clientBottom) / 2;
-        if (e.clientY < mid) {
+        if (clientY < mid) {
           targetIndex = b.index;
           lineTop = b.top - 2;
           break;
         }
       }
-      setDropIndicator({ targetIndex, top: lineTop });
+      const next = { targetIndex, top: lineTop };
+      dropIndicatorRef.current = next;
+      setDropIndicator((prev) =>
+        prev && prev.targetIndex === next.targetIndex && Math.abs(prev.top - next.top) < 1
+          ? prev
+          : next
+      );
     },
-    [draggingBlockIdx, getTopLevelBlocks]
+    [getTopLevelBlocks]
+  );
+
+  updateDropIndicatorFromClientYRef.current = updateDropIndicatorFromClientY;
+
+  const handleContainerDragOver = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      const isInternalBlockDrag =
+        draggingBlockIdxRef.current !== null ||
+        Boolean(e.dataTransfer?.types?.includes('application/x-zurea-block'));
+      if (!isInternalBlockDrag) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      updateDropIndicatorFromClientY(e.clientY);
+    },
+    [updateDropIndicatorFromClientY]
   );
 
   const insertImageFile = useCallback(
@@ -2257,23 +2341,43 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
   const handleContainerDrop = useCallback(
     async (e: React.DragEvent<HTMLDivElement>) => {
+      const isInternalBlockDrag =
+        draggingBlockIdxRef.current !== null ||
+        Boolean(e.dataTransfer?.types?.includes('application/x-zurea-block'));
+
       // 1. Handle external file drop (Image / PDF / Audio / Video) into the note!
-      if (draggingBlockIdx === null && e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+      if (!isInternalBlockDrag && e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
         e.preventDefault();
         for (const file of Array.from(e.dataTransfer.files)) {
           await insertAttachmentFile(file);
         }
         return;
       }
-      if (draggingBlockIdx === null) return;
+
+      if (!isInternalBlockDrag) return;
       e.preventDefault();
-      if (dropIndicator) {
-        moveBlockToIndex(draggingBlockIdx, dropIndicator.targetIndex);
-      }
+      e.stopPropagation();
+
+      const rawIdx = e.dataTransfer?.getData('application/x-zurea-block');
+      const fromIdx =
+        draggingBlockIdxRef.current ??
+        (rawIdx !== undefined && rawIdx !== '' && Number.isFinite(Number(rawIdx))
+          ? Number(rawIdx)
+          : null);
+
+      updateDropIndicatorFromClientY(e.clientY);
+      const indicator = dropIndicatorRef.current;
+
+      draggingBlockIdxRef.current = null;
+      dropIndicatorRef.current = null;
       setDraggingBlockIdx(null);
       setDropIndicator(null);
+
+      if (fromIdx !== null && indicator) {
+        moveBlockToIndex(fromIdx, indicator.targetIndex);
+      }
     },
-    [draggingBlockIdx, dropIndicator, moveBlockToIndex, insertAttachmentFile]
+    [moveBlockToIndex, insertAttachmentFile, updateDropIndicatorFromClientY]
   );
 
   const handleContainerPaste = useCallback(
@@ -2406,10 +2510,31 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
   // Block menu action handlers operating on blockMenu.pos
   const selectBlockInnerRange = (pos: number, size: number) => {
-    const from = Math.min(pos + 1, editor.state.doc.content.size);
-    const to = Math.max(from, Math.min(pos + size - 1, editor.state.doc.content.size));
-    editor.chain().focus().setTextSelection({ from, to }).run();
-    return { from, to };
+    const docSize = editor.state.doc.content.size;
+    const node = editor.state.doc.nodeAt(pos);
+    if (!node) {
+      return { from: Math.min(pos, docSize), to: Math.min(pos, docSize), isAtom: true };
+    }
+    if (node.isAtom || node.nodeSize <= 2) {
+      try {
+        editor.chain().focus().setNodeSelection(pos).run();
+      } catch {
+        // ignore selection errors on special nodes
+      }
+      return { from: pos, to: Math.min(pos + node.nodeSize, docSize), isAtom: true };
+    }
+    const from = Math.min(pos + 1, docSize);
+    const to = Math.max(from, Math.min(pos + size - 1, docSize));
+    try {
+      editor.chain().focus().setTextSelection({ from, to }).run();
+    } catch {
+      try {
+        editor.chain().focus().setNodeSelection(pos).run();
+      } catch {
+        // ignore
+      }
+    }
+    return { from, to, isAtom: false };
   };
 
   const handleBlockTurnInto = (
@@ -2428,7 +2553,10 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       | 'toggleBlock'
   ) => {
     if (!blockMenu) return;
-    const { from, to } = selectBlockInnerRange(blockMenu.pos, blockMenu.size);
+    const node = editor.state.doc.nodeAt(blockMenu.pos);
+    if (!node) return;
+    const { from, to, isAtom } = selectBlockInnerRange(blockMenu.pos, node.nodeSize);
+    if (isAtom) return;
     const txt = editor.state.doc.textBetween(from, to, ' ');
     if (target === 'paragraph') editor.chain().focus().setParagraph().run();
     else if (target === 'h1') editor.chain().focus().setHeading({ level: 1 }).run();
@@ -2444,7 +2572,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       editor
         .chain()
         .focus()
-        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + blockMenu.size })
+        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + node.nodeSize })
         .insertContentAt(blockMenu.pos, {
           type: 'callout',
           content: [{ type: 'paragraph', content: txt ? [{ type: 'text', text: txt }] : [] }],
@@ -2454,7 +2582,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       editor
         .chain()
         .focus()
-        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + blockMenu.size })
+        .deleteRange({ from: blockMenu.pos, to: blockMenu.pos + node.nodeSize })
         .insertContentAt(blockMenu.pos, {
           type: 'toggleBlock',
           attrs: { open: true },
@@ -2605,11 +2733,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {/* Active block highlight overlay when ⋮⋮ menu is open */}
       {blockMenu && (
         <div
-          className="pointer-events-none absolute left-7 right-0 rounded-md z-0 transition-all"
+          className="pointer-events-none absolute left-[38px] md:left-[44px] right-0 rounded-md z-0 transition-all"
           style={{
             top: blockMenu.top - 2,
             height: blockMenu.height + 4,
-            background: 'rgba(200, 109, 32, 0.14)',
+            background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
           }}
         />
       )}
@@ -2617,34 +2745,112 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       {/* Drag & drop insertion line */}
       {dropIndicator && (
         <div
-          className="pointer-events-none absolute left-7 right-0 h-0.5 rounded-full z-30"
+          className="pointer-events-none absolute left-[38px] md:left-[44px] right-0 h-0.5 rounded-full z-30"
           style={{
             top: dropIndicator.top,
             background: 'var(--accent)',
           }}
-        />
+        >
+          <span
+            className="absolute -left-1.5 -top-[3px] w-2 h-2 rounded-full"
+            style={{ background: 'var(--accent)' }}
+          />
+        </div>
       )}
 
       {/* Left-gutter ⋮⋮ Drag & Block Menu Handle */}
-      {(hoveredBlock || blockMenu) && (() => {
+      {!readOnly && (hoveredBlock || blockMenu) && (() => {
         const active = blockMenu ?? hoveredBlock!;
-        // On mobile, headings already show the enlarged expand/collapse chevron in the left gutter
-        if (isMobile && active.nodeType === 'heading' && !blockMenu) return null;
+        const handleHeight = isMobile ? 34 : 24;
+        const verticalOffset =
+          active.height <= handleHeight + 8
+            ? Math.max(0, Math.round((active.height - handleHeight) / 2))
+            : Math.min(8, Math.round((active.height - handleHeight) / 2));
         return (
           <button
             type="button"
             draggable
             onDragStart={(e) => {
               setBlockMenu(null);
+              draggingBlockIdxRef.current = active.index;
               setDraggingBlockIdx(active.index);
               e.dataTransfer.effectAllowed = 'move';
-              e.dataTransfer.setData('text/plain', String(active.index));
+              // Use private MIME type ONLY (never text/plain) so ProseMirror never inserts the block index as text!
+              e.dataTransfer.setData('application/x-zurea-block', String(active.index));
+              const dom = editor.view.nodeDOM(active.pos) as HTMLElement | null;
+              if (dom && typeof e.dataTransfer.setDragImage === 'function') {
+                try {
+                  e.dataTransfer.setDragImage(dom, 16, 12);
+                } catch {
+                  // ignore unsupported drag image targets
+                }
+              }
             }}
             onDragEnd={() => {
+              draggingBlockIdxRef.current = null;
+              dropIndicatorRef.current = null;
               setDraggingBlockIdx(null);
               setDropIndicator(null);
             }}
-            onTouchStart={(e) => e.stopPropagation()}
+            onTouchStart={(e) => {
+              e.stopPropagation();
+              if (e.touches.length !== 1) return;
+              const startY = e.touches[0].clientY;
+              const blockIndex = active.index;
+              touchDragRef.current = { blockIndex, startY, active: false };
+
+              const onWinTouchMove = (ev: TouchEvent) => {
+                const td = touchDragRef.current;
+                if (!td || ev.touches.length !== 1) return;
+                const y = ev.touches[0].clientY;
+                if (!td.active && Math.abs(y - td.startY) >= 8) {
+                  td.active = true;
+                  setBlockMenu(null);
+                  draggingBlockIdxRef.current = td.blockIndex;
+                  setDraggingBlockIdx(td.blockIndex);
+                }
+                if (td.active) {
+                  ev.preventDefault();
+                  updateDropIndicatorFromClientYRef.current(y);
+                }
+              };
+
+              const cleanup = () => {
+                window.removeEventListener('touchmove', onWinTouchMove);
+                window.removeEventListener('touchend', onWinTouchEnd);
+                window.removeEventListener('touchcancel', onWinTouchCancel);
+              };
+
+              const onWinTouchEnd = (ev: TouchEvent) => {
+                cleanup();
+                const td = touchDragRef.current;
+                touchDragRef.current = null;
+                if (!td || !td.active) return;
+                ev.preventDefault();
+                const indicator = dropIndicatorRef.current;
+                const fromIdx = td.blockIndex;
+                draggingBlockIdxRef.current = null;
+                dropIndicatorRef.current = null;
+                setDraggingBlockIdx(null);
+                setDropIndicator(null);
+                if (indicator) {
+                  moveBlockToIndexRef.current(fromIdx, indicator.targetIndex);
+                }
+              };
+
+              const onWinTouchCancel = () => {
+                cleanup();
+                touchDragRef.current = null;
+                draggingBlockIdxRef.current = null;
+                dropIndicatorRef.current = null;
+                setDraggingBlockIdx(null);
+                setDropIndicator(null);
+              };
+
+              window.addEventListener('touchmove', onWinTouchMove, { passive: false });
+              window.addEventListener('touchend', onWinTouchEnd, { passive: false });
+              window.addEventListener('touchcancel', onWinTouchCancel);
+            }}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -2655,12 +2861,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 const safeLeft =
                   typeof window !== 'undefined' && window.innerWidth < 768
                     ? Math.max(8, Math.min(r.right + 6, window.innerWidth - 260))
-                    : r.left - 248 > 8
-                      ? r.left - 248
-                      : r.right + 8;
+                    : r.right + 8 + 240 <= window.innerWidth
+                      ? r.right + 8
+                      : Math.max(8, r.left - 248);
                 setBlockMenu({
                   ...active,
-                  menuTop: Math.max(56, Math.min(r.top, window.innerHeight - 360)),
+                  menuTop: Math.max(56, Math.min(r.top, window.innerHeight - 440)),
                   menuLeft: safeLeft,
                 });
               }
@@ -2668,7 +2874,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             title="Arraste para mover o bloco • Clique para abrir ações"
             aria-label="Mover bloco ou abrir ações do bloco"
             className="zurea-drag-handle absolute left-0.5 z-20 w-8 h-9 md:w-5 md:h-6 rounded-lg md:rounded flex items-center justify-center text-[var(--text-secondary)] md:text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-hover)] cursor-grab active:cursor-grabbing transition-opacity touch-manipulation"
-            style={{ top: Math.max(0, active.top + 2) }}
+            style={{ top: Math.max(0, active.top + verticalOffset) }}
           >
             <GripVertical className="w-5 h-5 md:w-3.5 md:h-3.5" />
           </button>

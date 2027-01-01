@@ -10,6 +10,8 @@ import {
   EditorParagraphSpacingMode,
   EditorSettings,
   LightSurfaceTheme,
+  MobileToolbarItemId,
+  MobileToolbarPosition,
   PageWidthMode,
   SurfaceStyleMode,
   SurfaceTheme,
@@ -37,6 +39,66 @@ export const DEFAULT_APPEARANCE_SETTINGS: AppearanceSettings = {
   uiDensity: 'default',
 };
 
+export const DEFAULT_MOBILE_TOOLBAR_ITEMS: MobileToolbarItemId[] = [
+  'slash',
+  'blockActions',
+  'moveUp',
+  'moveDown',
+  'undo',
+  'redo',
+  'h1',
+  'h2',
+  'h3',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'highlight',
+  'checklist',
+  'bulletList',
+  'orderedList',
+  'indent',
+  'outdent',
+  'callout',
+  'toggle',
+  'wikilink',
+  'image',
+  'attachment',
+  'hideKeyboard',
+];
+
+export const MOBILE_TOOLBAR_ITEM_CATALOG: { id: MobileToolbarItemId; label: string }[] = [
+  { id: 'slash', label: 'Inserir bloco (+)' },
+  { id: 'blockActions', label: 'Ações do bloco (⋮⋮)' },
+  { id: 'moveUp', label: 'Mover bloco para cima' },
+  { id: 'moveDown', label: 'Mover bloco para baixo' },
+  { id: 'undo', label: 'Desfazer' },
+  { id: 'redo', label: 'Refazer' },
+  { id: 'h1', label: 'Título 1 (H1)' },
+  { id: 'h2', label: 'Título 2 (H2)' },
+  { id: 'h3', label: 'Título 3 (H3)' },
+  { id: 'bold', label: 'Negrito' },
+  { id: 'italic', label: 'Itálico' },
+  { id: 'underline', label: 'Sublinhado' },
+  { id: 'strike', label: 'Riscado' },
+  { id: 'highlight', label: 'Marca-texto' },
+  { id: 'checklist', label: 'Checklist' },
+  { id: 'bulletList', label: 'Lista com marcadores' },
+  { id: 'orderedList', label: 'Lista numerada' },
+  { id: 'indent', label: 'Aumentar recuo' },
+  { id: 'outdent', label: 'Diminuir recuo' },
+  { id: 'callout', label: 'Callout' },
+  { id: 'toggle', label: 'Bloco expansível (Toggle)' },
+  { id: 'wikilink', label: 'Link interno ([[' },
+  { id: 'image', label: 'Inserir foto' },
+  { id: 'attachment', label: 'Inserir anexo' },
+  { id: 'hideKeyboard', label: 'Esconder teclado' },
+];
+
+const VALID_MOBILE_TOOLBAR_ITEM_SET = new Set<string>(
+  MOBILE_TOOLBAR_ITEM_CATALOG.map((item) => item.id)
+);
+
 export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   fontSizePx: 16,
   lineHeight: 'comfortable',
@@ -48,6 +110,8 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettings = {
   openMobileInReadMode: true,
   showWordCountFooter: false,
   focusModeDimParagraphs: true,
+  mobileToolbarPosition: 'keyboard',
+  mobileToolbarItems: DEFAULT_MOBILE_TOOLBAR_ITEMS,
 };
 
 export interface SurfaceThemeMeta {
@@ -458,6 +522,26 @@ export function resolveEditorSettings(settings?: WorkspaceSettings | null): Edit
         ? ed.focusModeDimParagraphs
         : DEFAULT_EDITOR_SETTINGS.focusModeDimParagraphs,
     headingLevelStyles: ed?.headingLevelStyles,
+    mobileToolbarPosition: ((): MobileToolbarPosition => {
+      const p = ed?.mobileToolbarPosition;
+      return p === 'top' || p === 'side-right' || p === 'side-left' || p === 'keyboard'
+        ? p
+        : 'keyboard';
+    })(),
+    mobileToolbarItems: ((): MobileToolbarItemId[] => {
+      if (!Array.isArray(ed?.mobileToolbarItems) || ed.mobileToolbarItems.length === 0) {
+        return [...DEFAULT_MOBILE_TOOLBAR_ITEMS];
+      }
+      const seen = new Set<MobileToolbarItemId>();
+      const cleaned: MobileToolbarItemId[] = [];
+      for (const id of ed.mobileToolbarItems) {
+        if (typeof id === 'string' && VALID_MOBILE_TOOLBAR_ITEM_SET.has(id) && !seen.has(id as MobileToolbarItemId)) {
+          seen.add(id as MobileToolbarItemId);
+          cleaned.push(id as MobileToolbarItemId);
+        }
+      }
+      return cleaned.length > 0 ? cleaned : [...DEFAULT_MOBILE_TOOLBAR_ITEMS];
+    })(),
   };
 }
 

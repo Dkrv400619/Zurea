@@ -1771,6 +1771,36 @@ export const SettingsPage: React.FC = () => {
                 />
 
                 <SettingRow
+                  title="Posição da barra de ferramentas do editor (mobile)"
+                  description="Escolha se a barra fica colada ao teclado, no topo ou na lateral na vertical (os botões podem ser editados direto na barra)"
+                  control={
+                    <select
+                      aria-label="Posição da barra de ferramentas do editor mobile"
+                      value={ed.mobileToolbarPosition ?? 'keyboard'}
+                      onChange={(e) =>
+                        updateEditor({
+                          mobileToolbarPosition: e.target.value as
+                            | 'keyboard'
+                            | 'top'
+                            | 'side-right'
+                            | 'side-left',
+                        })
+                      }
+                      className="min-h-[40px] px-2.5 py-1.5 rounded-lg border text-[13px] text-[var(--text-primary)] outline-none cursor-pointer"
+                      style={{
+                        background: 'var(--bg-canvas)',
+                        borderColor: 'var(--border-strong)',
+                      }}
+                    >
+                      <option value="keyboard">Colado ao teclado</option>
+                      <option value="top">No topo</option>
+                      <option value="side-right">Lateral direita (vertical)</option>
+                      <option value="side-left">Lateral esquerda (vertical)</option>
+                    </select>
+                  }
+                />
+
+                <SettingRow
                   title="Exibir contagem de palavras e tempo de leitura no rodapé"
                   description="Mostra um indicador discreto na parte inferior das notas"
                   control={

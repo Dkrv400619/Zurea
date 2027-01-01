@@ -79,6 +79,35 @@ export interface AppearanceSettings {
   uiDensity: UiDensityMode;
 }
 
+export type MobileToolbarPosition = 'keyboard' | 'top' | 'side-right' | 'side-left';
+
+export type MobileToolbarItemId =
+  | 'slash'
+  | 'blockActions'
+  | 'moveUp'
+  | 'moveDown'
+  | 'undo'
+  | 'redo'
+  | 'h1'
+  | 'h2'
+  | 'h3'
+  | 'bold'
+  | 'italic'
+  | 'underline'
+  | 'strike'
+  | 'highlight'
+  | 'checklist'
+  | 'bulletList'
+  | 'orderedList'
+  | 'indent'
+  | 'outdent'
+  | 'callout'
+  | 'toggle'
+  | 'wikilink'
+  | 'image'
+  | 'attachment'
+  | 'hideKeyboard';
+
 export interface EditorSettings {
   fontSizePx: number; // 14..20
   lineHeight: EditorLineHeightMode; // 1.45 | 1.65 | 1.85
@@ -91,6 +120,8 @@ export interface EditorSettings {
   showWordCountFooter: boolean;
   focusModeDimParagraphs: boolean;
   headingLevelStyles?: HeadingLevelStylesMap;
+  mobileToolbarPosition?: MobileToolbarPosition;
+  mobileToolbarItems?: MobileToolbarItemId[];
 }
 
 export interface DocumentCover {
