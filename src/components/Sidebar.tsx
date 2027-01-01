@@ -2032,7 +2032,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   data-sidebar-active={isSpaceActive ? 'true' : undefined}
                   draggable={!(renaming?.kind === 'space' && renaming.id === space.id)}
                   onContextMenu={(e) => openContext(e, 'space', space.id, true)}
-                  onDragStart={() => setDragPayload({ kind: 'space', id: space.id })}
+                  onDragStart={(e) => {
+                    setDragPayload({ kind: 'space', id: space.id });
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', space.id);
+                  }}
                   onDragEnd={() => {
                     setDragPayload(null);
                     setDropTarget(null);

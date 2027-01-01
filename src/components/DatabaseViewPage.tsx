@@ -1498,6 +1498,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                       key={col.id}
                       onDragOver={(e) => {
                         e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
                         setDragOverCol(col.id);
                       }}
                       onDragLeave={() => setDragOverCol(null)}
@@ -1553,6 +1554,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                             draggable
                             onDragStart={(e) => {
                               setDragEntityId(ent.id);
+                              e.dataTransfer.effectAllowed = 'move';
                               e.dataTransfer.setData('text/plain', ent.id);
                             }}
                             onDragEnd={() => {
