@@ -75,6 +75,10 @@ function isSameOriginWebRuntime(): boolean {
   }
 }
 
+function getAuthClientHeaders(): Record<string, string> | undefined {
+  return isSameOriginWebRuntime() ? undefined : { 'X-Zurea-Client': 'native' };
+}
+
 function readStoredRefreshToken(): string | null {
   if (isSameOriginWebRuntime()) return null;
   try {
@@ -299,9 +303,10 @@ interface AuthContextValue {
   removeRecentAccount: (email: string) => void;
   startLocalMode: () => void;
   updateServerUrl: (url: string | null) => { valid: boolean; normalized: string; error?: string };
-  register: (name: string, email: string, password: string) => Promise<AuthUser>;
+  register: (name: string, email: string, password: string, acceptedTerms?: boolean) => Promise<AuthUser>;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  deleteAccount: (currentPassword: string) => Promise<string>;
   switchAccount: (prefillEmail?: string) => Promise<void>;
   refreshSession: () => Promise<string | null>;
   forgotPassword: (email: string) => Promise<{ message: string; devResetCode?: string }>;
@@ -470,6 +475,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const storedRefresh = readStoredRefreshToken();
         const res = await httpRequest<AuthResponse>('/auth/refresh', {
           method: 'POST',
+          headers: getAuthClientHeaders(),
           body: storedRefresh ? { refreshToken: storedRefresh } : undefined,
           maxRetries: 0,
           timeoutMs: 4000,
@@ -530,12 +536,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const register = useCallback(
-    async (name: string, email: string, password: string): Promise<AuthUser> => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+      acceptedTerms = true
+    ): Promise<AuthUser> => {
       const normEmail = email.trim().toLowerCase();
       try {
         const res = await httpRequest<AuthResponse>('/auth/register', {
           method: 'POST',
-          body: { name, email: normEmail, password },
+          headers: getAuthClientHeaders(),
+          body: {
+            name,
+            email: normEmail,
+            password,
+            acceptedTerms,
+            privacyVersion: '2026-01',
+          },
           maxRetries: 0,
           timeoutMs: 8000,
         });
@@ -577,6 +595,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         const res = await httpRequest<AuthResponse>('/auth/login', {
           method: 'POST',
+          headers: getAuthClientHeaders(),
           body: { email: normEmail, password },
           maxRetries: 0,
           timeoutMs: 8000,
@@ -724,6 +743,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await performLogout();
   }, [performLogout]);
 
+  const deleteAccount = useCallback(
+    async (currentPassword: string): Promise<string> => {
+      const res = await httpRequest<{ ok: boolean; message: string }>('/auth/me', {
+        method: 'DELETE',
+        body: { currentPassword },
+        accessToken,
+        onUnauthorized: refreshSession,
+        maxRetries: 0,
+        timeoutMs: 15000,
+      });
+
+      const deletedEmail = user?.email?.trim().toLowerCase();
+
+      try {
+        const { useVaultStore } = await import('./stores/useVaultStore');
+        await useVaultStore.getState().lockVault().catch(() => {});
+      } catch {
+        // ignore
+      }
+
+      try {
+        const { useWorkspaceSyncStore } = await import('./stores/useWorkspaceSyncStore');
+        await useWorkspaceSyncStore.getState().resetForLogout();
+      } catch {
+        // ignore
+      }
+
+      if (deletedEmail) {
+        const accounts = readLocalAccounts().filter((a) => a.email !== deletedEmail);
+        writeLocalAccounts(accounts);
+        removeRecentAccount(deletedEmail);
+      }
+
+      writeStoredRefreshToken(null);
+      clearSessionEncryptionKey();
+      writeLocalSession(null);
+      setEncryptionActive(false);
+      setAccessToken(null);
+      setUser(null);
+      setAuthModalMode('login');
+      setAuthModalView('auth');
+      setPrefillEmail(null);
+
+      return res.message || 'Conta e dados excluídos definitivamente.';
+    },
+    [accessToken, refreshSession, removeRecentAccount, user?.email]
+  );
+
   const switchAccount = useCallback(
     async (targetEmail?: string) => {
       await performLogout(targetEmail ?? '');
@@ -856,6 +923,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       register,
       login,
       logout,
+      deleteAccount,
       switchAccount,
       refreshSession,
       forgotPassword,
@@ -890,6 +958,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       register,
       login,
       logout,
+      deleteAccount,
       switchAccount,
       refreshSession,
       forgotPassword,

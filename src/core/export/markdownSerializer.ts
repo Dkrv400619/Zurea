@@ -519,5 +519,11 @@ export function buildRichHtmlForClipboard(
     el.replaceWith(p);
   });
 
-  return `<article style="font-family:Inter,Arial,sans-serif;color:#141619;line-height:1.6;"><h1>${doc.title || 'Sem título'}</h1>${root.innerHTML}</article>`;
+  const safeDocTitle = (doc.title || 'Sem título')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  return `<article style="font-family:Inter,Arial,sans-serif;color:#141619;line-height:1.6;"><h1>${safeDocTitle}</h1>${root.innerHTML}</article>`;
 }

@@ -175,10 +175,13 @@ export async function callAiChat(
           parts: [{ text: m.content }],
         }));
 
-      const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey.trim())}`;
+      const url = `${baseUrl}/models/${encodeURIComponent(model)}:generateContent`;
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cfg.apiKey.trim(),
+        },
         body: JSON.stringify({
           ...(systemMsg ? { systemInstruction: { parts: [{ text: systemMsg }] } } : {}),
           contents,

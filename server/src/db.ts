@@ -143,6 +143,22 @@ if (!userColumns.has('last_login_at')) {
 if (!userColumns.has('last_sync_at')) {
   db.exec(`ALTER TABLE users ADD COLUMN last_sync_at INTEGER;`);
 }
+if (!userColumns.has('terms_accepted_at')) {
+  db.exec(`ALTER TABLE users ADD COLUMN terms_accepted_at TEXT;`);
+}
+if (!userColumns.has('privacy_version')) {
+  db.exec(`ALTER TABLE users ADD COLUMN privacy_version TEXT;`);
+}
+
+// Track failed reset-code attempts to invalidate codes against brute force
+const resetColumns = new Set(
+  (
+    db.prepare('PRAGMA table_info(password_resets)').all() as Array<{ name: string }>
+  ).map((col) => col.name)
+);
+if (!resetColumns.has('attempts')) {
+  db.exec(`ALTER TABLE password_resets ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;`);
+}
 
 // Seed default server settings (idempotent)
 const nowMs = Date.now();

@@ -30,6 +30,7 @@ import {
   testServerConnection,
 } from '../../core/config/apiConfig';
 import { ZureaLogo } from '../ZureaLogo';
+import { LegalDocsModal, LegalDocTab } from '../LegalDocsModal';
 import { useOverlayBackHandler } from '../../core/navigation/overlayHistory';
 import { toAppFailure } from '../../core/errors/AppFailure';
 import {
@@ -82,6 +83,8 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
   const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
   const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
   const [showPassword, setShowPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocTab | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -232,8 +235,13 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
           setErrorMsg(`Senha fraca: ${pwCheck.errors[0]}.`);
           return;
         }
-        await register(cleanName, em.normalized, password);
+        if (!acceptedTerms) {
+          setErrorMsg('Você precisa ler e aceitar os Termos de Uso e a Política de Privacidade para criar sua conta.');
+          return;
+        }
+        await register(cleanName, em.normalized, password, true);
         setPassword('');
+        setAcceptedTerms(false);
         return;
       }
 
@@ -423,10 +431,14 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
               </div>
             </button>
 
-            <div className="pt-1 flex items-center justify-between gap-2 text-[0.875rem] text-[var(--text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck size={15} /> Local-first · Privacidade total
-              </span>
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-[0.875rem] text-[var(--text-muted)]">
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('privacy')}
+                className="min-h-[48px] inline-flex items-center gap-1.5 hover:underline cursor-pointer text-[var(--text-muted)]"
+              >
+                <ShieldCheck size={15} /> Privacidade e Termos
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -946,6 +958,61 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                 </div>
               )}
 
+              {mode === 'register' && (
+                <label
+                  htmlFor="zurea-auth-accept-terms"
+                  className="flex items-start gap-3 p-3 rounded-[var(--ds-radius-control)] border cursor-pointer text-[0.8125rem] text-[var(--text-secondary)] leading-relaxed"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
+                >
+                  <input
+                    id="zurea-auth-accept-terms"
+                    type="checkbox"
+                    checked={acceptedTerms}
+                    onChange={(e) => setAcceptedTerms(e.target.checked)}
+                    className="mt-0.5 w-5 h-5 shrink-0 rounded accent-[var(--accent)] cursor-pointer"
+                  />
+                  <span>
+                    Li e concordo com os{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('terms');
+                      }}
+                      className="font-semibold underline cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Termos de Uso
+                    </button>
+                    , a{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('privacy');
+                      }}
+                      className="font-semibold underline cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Política de Privacidade (LGPD)
+                    </button>{' '}
+                    e a{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('cookies');
+                      }}
+                      className="font-semibold underline cursor-pointer"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      Política de Cookies
+                    </button>
+                    .
+                  </span>
+                </label>
+              )}
+
               {errorMsg && (
                 <div
                   role="alert"
@@ -1000,9 +1067,13 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
                   <ShieldCheck size={13} /> AES-256 + bcrypt + JWT
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <ShieldCheck size={12} /> Local-first
-              </span>
+              <button
+                type="button"
+                onClick={() => setLegalModalTab('privacy')}
+                className="inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)] hover:underline cursor-pointer"
+              >
+                <ShieldCheck size={12} /> Privacidade e Termos
+              </button>
             </div>
 
             {/* Divider "ou" + 2 prominent self-hosted / local-only actions */}
@@ -1046,6 +1117,12 @@ export const AuthConnectionModal: React.FC<{ required?: boolean }> = ({ required
           </>
         )}
       </div>
+
+      <LegalDocsModal
+        open={legalModalTab !== null}
+        initialTab={legalModalTab ?? 'privacy'}
+        onClose={() => setLegalModalTab(null)}
+      />
     </div>
   );
 };

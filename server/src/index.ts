@@ -63,10 +63,17 @@ const PACKAGED_APP_ORIGINS = new Set([
 
 function isOriginAllowed(origin: string): boolean {
   if (!config.isProd) return true;
-  if (config.corsOrigins.includes('*')) return true;
-  if (config.corsOrigins.includes(origin)) return true;
+  // Never reflect arbitrary wildcard origins when credentials: true is active in production
+  const explicitOrigins = config.corsOrigins.filter((o) => o !== '*');
+  if (explicitOrigins.includes(origin)) return true;
   if (PACKAGED_APP_ORIGINS.has(origin)) return true;
   return false;
+}
+
+if (config.isProd && config.corsOrigins.includes('*')) {
+  console.warn(
+    '[Zurea Security] CORS_ORIGIN="*" foi ignorado em produção por segurança (credentials: true). Defina as origens HTTPS exatas em CORS_ORIGIN.'
+  );
 }
 
 const AI_AND_OCR_CONNECT_SOURCES = [
@@ -79,13 +86,11 @@ const AI_AND_OCR_CONNECT_SOURCES = [
   'https://tessdata.projectnaptha.com',
 ];
 
-const cspConnectSources = config.corsOrigins.includes('*')
-  ? ["'self'", 'https:', 'http:']
-  : [
-      "'self'",
-      ...config.corsOrigins.filter((o) => o !== '*'),
-      ...AI_AND_OCR_CONNECT_SOURCES,
-    ];
+const cspConnectSources = [
+  "'self'",
+  ...config.corsOrigins.filter((o) => o !== '*'),
+  ...AI_AND_OCR_CONNECT_SOURCES,
+];
 
 // Security headers (Helmet + HSTS)
 app.use(
@@ -135,6 +140,7 @@ app.use(
       'Accept',
       'X-Attachment-Name',
       'X-Attachment-Sha256',
+      'X-Zurea-Client',
     ],
   })
 );
@@ -166,7 +172,9 @@ app.use(
 // Binary attachment routes mounted before express.json() so raw streams (including .json files) are preserved
 app.use('/api/attachments', attachmentsRouter);
 
-app.use(express.json({ limit: '25mb' }));
+// Tight JSON body limits on auth, admin, and webhook routes (DoS / memory exhaustion defense)
+const smallJsonParser = express.json({ limit: '64kb' });
+const workspaceJsonParser = express.json({ limit: '25mb' });
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const now = new Date().toISOString();
@@ -180,11 +188,11 @@ app.get('/api/health', (_req: Request, res: Response) => {
   });
 });
 
-app.use('/api/auth', authRouter);
-app.use('/api/admin', adminRouter);
-app.use('/api/integrations/telegram', telegramRouter);
-app.use('/api', documentVersionsRouter);
-app.use('/api', workspaceRouter);
+app.use('/api/auth', smallJsonParser, authRouter);
+app.use('/api/admin', smallJsonParser, adminRouter);
+app.use('/api/integrations/telegram', smallJsonParser, telegramRouter);
+app.use('/api', workspaceJsonParser, documentVersionsRouter);
+app.use('/api', workspaceJsonParser, workspaceRouter);
 
 // Automatic 15-day retention & expired auth token cleanup on boot and every 6 hours
 pruneExpiredServerDailyVersions();

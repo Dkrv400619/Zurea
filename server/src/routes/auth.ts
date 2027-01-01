@@ -1,14 +1,18 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
+  countActiveAdmins,
   countAllAdmins,
   db,
   getDynamicServerSettings,
   isAdminEmailConfigured,
+  logAdminAction,
 } from '../db.js';
 import { config } from '../config.js';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
@@ -16,6 +20,30 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth.js';
 export const authRouter = Router();
 
 const REFRESH_COOKIE_NAME = 'zurea_refresh_token';
+const MAX_RESET_CODE_ATTEMPTS = 5;
+
+const NATIVE_ORIGINS = new Set([
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'https://localhost',
+  'http://localhost',
+]);
+
+/**
+ * Only return refreshToken in the JSON response body for native/cross-origin clients
+ * (Tauri Desktop, Android Capacitor) that cannot rely on same-origin HttpOnly cookies.
+ * Web/PWA browsers strictly use the HttpOnly; Secure; SameSite=Strict cookie.
+ */
+function shouldReturnRefreshTokenInBody(req: Request): boolean {
+  const clientHeader = String(req.headers['x-zurea-client'] || '').trim().toLowerCase();
+  if (clientHeader === 'native') return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (origin && NATIVE_ORIGINS.has(origin)) return true;
+  return false;
+}
 
 // Strict brute-force rate limiter for auth endpoints
 const authLimiter = rateLimit({
@@ -70,6 +98,12 @@ const registerSchema = z.object({
   name: z.string().trim().min(2, 'Informe seu nome (mín. 2 caracteres).').max(80),
   email: emailSchema,
   password: passwordSchema,
+  acceptedTerms: z.boolean().optional(),
+  privacyVersion: z.string().trim().max(32).optional(),
+});
+
+const deleteAccountSchema = z.object({
+  currentPassword: z.string().min(1, 'Informe sua senha atual para confirmar a exclusão.').max(128),
 });
 
 const loginSchema = z.object({
@@ -141,7 +175,7 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
     return;
   }
 
-  const { name, email, password } = parsed.data;
+  const { name, email, password, acceptedTerms, privacyVersion } = parsed.data;
   const adminCount = countAllAdmins();
   const isConfiguredAdmin = isAdminEmailConfigured(email);
   const { allowRegistration } = getDynamicServerSettings();
@@ -167,18 +201,32 @@ authRouter.post('/register', authLimiter, async (req: Request, res: Response) =>
   const userId = crypto.randomUUID();
   const now = new Date().toISOString();
   const nowMs = Date.now();
+  const termsAcceptedAt = acceptedTerms ? now : null;
+  const recordedPrivacyVersion = acceptedTerms ? (privacyVersion || '2026-01') : null;
 
   db.prepare(
-    `INSERT INTO users (id, email, name, password_hash, role, status, last_login_at, failed_attempts, locked_until, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?)`
-  ).run(userId, email, name, passwordHash, role, status, nowMs, now, now);
+    `INSERT INTO users (id, email, name, password_hash, role, status, last_login_at, failed_attempts, locked_until, terms_accepted_at, privacy_version, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?, ?)`
+  ).run(
+    userId,
+    email,
+    name,
+    passwordHash,
+    role,
+    status,
+    nowMs,
+    termsAcceptedAt,
+    recordedPrivacyVersion,
+    now,
+    now
+  );
 
   const accessToken = signAccessToken(userId, email);
   const refreshToken = issueRefreshToken(userId, res);
 
   res.status(201).json({
     accessToken,
-    refreshToken,
+    ...(shouldReturnRefreshTokenInBody(req) ? { refreshToken } : {}),
     user: { id: userId, email, name, role, status },
   });
 });
@@ -262,7 +310,7 @@ authRouter.post('/login', authLimiter, async (req: Request, res: Response) => {
 
   res.json({
     accessToken,
-    refreshToken,
+    ...(shouldReturnRefreshTokenInBody(req) ? { refreshToken } : {}),
     user: { id: user.id, email: user.email, name: user.name, role, status: 'active' as const },
   });
 });
@@ -337,7 +385,7 @@ authRouter.post('/refresh', refreshLimiter, (req: Request, res: Response) => {
 
   res.json({
     accessToken,
-    refreshToken,
+    ...(shouldReturnRefreshTokenInBody(req) ? { refreshToken } : {}),
     user: {
       id: record.user_id,
       email: record.email,
@@ -450,17 +498,47 @@ authRouter.post('/reset-password', authLimiter, async (req: Request, res: Respon
     return;
   }
 
-  const resetRow = db
+  const latestReset = db
     .prepare(
-      `SELECT id, expires_at, used_at FROM password_resets
-       WHERE user_id = ? AND code_hash = ?
+      `SELECT id, code_hash, expires_at, used_at, attempts FROM password_resets
+       WHERE user_id = ? AND used_at IS NULL
        ORDER BY created_at DESC LIMIT 1`
     )
-    .get(user.id, sha256(code)) as
-    | { id: string; expires_at: string; used_at: string | null }
+    .get(user.id) as
+    | { id: string; code_hash: string; expires_at: string; used_at: string | null; attempts: number }
     | undefined;
 
-  if (!resetRow || resetRow.used_at || new Date(resetRow.expires_at).getTime() <= Date.now()) {
+  if (
+    !latestReset ||
+    latestReset.used_at ||
+    new Date(latestReset.expires_at).getTime() <= Date.now()
+  ) {
+    res.status(400).json({ error: 'Código inválido ou expirado.' });
+    return;
+  }
+
+  const providedHash = sha256(code);
+  const hashMatches =
+    providedHash.length === latestReset.code_hash.length &&
+    crypto.timingSafeEqual(Buffer.from(providedHash), Buffer.from(latestReset.code_hash));
+
+  if (!hashMatches) {
+    const nextAttempts = (latestReset.attempts ?? 0) + 1;
+    if (nextAttempts >= MAX_RESET_CODE_ATTEMPTS) {
+      db.prepare('UPDATE password_resets SET attempts = ?, used_at = ? WHERE id = ?').run(
+        nextAttempts,
+        new Date().toISOString(),
+        latestReset.id
+      );
+      res.status(429).json({
+        error: 'Muitas tentativas incorretas. Solicite um novo código de recuperação.',
+      });
+      return;
+    }
+    db.prepare('UPDATE password_resets SET attempts = ? WHERE id = ?').run(
+      nextAttempts,
+      latestReset.id
+    );
     res.status(400).json({ error: 'Código inválido ou expirado.' });
     return;
   }
@@ -473,13 +551,89 @@ authRouter.post('/reset-password', authLimiter, async (req: Request, res: Respon
     now,
     user.id
   );
-  db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, resetRow.id);
+  db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, latestReset.id);
   db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(
     now,
     user.id
   );
 
   res.json({ ok: true, message: 'Senha redefinida com sucesso! Faça login com a nova senha.' });
+});
+
+// LGPD Art. 18, VI — Self-service definitive deletion of account & all personal data
+authRouter.delete('/me', refreshLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = deleteAccountSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json(formatZodError(parsed.error));
+    return;
+  }
+
+  const userId = req.auth!.userId;
+  const user = db
+    .prepare('SELECT id, email, password_hash, role, status FROM users WHERE id = ?')
+    .get(userId) as
+    | { id: string; email: string; password_hash: string; role: string; status: string }
+    | undefined;
+
+  if (!user) {
+    res.status(404).json({ error: 'Usuário não encontrado.' });
+    return;
+  }
+
+  const passwordValid = await bcrypt.compare(parsed.data.currentPassword, user.password_hash);
+  if (!passwordValid) {
+    res.status(401).json({ error: 'Senha atual incorreta.' });
+    return;
+  }
+
+  if (user.role === 'admin' && user.status === 'active' && countActiveAdmins() <= 1) {
+    res.status(400).json({
+      error:
+        'Você é o último administrador ativo deste servidor. Promova outro administrador antes de excluir sua conta.',
+    });
+    return;
+  }
+
+  const userShas = (
+    db
+      .prepare('SELECT DISTINCT sha256 FROM attachments WHERE user_id = ?')
+      .all(user.id) as Array<{ sha256: string }>
+  ).map((r) => r.sha256);
+
+  // Cascade deletes workspaces, backups, refresh_tokens, password_resets, document_daily_versions, attachments
+  db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
+
+  // Remove orphaned binary attachment files exclusively owned by this user
+  const baseDir = path.resolve(config.attachmentsDir);
+  let cleanedFiles = 0;
+  for (const sha of userShas) {
+    const stillUsed = db.prepare('SELECT 1 FROM attachments WHERE sha256 = ? LIMIT 1').get(sha);
+    if (!stillUsed) {
+      const filePath = path.resolve(baseDir, path.basename(sha));
+      if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+          cleanedFiles += 1;
+        } catch {
+          // ignore unlink errors
+        }
+      }
+    }
+  }
+
+  logAdminAction(
+    user.id,
+    user.email,
+    'user.self_delete',
+    user.email,
+    `cleanedAttachmentFiles=${cleanedFiles}`
+  );
+
+  res.clearCookie(REFRESH_COOKIE_NAME, { path: '/api/auth' });
+  res.json({
+    ok: true,
+    message: 'Conta e todos os dados sincronizados foram excluídos definitivamente.',
+  });
 });
 
 authRouter.post('/change-password', refreshLimiter, requireAuth, async (req: AuthenticatedRequest, res: Response) => {

@@ -1,11 +1,20 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'node:crypto';
 import https from 'node:https';
+import rateLimit from 'express-rate-limit';
 import { config } from '../config.js';
 import { db, logAdminAction } from '../db.js';
 import { AuthenticatedRequest, requireAdmin, requireAuth } from '../middleware/auth.js';
 
 export const telegramRouter = Router();
+
+const telegramWebhookLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Limite de requisições do webhook excedido.' },
+});
 
 interface TelegramUpdate {
   update_id?: number;
@@ -363,8 +372,8 @@ async function processIncomingTelegramMessage(
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error('[Telegram] Erro ao salvar nota na Inbox:', msg);
-    await replyTelegram(cfg.botToken, chatId, `❌ Erro ao salvar na Inbox: ${msg}`);
-    return { status: 500, body: { error: msg } };
+    await replyTelegram(cfg.botToken, chatId, '❌ Erro interno ao salvar na Inbox. Tente novamente.');
+    return { status: 500, body: { error: 'Erro interno ao processar mensagem.' } };
   }
 }
 
@@ -645,7 +654,10 @@ telegramRouter.post(
         return;
       }
 
-      const hookData = await telegramApiRequest(cfg.botToken, 'setWebhook', { url: webhookUrl });
+      const hookData = await telegramApiRequest(cfg.botToken, 'setWebhook', {
+        url: webhookUrl,
+        secret_token: secret,
+      });
       if (!hookData.ok) {
         res.status(400).json({
           error: `Falha ao registrar webhook no Telegram: ${hookData.description || 'verifique se a URL é acessível publicamente na internet'}`,
@@ -682,15 +694,18 @@ telegramRouter.post(
   }
 );
 
-telegramRouter.post('/webhook/:secret', async (req: Request, res: Response) => {
+telegramRouter.post('/webhook/:secret', telegramWebhookLimiter, async (req: Request, res: Response) => {
   const cfg = getTelegramConfig();
   if (!cfg.enabled) {
     res.status(404).json({ error: 'Integração Telegram desativada neste servidor.' });
     return;
   }
 
-  const providedSecret = String(req.params.secret || '');
+  const headerSecret = String(req.headers['x-telegram-bot-api-secret-token'] || '');
+  const pathSecret = String(req.params.secret || '');
+  const providedSecret = headerSecret || pathSecret;
   if (
+    !cfg.webhookSecret ||
     providedSecret.length !== cfg.webhookSecret.length ||
     !crypto.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(cfg.webhookSecret))
   ) {

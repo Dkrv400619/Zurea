@@ -36,10 +36,19 @@ export function isValidBackupFilename(raw: string): boolean {
   return SAFE_BACKUP_FILENAME_REGEX.test(raw);
 }
 
+const strongPasswordSchema = z
+  .string()
+  .min(10, 'A senha deve ter no mínimo 10 caracteres.')
+  .max(128, 'A senha é muito longa.')
+  .regex(/[A-Z]/, 'Inclua ao menos 1 letra maiúscula.')
+  .regex(/[a-z]/, 'Inclua ao menos 1 letra minúscula.')
+  .regex(/[0-9]/, 'Inclua ao menos 1 número.')
+  .regex(/[^A-Za-z0-9]/, 'Inclua ao menos 1 símbolo.');
+
 const createUserSchema = z.object({
   name: z.string().trim().min(2, 'Nome muito curto.').max(80),
   email: z.string().trim().toLowerCase().email('E-mail inválido.').max(254),
-  password: z.string().min(10, 'A senha deve ter no mínimo 10 caracteres.').max(128),
+  password: strongPasswordSchema,
   role: z.enum(['admin', 'user']).default('user'),
 });
 
@@ -49,7 +58,7 @@ const patchUserSchema = z.object({
 });
 
 const resetPasswordSchema = z.object({
-  newPassword: z.string().min(10, 'A nova senha deve ter no mínimo 10 caracteres.').max(128),
+  newPassword: strongPasswordSchema,
 });
 
 const patchSettingsSchema = z.object({
@@ -657,8 +666,9 @@ adminRouter.post('/maintenance/backup', (req: AuthenticatedRequest, res: Respons
       },
     });
   } catch (err) {
+    console.error('[Zurea Admin] SQLite backup failed:', err instanceof Error ? err.message : err);
     res.status(500).json({
-      error: `Falha ao gerar backup SQLite: ${err instanceof Error ? err.message : 'erro desconhecido'}`,
+      error: 'Falha ao gerar backup SQLite. Verifique as permissões de disco do servidor.',
     });
   }
 });

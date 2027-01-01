@@ -11,7 +11,7 @@ workspaceRouter.use(requireAuth);
 
 const syncBodySchema = z.object({
   baseVersion: z.number().int().min(0),
-  state: z.record(z.unknown()),
+  state: z.record(z.string(), z.unknown()),
   forceReplace: z.boolean().optional(),
 });
 

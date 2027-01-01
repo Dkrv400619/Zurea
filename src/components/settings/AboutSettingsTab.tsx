@@ -1,6 +1,19 @@
-import React from 'react';
-import { Check, Copy, ExternalLink, GitBranch } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  Check,
+  Cookie,
+  Copy,
+  ExternalLink,
+  GitBranch,
+  Loader2,
+  Scale,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { ZureaLogo } from '../ZureaLogo';
+import { LegalDocsModal, LegalDocTab } from '../LegalDocsModal';
+import { useAuth } from '../../store/AuthContext';
+import { toAppFailure } from '../../core/errors/AppFailure';
 
 export interface AboutSettingsTabProps {
   isInstalled: boolean;
@@ -9,6 +22,32 @@ export interface AboutSettingsTabProps {
 
 export const AboutSettingsTab: React.FC<AboutSettingsTabProps> = React.memo(
   ({ isInstalled, onCopyVersion }) => {
+    const { user, isLocalMode, accessToken, deleteAccount } = useAuth();
+    const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null);
+    const [showDeleteForm, setShowDeleteForm] = useState(false);
+    const [deletePassword, setDeletePassword] = useState('');
+    const [deletingAccount, setDeletingAccount] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
+
+    const canDeleteServerAccount = Boolean(user && !isLocalMode && accessToken);
+
+    const handleDeleteAccount = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!deletePassword) {
+        setDeleteError('Informe sua senha atual para confirmar a exclusão.');
+        return;
+      }
+      setDeleteError(null);
+      setDeletingAccount(true);
+      try {
+        await deleteAccount(deletePassword);
+      } catch (err) {
+        setDeleteError(toAppFailure(err).userMessage);
+      } finally {
+        setDeletingAccount(false);
+      }
+    };
+
     const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.5.0';
     const gitCommit = typeof __GIT_COMMIT__ !== 'undefined' ? __GIT_COMMIT__ : '';
     const repoUrl = (
@@ -212,6 +251,143 @@ export const AboutSettingsTab: React.FC<AboutSettingsTabProps> = React.memo(
             </a>
           </div>
         </section>
+
+        {/* Privacidade, Termos & Direitos do Titular (LGPD) */}
+        <section
+          className="zurea-card p-5 rounded-2xl border space-y-4"
+          style={{ background: 'var(--bg-elevated)', borderColor: 'var(--border-subtle)' }}
+        >
+          <div>
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Privacidade, Conformidade & LGPD
+            </div>
+            <p className="text-[12.5px] text-[var(--text-secondary)] mt-1">
+              Consulte nossos documentos legais ou exerça seus direitos como titular de dados (Lei nº 13.709/2018).
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setLegalTab('privacy')}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <ShieldCheck size={14} style={{ color: 'var(--accent)' }} />
+              Política de Privacidade
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('cookies')}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <Cookie size={14} style={{ color: 'var(--accent)' }} />
+              Política de Cookies
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('terms')}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              style={{ borderColor: 'var(--border-strong)' }}
+            >
+              <Scale size={14} style={{ color: 'var(--accent)' }} />
+              Termos de Uso
+            </button>
+          </div>
+
+          {canDeleteServerAccount && (
+            <div
+              className="pt-4 border-t space-y-3"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-semibold text-red-600 dark:text-red-400">
+                    Excluir minha conta e dados (LGPD Art. 18, VI)
+                  </div>
+                  <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                    Remove permanentemente sua conta ({user?.email}), workspaces sincronizados, versões de documentos, sessões e anexos no servidor. Ação irreversível.
+                  </p>
+                </div>
+                {!showDeleteForm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDeleteForm(true);
+                      setDeleteError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3.5 rounded-xl border text-[12.5px] font-semibold text-red-600 dark:text-red-400 border-red-500/40 bg-red-500/10 hover:bg-red-500/20 shrink-0 cursor-pointer"
+                  >
+                    <Trash2 size={14} /> Excluir conta
+                  </button>
+                )}
+              </div>
+
+              {showDeleteForm && (
+                <form
+                  onSubmit={handleDeleteAccount}
+                  className="p-3.5 rounded-xl border border-red-500/35 bg-red-500/5 space-y-3"
+                >
+                  <label
+                    htmlFor="zurea-delete-account-pw"
+                    className="block text-[12.5px] font-medium text-[var(--text-primary)]"
+                  >
+                    Digite sua senha atual para confirmar a exclusão definitiva:
+                  </label>
+                  <input
+                    id="zurea-delete-account-pw"
+                    type="password"
+                    autoComplete="current-password"
+                    value={deletePassword}
+                    onChange={(e) => setDeletePassword(e.target.value)}
+                    placeholder="Sua senha atual"
+                    className="w-full min-h-[48px] px-3 rounded-[var(--ds-radius-control)] border text-[1rem] text-[var(--text-primary)] outline-none"
+                    style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                    required
+                  />
+                  {deleteError && (
+                    <div
+                      role="alert"
+                      className="text-[12.5px] font-medium text-red-600 dark:text-red-400"
+                    >
+                      {deleteError}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      disabled={deletingAccount}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-[13px] font-semibold disabled:opacity-60 cursor-pointer"
+                    >
+                      {deletingAccount && <Loader2 size={14} className="animate-spin" />}
+                      Confirmar exclusão definitiva
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingAccount}
+                      onClick={() => {
+                        setShowDeleteForm(false);
+                        setDeletePassword('');
+                        setDeleteError(null);
+                      }}
+                      className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl border text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-strong)' }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </section>
+
+        <LegalDocsModal
+          open={legalTab !== null}
+          initialTab={legalTab ?? 'privacy'}
+          onClose={() => setLegalTab(null)}
+        />
       </>
     );
   }

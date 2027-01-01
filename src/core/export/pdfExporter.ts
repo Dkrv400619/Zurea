@@ -1,5 +1,6 @@
 import { detectPlatformRuntime } from '../platform/runtime';
 import { sanitizeFileName } from './markdownSerializer';
+import { sanitizeHtml } from '../security/sanitize';
 
 export interface PdfExportOptions {
   title: string;
@@ -27,6 +28,25 @@ function escapeHtml(raw: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function isSafeCoverCssValue(val: string): boolean {
+  if (/^#[0-9a-fA-F]{3,8}$/.test(val.trim())) return true;
+  if (/^linear-gradient\([a-zA-Z0-9#%,.\s()-]+\)$/.test(val.trim())) return true;
+  return false;
+}
+
+function isSafeCoverImageSrc(val: string): boolean {
+  const trimmed = val.trim();
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'blob:';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Builds a clean, standalone A4 editorial HTML document for reliable multipage PDF printing.
  * Completely avoids SPA flex/overflow clipping on mobile and desktop browsers.
@@ -41,9 +61,11 @@ export function buildEditorialPrintHtml(opts: PdfExportOptions): string {
 
   const coverHtml =
     opts.includeCover !== false && opts.coverUrl
-      ? opts.coverUrl.startsWith('linear-gradient') || opts.coverUrl.startsWith('#')
-        ? `<div class="cover-banner" style="background:${escapeHtml(opts.coverUrl)}"></div>`
-        : `<div class="cover-banner"><img src="${escapeHtml(opts.coverUrl)}" alt="" /></div>`
+      ? isSafeCoverCssValue(opts.coverUrl)
+        ? `<div class="cover-banner" style="background:${escapeHtml(opts.coverUrl.trim())}"></div>`
+        : isSafeCoverImageSrc(opts.coverUrl)
+          ? `<div class="cover-banner"><img src="${escapeHtml(opts.coverUrl.trim())}" alt="" /></div>`
+          : ''
       : '';
 
   const metaHtml =
@@ -214,7 +236,7 @@ export function buildEditorialPrintHtml(opts: PdfExportOptions): string {
     ${coverHtml}
     <h1 class="doc-title" style="border:none;padding:0;margin-top:0;">${iconPrefix}${safeTitle}</h1>
     ${metaHtml}
-    <div class="doc-body">${opts.htmlContent || '<p></p>'}</div>
+    <div class="doc-body">${sanitizeHtml(opts.htmlContent || '<p></p>')}</div>
   </div>
 </body>
 </html>`;
