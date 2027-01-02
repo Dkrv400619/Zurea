@@ -28,6 +28,13 @@ import {
   Smile,
   Image as ImageIcon,
   X,
+  AlertTriangle,
+  CheckSquare,
+  FileText,
+  Folder,
+  Target,
+  Sparkles,
+  BookOpen,
 } from 'lucide-react';
 import { useNavigationStore } from '../store/stores/useNavigationStore';
 import { useKnowledgeStore } from '../store/stores/useKnowledgeStore';
@@ -424,20 +431,87 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
     );
   };
 
+  const renderIconOrEmoji = (raw: string | undefined, size = 22) => {
+    const val = (raw || '').trim();
+    if (!val) return <DbIcon size={size} style={{ color: 'var(--accent)' }} />;
+    if (/^[a-z0-9-]+$/i.test(val)) {
+      const slug = val.toLowerCase();
+      const props = { size, style: { color: 'var(--accent)' } };
+      if (slug.includes('check')) return <CheckSquare {...props} />;
+      if (slug.includes('calendar')) return <CalendarIcon {...props} />;
+      if (slug.includes('table')) return <Table2 {...props} />;
+      if (slug.includes('kanban') || slug.includes('board')) return <Kanban {...props} />;
+      if (slug.includes('list')) return <List {...props} />;
+      if (slug.includes('folder')) return <Folder {...props} />;
+      if (slug.includes('target')) return <Target {...props} />;
+      if (slug.includes('book')) return <BookOpen {...props} />;
+      if (slug.includes('sparkle')) return <Sparkles {...props} />;
+      if (slug.includes('file') || slug.includes('doc')) return <FileText {...props} />;
+      return <DbIcon {...props} />;
+    }
+    return <span>{val}</span>;
+  };
+
+  const formatDatePtBr = (raw: string) => {
+    const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : raw;
+  };
+
+  const formatTagLabel = (label: string) => {
+    const trimmed = label.trim();
+    // Soften long ALL-CAPS labels (e.g. "LÍNGUA PORTUGUESA") to Title Case for calmer cards
+    if (trimmed.length > 4 && trimmed === trimmed.toUpperCase() && /[A-ZÀ-Ý]/.test(trimmed)) {
+      const lower = trimmed.toLowerCase();
+      const minor = new Set(['de', 'da', 'do', 'das', 'dos', 'e', 'em', 'para', 'por', 'com', 'no', 'na']);
+      return lower
+        .split(/\s+/)
+        .map((w, idx) =>
+          idx > 0 && minor.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)
+        )
+        .join(' ');
+    }
+    return trimmed;
+  };
+
+  const isNeutralSelectColor = (color?: string) => {
+    const c = (color || '').toLowerCase();
+    return !c || c === '#64748b' || c === '#94a3b8' || c === '#6b7280' || c === '#71717a' || c === '#78716c';
+  };
+
   const renderFormulaBadge = (ent: Entity, f: (typeof db.fields)[number], compact = false) => {
     const res = evaluateFormulaDetailed(f.formulaExpression, ent, db, {
       allDatabases: databases,
       allEntities,
     });
     if (compact && (!res.value || res.value === '—')) return null;
+    if (res.isError) {
+      if (compact) {
+        return (
+          <span
+            key={f.id}
+            title={`${f.name}: ${res.value}`}
+            aria-label={`${f.name}: ${res.value}`}
+            className="inline-flex items-center text-amber-500/70 hover:text-amber-500"
+          >
+            <AlertTriangle size={12} />
+          </span>
+        );
+      }
+      return (
+        <span
+          key={f.id}
+          title={res.value}
+          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] bg-amber-500/10 text-amber-600 dark:text-amber-400"
+        >
+          <AlertTriangle size={11} />
+          <span>Erro na fórmula</span>
+        </span>
+      );
+    }
     return (
       <span
         key={f.id}
-        className={`inline-flex px-2 py-0.5 rounded text-[11.5px] font-mono ${
-          res.isError
-            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-            : 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-        }`}
+        className="inline-flex px-2 py-0.5 rounded text-[11.5px] font-mono bg-[var(--bg-subtle)] text-[var(--text-primary)]"
       >
         {res.value}
       </span>
@@ -524,120 +598,99 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
         className="hidden"
       />
 
-      {/* Desktop Minimal Breadcrumb Bar (Mobile uses unified PageHeader with 48x48 Back) */}
-      <header
-        className="hidden md:flex h-11 px-4 items-center justify-between gap-2 border-b shrink-0 text-[13px]"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        <div className="flex items-center gap-1.5 min-w-0 text-[var(--text-secondary)]">
-          <span>{view.icon || space?.icon || '📁'}</span>
-          <span className="truncate font-medium text-[var(--text-primary)]">{db.name}</span>
-          <span className="text-[var(--text-muted)]">/</span>
-          <span className="truncate text-[var(--text-muted)]">{view.name}</span>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => setRoute({ page: 'database', id: db.id, tab: 'fields' })}
-            className="hidden sm:inline-flex items-center gap-1 text-[11.5px] px-2 py-1 rounded-md cursor-pointer hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
-            title="Configurar Fields, Relations, Automations & Buttons"
-          >
-            <DbIcon size={12} style={{ color: db.color }} />
-            <span>Schema</span>
-          </button>
-
-          {!isSecondary && (
-            <button
-              type="button"
-              onClick={() => openInSplit({ page: 'view', id: view.id })}
-              title="Abrir no painel lateral"
-              className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-            >
-              <Columns2 size={15} />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => toggleFavorite({ kind: 'view', id: view.id })}
-            title="Favoritar"
-            className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
-          >
-            <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
-          </button>
-          <button
-            type="button"
-            onClick={() => setCustomizeOpen((v) => !v)}
-            title="Personalizar visualização"
-            className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
-              customizeOpen ? 'bg-[var(--bg-active)] text-[var(--text-active)]' : 'text-[var(--text-secondary)]'
-            }`}
-          >
-            <SlidersHorizontal size={15} />
-          </button>
-        </div>
-      </header>
-
-      {/* Scrollable Notion View Body */}
+      {/* Scrollable Notion View Body (Full-width for data views, compact header) */}
       <div ref={bodyScrollRef} className="flex-1 overflow-y-auto">
         {/* Optional View Cover Banner */}
         {view.coverUrl && (
           <CoverBanner
             coverUrl={view.coverUrl}
-            heightClass="h-40 sm:h-48"
+            heightClass="h-32 sm:h-40"
             onChangeCover={() => setShowViewCoverPicker(true)}
             onRemoveCover={() => updateView(view.id, { coverUrl: undefined })}
           />
         )}
 
-        <div className="safe-area-x sm:px-10 pt-4 sm:pt-6 pb-24 md:pb-10 max-w-[var(--ds-container-wide)] mx-auto">
-          {/* Notion Title Block (Add icon / Add cover + Large Icon + Title) */}
-          <div className="mb-4">
-            <div className="flex items-center gap-2 mb-1.5 opacity-60 hover:opacity-100 transition-opacity">
-              {!view.icon && (
-                <button
-                  type="button"
-                  onClick={() => setShowViewIconPicker(true)}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <Smile size={13} />
-                  Adicionar ícone
-                </button>
-              )}
-              {!view.coverUrl && (
-                <button
-                  type="button"
-                  onClick={() => setShowViewCoverPicker(true)}
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[12px] text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] cursor-pointer"
-                >
-                  <ImageIcon size={13} />
-                  Adicionar capa
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2.5">
+        <div
+          className={
+            view.type === 'list' || view.type === 'feed' || view.type === 'form'
+              ? 'safe-area-x sm:px-6 pt-3 sm:pt-4 pb-24 md:pb-8 max-w-4xl mx-auto'
+              : 'w-full px-3 sm:px-5 pt-2.5 sm:pt-3 pb-24 md:pb-6'
+          }
+        >
+          {/* Compact Title Row (icon + editable title + hover media actions + desktop quick controls) */}
+          <div className="group/title flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setShowViewIconPicker(true)}
                 title="Alterar ícone"
-                className="text-3xl leading-none p-1 rounded-lg hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                className="w-8 h-8 rounded-lg hover:bg-[var(--bg-hover)] inline-flex items-center justify-center text-xl leading-none cursor-pointer shrink-0"
               >
-                {view.icon || db.icon || '🗂️'}
+                {renderIconOrEmoji(view.icon || db.icon, 20)}
               </button>
               <input
                 type="text"
                 value={view.name}
                 onChange={(e) => updateView(view.id, { name: e.target.value })}
                 placeholder="Sem título"
-                className="text-2xl sm:text-[30px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] flex-1 min-w-0"
+                className="text-lg sm:text-[22px] font-bold tracking-tight bg-transparent outline-none text-[var(--text-primary)] flex-1 min-w-0"
               />
+              {!view.coverUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowViewCoverPicker(true)}
+                  className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] text-[var(--text-muted)] opacity-0 group-hover/title:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--text-secondary)] transition-opacity cursor-pointer shrink-0"
+                >
+                  <ImageIcon size={12} />
+                  Capa
+                </button>
+              )}
+            </div>
+
+            <div className="hidden md:flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setRoute({ page: 'database', id: db.id, tab: 'fields' })}
+                className="inline-flex items-center gap-1 text-[11.5px] px-2 py-1 rounded-md cursor-pointer hover:bg-[var(--bg-hover)] text-[var(--text-secondary)]"
+                title="Configurar Fields, Relations, Automations & Buttons"
+              >
+                <DbIcon size={12} style={{ color: db.color }} />
+                <span>Schema</span>
+              </button>
+              {!isSecondary && (
+                <button
+                  type="button"
+                  onClick={() => openInSplit({ page: 'view', id: view.id })}
+                  title="Abrir no painel lateral"
+                  className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+                >
+                  <Columns2 size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => toggleFavorite({ kind: 'view', id: view.id })}
+                title="Favoritar"
+                className="p-1.5 rounded-md hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] cursor-pointer"
+              >
+                <Star size={15} className={fav ? 'text-amber-500 fill-amber-500' : ''} />
+              </button>
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen((v) => !v)}
+                title="Personalizar visualização"
+                className={`p-1.5 rounded-md hover:bg-[var(--bg-hover)] cursor-pointer ${
+                  customizeOpen ? 'bg-[var(--bg-active)] text-[var(--text-active)]' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <SlidersHorizontal size={15} />
+              </button>
             </div>
           </div>
 
           {/* NOTION VIEW TABS + RIGHT ACTION TOOLBAR */}
           <div
-            className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-4 border-b"
+            className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-3 border-b"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             {/* Left: Database View Tabs + Add View */}
@@ -1444,14 +1497,14 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
 
         {/* 2. KANBAN BOARD VIEW */}
         {view.type === 'board' && (
-          <div className="h-full flex flex-col gap-3">
+          <div className="h-full flex flex-col gap-2">
             {selectFields.length > 1 && (
-              <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+              <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
                 <span>Agrupar por:</span>
                 <select
                   value={groupField?.id ?? ''}
                   onChange={(e) => updateView(view.id, { groupByFieldId: e.target.value })}
-                  className="px-2 py-1 rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none"
+                  className="px-2 py-0.5 rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] text-[12px] outline-none cursor-pointer"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
                   {selectFields.map((sf) => (
@@ -1478,7 +1531,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                 para usar o Kanban Board.
               </div>
             ) : (
-              <div className="flex items-start gap-4 overflow-x-auto pb-4 flex-1">
+              <div className="flex items-start gap-3 overflow-x-auto pb-4 flex-1">
                 {[
                   ...(groupField.options ?? []).map((o) => ({
                     id: o.id,
@@ -1486,7 +1539,13 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                     color: o.color,
                   })),
                   { id: '__unassigned', label: 'Sem categoria', color: '#94A3B8' },
-                ].map((col) => {
+                ]
+                  .filter((col) => {
+                    if (col.id !== '__unassigned') return true;
+                    if (dragEntityId) return true;
+                    return entities.some((e) => !e.values[groupField.id]);
+                  })
+                  .map((col) => {
                   const colItems = entities.filter((e) => {
                     const v = e.values[groupField.id];
                     if (col.id === '__unassigned') return !v;
@@ -1515,7 +1574,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                         setDragEntityId(null);
                         setDragOverCol(null);
                       }}
-                      className={`w-72 shrink-0 rounded-xl p-3 border transition-colors ${
+                      className={`w-[272px] shrink-0 rounded-xl p-2.5 border transition-colors ${
                         isOver ? 'ring-2 ring-[var(--accent)]' : ''
                       }`}
                       style={{
@@ -1523,7 +1582,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                         borderColor: 'var(--border-subtle)',
                       }}
                     >
-                      <div className="flex items-center justify-between mb-3 px-1">
+                      <div className="flex items-center justify-between mb-2.5 px-1">
                         <div className="flex items-center gap-2">
                           <span
                             className="w-2.5 h-2.5 rounded-full"
@@ -1582,10 +1641,12 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                                 )}
                               </div>
                             )}
-                            <div className="p-3 space-y-2">
-                            <div className="text-[13.5px] font-medium text-[var(--text-primary)] leading-snug flex items-center gap-1.5">
-                              {showPageIcon && ent.icon && <span className="shrink-0">{ent.icon}</span>}
-                              <span className="truncate">{ent.name}</span>
+                            <div className="p-2.5 space-y-1.5">
+                            <div className="text-[13px] font-medium text-[var(--text-primary)] leading-snug flex items-start gap-1.5">
+                              {showPageIcon && ent.icon && (
+                                <span className="shrink-0 mt-0.5">{renderIconOrEmoji(ent.icon, 14)}</span>
+                              )}
+                              <span className="line-clamp-2 break-words">{ent.name}</span>
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
                               {visibleFields
@@ -1602,13 +1663,22 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                                   if (f.type === 'select') {
                                     const opt = f.options?.find((o) => o.id === v);
                                     if (!opt) return null;
+                                    const neutral = isNeutralSelectColor(opt.color);
                                     return (
                                       <span
                                         key={f.id}
-                                        className="px-2 py-0.5 rounded-full text-[11px] font-medium"
-                                        style={{ background: `${opt.color}22`, color: opt.color }}
+                                        className={
+                                          neutral
+                                            ? 'px-1.5 py-0.5 rounded-md border text-[10.5px] font-medium text-[var(--text-secondary)]'
+                                            : 'px-2 py-0.5 rounded-full text-[11px] font-medium'
+                                        }
+                                        style={
+                                          neutral
+                                            ? { borderColor: 'var(--border-subtle)', background: 'transparent' }
+                                            : { background: `${opt.color}22`, color: opt.color }
+                                        }
                                       >
-                                        {opt.label}
+                                        {formatTagLabel(opt.label)}
                                       </span>
                                     );
                                   }
@@ -1619,7 +1689,7 @@ export const DatabaseViewPage: React.FC<{ viewId: string; isSecondary?: boolean 
                                         className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]"
                                       >
                                         <CalendarIcon size={11} />
-                                        {v}
+                                        {formatDatePtBr(v)}
                                       </span>
                                     );
                                   }

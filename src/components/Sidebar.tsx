@@ -1663,7 +1663,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="text"
             value={newSpaceName}
             onChange={(e) => setNewSpaceName(e.target.value)}
-            placeholder="Nome do Space..."
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setNewSpaceName('');
+                setCreatingSpace(false);
+              }
+            }}
+            onBlur={() => {
+              if (!newSpaceName.trim()) {
+                setCreatingSpace(false);
+              }
+            }}
+            placeholder="Nome do espaço..."
             autoFocus
             className="flex-1 min-w-0 px-2 py-1 text-[12px] rounded-md border bg-[var(--bg-elevated)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
             style={{ borderColor: 'var(--border-subtle)' }}
@@ -2725,7 +2736,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   : syncStatus === 'syncing'
                     ? 'Sync...'
                     : syncStatus === 'synced'
-                      ? `v${syncVersion}`
+                      ? 'Online'
                       : 'Offline'}
               </span>
             </button>

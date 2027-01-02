@@ -61,6 +61,7 @@ import { VaultSettingsCard } from './VaultSettingsCard';
 import { StorageSettingsPanel } from './StorageSettingsPanel';
 import { AiSettingsCard } from './AiSettingsCard';
 import { TelegramIntegrationCard } from './TelegramIntegrationCard';
+import { GeminiConnectorCard } from './settings/GeminiConnectorCard';
 import { CardHelpTip } from './CardHelpTip';
 import { MobileNavSettingsCard } from './MobileNavSettingsCard';
 import { HeadingStylesCard } from './settings/HeadingStylesCard';
@@ -1801,18 +1802,6 @@ export const SettingsPage: React.FC = () => {
                 />
 
                 <SettingRow
-                  title="Exibir contagem de palavras e tempo de leitura no rodapé"
-                  description="Mostra um indicador discreto na parte inferior das notas"
-                  control={
-                    <ToggleSwitch
-                      checked={ed.showWordCountFooter}
-                      onChange={(v) => updateEditor({ showWordCountFooter: v })}
-                      ariaLabel="Exibir contagem de palavras"
-                    />
-                  }
-                />
-
-                <SettingRow
                   title="Destacar parágrafo atual no Modo Foco"
                   description="Suaviza os demais parágrafos para manter foco total na linha em edição (typewriter dim)"
                   control={
@@ -2885,6 +2874,7 @@ export const SettingsPage: React.FC = () => {
                 </p>
               </div>
               <AiSettingsCard />
+              <GeminiConnectorCard />
               <TelegramIntegrationCard />
             </div>
           )}

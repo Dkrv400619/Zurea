@@ -89,6 +89,9 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState<ChatTurn[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
+  const [importChatOpen, setImportChatOpen] = useState(false);
+  const [importChatTitle, setImportChatTitle] = useState('');
+  const [importChatText, setImportChatText] = useState('');
   const chatAbortRef = useRef<AbortController | null>(null);
 
   // Note actions state
@@ -186,6 +189,87 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
   const showToast = (msg: string) => {
     setFeedbackToast(msg);
     window.setTimeout(() => setFeedbackToast(null), 2800);
+  };
+
+  const escapeHtmlInline = (s: string) =>
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const getDefaultInboxSpaceId = (): string | null => {
+    const inbox = state.spaces.find((sp) => {
+      if (!sp) return false;
+      const idLower = sp.id.toLowerCase();
+      const nameLower = sp.name.trim().toLowerCase();
+      return (
+        idLower.includes('inbox') ||
+        nameLower === 'inbox' ||
+        nameLower === 'caixa de entrada' ||
+        nameLower.includes('inbox')
+      );
+    });
+    return inbox?.id ?? activeDoc?.spaceId ?? state.settings?.dailyNotesSpaceId ?? null;
+  };
+
+  const saveChatToZureaNote = (turns: ChatTurn[], customTitle?: string) => {
+    const validTurns = turns.filter((t) => t.content.trim().length > 0 && !t.error);
+    if (validTurns.length === 0) return;
+
+    const firstUserMsg = validTurns.find((t) => t.role === 'user')?.content.trim() || '';
+    const defaultTitle =
+      customTitle?.trim() ||
+      (firstUserMsg
+        ? firstUserMsg.slice(0, 64) + (firstUserMsg.length > 64 ? '…' : '')
+        : `Chat Gemini — ${new Date().toLocaleDateString('pt-BR')}`);
+
+    const dateStr = new Date().toLocaleString('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+
+    const parts: string[] = [
+      `<div data-type="callout" data-variant="info" data-icon="✨" data-title="Conversa salva do Gemini"><p>Salvo em <strong>${escapeHtmlInline(dateStr)}</strong> no formato nativo do Zurea.</p></div>`,
+    ];
+
+    validTurns.forEach((turn, idx) => {
+      if (turn.role === 'user') {
+        parts.push(`<h3>💬 Pergunta ${Math.floor(idx / 2) + 1}</h3>`);
+        parts.push(`<blockquote>${richAiMarkdownToHtml(turn.content)}</blockquote>`);
+      } else {
+        parts.push(`<h3>✨ Resposta do Gemini</h3>`);
+        parts.push(richAiMarkdownToHtml(turn.content));
+      }
+    });
+
+    const targetSpaceId = getDefaultInboxSpaceId();
+    const created = createDocument(targetSpaceId, defaultTitle, '✨', null);
+    updateDocument(created.id, { content: parts.join('') });
+    showToast(`Conversa salva na Inbox como "${defaultTitle}"!`);
+  };
+
+  const handleImportExternalGeminiChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = importChatText.trim();
+    if (!raw) return;
+    const firstHeading = raw.match(/^\s*#{1,3}\s+(.+)$/m)?.[1]?.replace(/[*_`~]/g, '').trim();
+    const title =
+      importChatTitle.trim() ||
+      firstHeading?.slice(0, 120) ||
+      `Chat Gemini — ${new Date().toLocaleDateString('pt-BR')}`;
+    const dateStr = new Date().toLocaleString('pt-BR', {
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+    const html = `<div data-type="callout" data-variant="info" data-icon="✨" data-title="Conversa importada do Gemini"><p>Importado em <strong>${escapeHtmlInline(dateStr)}</strong> no formato nativo do Zurea.</p></div>${richAiMarkdownToHtml(raw)}`;
+    const targetSpaceId = getDefaultInboxSpaceId();
+    const created = createDocument(targetSpaceId, title, '✨', null);
+    updateDocument(created.id, { content: html });
+    setImportChatTitle('');
+    setImportChatText('');
+    setImportChatOpen(false);
+    showToast(`Chat do Gemini salvo na Inbox como "${title}"!`);
   };
 
   const handleSendChat = async (e: React.FormEvent) => {
@@ -781,6 +865,26 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                     <Calendar size={12} style={{ color: 'var(--accent)' }} />
                     Revisão Mensal (30d)
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportChatOpen((o) => !o)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                  >
+                    <FileText size={12} style={{ color: 'var(--accent)' }} />
+                    Colar chat do Gemini
+                  </button>
+                  {messages.some((m) => m.role === 'assistant' && !m.error && m.content) && !chatLoading && (
+                    <button
+                      type="button"
+                      onClick={() => saveChatToZureaNote(messages)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-white cursor-pointer"
+                      style={{ background: 'var(--accent)' }}
+                    >
+                      <Sparkles size={12} />
+                      Salvar conversa no Zurea
+                    </button>
+                  )}
                   {chatLoading && (
                     <button
                       type="button"
@@ -794,6 +898,66 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                     </button>
                   )}
                 </div>
+              )}
+
+              {!configured && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setImportChatOpen((o) => !o)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-[11.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                    style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
+                  >
+                    <FileText size={12} style={{ color: 'var(--accent)' }} />
+                    Colar chat do Gemini
+                  </button>
+                </div>
+              )}
+
+              {importChatOpen && (
+                <form
+                  onSubmit={handleImportExternalGeminiChat}
+                  className="p-3 rounded-xl border space-y-2"
+                  style={{ background: 'var(--bg-canvas)', borderColor: 'var(--border-strong)' }}
+                >
+                  <div className="text-[12px] font-semibold text-[var(--text-primary)]">
+                    Salvar chat externo do Gemini no formato do Zurea
+                  </div>
+                  <input
+                    type="text"
+                    value={importChatTitle}
+                    onChange={(e) => setImportChatTitle(e.target.value)}
+                    placeholder="Título da nota (opcional)"
+                    className="w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] text-[var(--text-primary)] outline-none"
+                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                  />
+                  <textarea
+                    rows={4}
+                    value={importChatText}
+                    onChange={(e) => setImportChatText(e.target.value)}
+                    placeholder="Cole aqui a resposta ou conversa do Gemini (Markdown suportado)..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border text-[12.5px] text-[var(--text-primary)] outline-none resize-y"
+                    style={{ background: 'var(--bg-subtle)', borderColor: 'var(--border-subtle)' }}
+                    required
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 rounded-lg text-[12px] font-semibold text-white cursor-pointer"
+                      style={{ background: 'var(--accent)' }}
+                    >
+                      Salvar como nota
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportChatOpen(false)}
+                      className="px-3 py-1.5 rounded-lg border text-[12px] text-[var(--text-secondary)] cursor-pointer"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
               )}
 
               {messages.length === 0 && (
@@ -865,24 +1029,30 @@ export const AiAssistantDrawer: React.FC<AiAssistantDrawerProps> = ({
                       ))}
                     </div>
                   )}
-                  {m.role === 'assistant' && !m.error && m.id.startsWith('rev-') && m.content && !chatLoading && (
+                  {m.role === 'assistant' && !m.error && m.content && !chatLoading && (
                     <button
                       type="button"
                       onClick={() => {
-                        const title = `Revisão Periódica — ${new Date().toLocaleDateString('pt-BR')}`;
+                        const isRev = m.id.startsWith('rev-');
+                        const title = isRev
+                          ? `Revisão Periódica — ${new Date().toLocaleDateString('pt-BR')}`
+                          : `Nota do Gemini — ${new Date().toLocaleDateString('pt-BR')}`;
                         const created = createDocument(
-                          state.settings?.dailyNotesSpaceId ?? null,
+                          getDefaultInboxSpaceId(),
                           title,
-                          '🗓️',
+                          isRev ? '🗓️' : '✨',
                           null
                         );
-                        updateDocument(created.id, { content: richAiMarkdownToHtml(m.content) });
-                        showToast(`Revisão salva como "${title}"!`);
+                        updateDocument(created.id, {
+                          content: richAiMarkdownToHtml(m.content),
+                        });
+                        showToast(`Salvo no Zurea como "${title}"!`);
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                       style={{ borderColor: 'var(--border-strong)', background: 'var(--bg-canvas)' }}
                     >
-                      Salvar revisão como nota
+                      <FileText size={11} style={{ color: 'var(--accent)' }} />
+                      {m.id.startsWith('rev-') ? 'Salvar revisão como nota' : 'Salvar resposta como nota'}
                     </button>
                   )}
                 </div>

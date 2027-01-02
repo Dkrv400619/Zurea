@@ -1850,25 +1850,6 @@ export const DocumentPage: React.FC<{ documentId: string; isSecondary?: boolean 
         </div>
       )}
 
-      {/* Minimalist Word Count & Reading Time Footer (Focus Mode or Editor Setting) */}
-      {(focusMode || editorSettings.showWordCountFooter) && !isKeyboardOpen && (
-        <div
-          className="zurea-no-print fixed bottom-16 md:bottom-3 inset-x-0 flex justify-center pointer-events-none z-20"
-          aria-live="polite"
-        >
-          <div
-            className="px-3 py-0.5 rounded-full text-[11px] tracking-wide backdrop-blur-sm select-none border"
-            style={{
-              background: 'color-mix(in srgb, var(--bg-canvas) 82%, transparent)',
-              borderColor: 'var(--border-subtle)',
-              color: 'var(--text-muted)',
-            }}
-          >
-            {wordCount} {wordCount === 1 ? 'palavra' : 'palavras'} · {readingMinutes} min de leitura
-          </div>
-        </div>
-      )}
-
       {/* Mobile Note Actions Bottom Sheet (Organized in clear sections) */}
       <MobileBottomSheet
         open={mobileActionsSheetOpen}
